@@ -169,24 +169,27 @@ use null3d_gpu::drawlist::{
 };
 use null3d_gpu::pass_role::{self, PassRole};
 
-use crate::accumulate::{self, AccumulateIds, AccumulatePass};
+use crate::accumulate::{self, StillView};
 use crate::bloom::{BLOOM_LEVELS, BloomFrame, declared_levels};
 use crate::camera::Mat4;
+use crate::canvas_passes::{
+    CanvasIds, CanvasInputs, CanvasPasses, CanvasStep, OUTPUT_COLOR, Outputs,
+};
 use crate::capsule::Capsules;
-use crate::cloud_history::{self, CloudFrame, CloudSteps, HISTORIES, MIRRORS, MirrorClouds};
+use crate::cloud_history::{CloudFrame, CloudPasses, CloudSteps, HISTORIES, MIRRORS, MirrorClouds};
 use crate::compute::{ComputePassIds, ComputePasses};
 use crate::depth_copy::DEPTH_COPY;
 use crate::dof::DOF_COLOR;
 use crate::effects::{
     Effect, EffectBloom, EffectChain, EffectIds, EffectJoins, MAX_EFFECTS, PostInput,
 };
-use crate::final_pass::{FinalIds, FinalInputs, FinalPass, FoldInputs, OutlineInputs};
+use crate::final_pass::{FinalInputs, FoldInputs, OutlineInputs};
 use crate::fog_volume::FOG_COLOR;
 use crate::frame::{CanvasOutput, RecordError, SceneSettings, UploadArena};
 use crate::frame_data::FrameUniform;
 use crate::frame_step::{
-    CompileCache, FinalStep, FrameStep, PlanStamp, StepDevice, StepId, StepIds, StepInput,
-    StepSlot, StepView, Steps,
+    FinalStep, FrameStep, PlanStamp, StepDevice, StepId, StepIds, StepInput, StepSlot, StepView,
+    Steps,
 };
 use crate::fullscreen::{FallbackStates, FullscreenIds, FullscreenPasses, PassInputs};
 use crate::grading::Grading;
@@ -196,10 +199,10 @@ use crate::graph::{
 };
 use crate::id_table::IdRow;
 use crate::moment::{self, MOMENT_RESOLVED};
-use crate::motion::{self, JumpTest, MotionFrame, MotionIds, MotionView};
+use crate::motion::{self, JumpTest, MotionFrame, MotionIds, MotionView, MotionViewTargets};
 use crate::motion_blur::{self, Areas};
-use crate::outline::{self, Outline};
-use crate::output::{Antialias, Output, SceneColor};
+use crate::outline::{self, Outline, OutlineMask};
+use crate::output::{Output, SceneColor};
 use crate::pick;
 use crate::pipelines::{BuildsAhead, PassTargets, PipelineCache, Prepass};
 use crate::scope;
@@ -233,19 +236,8 @@ pub(crate) const MASK_FORMAT: u32 = format::R8_UNORM;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GraphIds {
     pub(crate) first_texture: u32,
-    pub(crate) final_pass: FinalIds,
-    /// The still-camera accumulation's buffer and bind group.
-    pub(crate) accumulate: AccumulateIds,
-    /// The GPU objects of the final pass's still build, which draws a still view's accumulated
-    /// color. It owns its settings, bind group, blank tables and sampler, as the first step of the
-    /// two-step pass does.
-    pub(crate) still_pass: FinalIds,
-    /// The GPU objects of the first step of the two-step pass, which owns its settings, bind group,
-    /// blank tables and sampler, so that it never destroys the final pass's.
-    pub(crate) output_pass: FinalIds,
-    /// The bind group of the second step of the two-step pass, which the final pass draws: it reads
-    /// the first step's target.
-    pub(crate) present_group: u32,
+    /// The passes that take the scene color to the canvas.
+    pub(crate) canvas: CanvasIds,
     /// The objects of the features that share the screen texture.
     pub(crate) screen: ScreenIds,
     pub(crate) effects: EffectIds,
@@ -273,11 +265,7 @@ impl GraphIds {
     pub(crate) const fn take(ids: &mut IdRow) -> Self {
         Self {
             first_texture: ids.textures(PLAN_TEXTURE_IDS),
-            final_pass: FinalIds::take(ids),
-            accumulate: AccumulateIds::take(ids),
-            still_pass: FinalIds::take(ids),
-            output_pass: FinalIds::take(ids),
-            present_group: ids.groups(1),
+            canvas: CanvasIds::take(ids),
             screen: ScreenIds::take(ids),
             effects: EffectIds::take(ids),
             fullscreen: FullscreenIds::take(ids),
@@ -303,42 +291,12 @@ const LIGHT_GRID: &str = "lightGrid";
 const LIGHT_REDUCTION: &str = "lightReduction";
 /// The camera's color target, which reaches the canvas.
 pub(crate) const SCENE_COLOR: &str = "sceneColor";
-/// The first step of the two-step pass's target: the scene's display color at the render size,
-/// which the second step scales up to the canvas.
-pub(crate) const OUTPUT_COLOR: &str = "outputColor";
 /// The camera's depth target.
 pub(crate) const SCENE_DEPTH: &str = "sceneDepth";
-/// The still-camera accumulation's history: the mean of a still view's frames, kept from frame to
-/// frame, which the final pass's still build draws while the view is still.
-const ACCUM_HISTORY: &str = "accumHistory";
 /// The most word ranges a frame's list marks for the still comparison: the accumulation's blend,
 /// the two-step pass's first step and the final pass's commands, with room to spare.
 const WORD_MARKS: usize = 8;
 
-/// True for the passes that a still view's frame records in place of others, or others in place of
-/// them: the accumulation's blend and the final pass's still build, against the final pass and the
-/// two-step pass's first step.
-fn still_swaps(role: Role) -> bool {
-    matches!(
-        role,
-        Role::Accumulate
-            | Role::FinalStill
-            | Role::Final
-            | Role::FinalBloom
-            | Role::Output
-            | Role::OutputBloom
-    )
-}
-
-/// The anti-aliasing mode of the final pass's still build for a scene drawn in `antialias`: the
-/// mode without FXAA, because the accumulated frames smooth the edges themselves.
-fn still_antialias(antialias: Antialias) -> Antialias {
-    if antialias == Antialias::Fxaa {
-        Antialias::None
-    } else {
-        antialias
-    }
-}
 /// The shadow map: a depth texture array with one layer per cascade, kept between frames.
 const SHADOW_MAP: &str = "shadowMap";
 /// The still map: the shadow map's cascades with the casters that never move alone, whose layers
@@ -373,18 +331,6 @@ const STILL_CASCADES: [&str; MAX_CASCADES] = [
     "StillCascade1",
     "StillCascade2",
     "StillCascade3",
-];
-/// The cloud step of the camera's view, then of each mirror, into each of its two histories, and
-/// the kept targets that hold the clouds averaged up to the last frame that wrote each.
-const CLOUD_PASSES: [[&str; 2]; HISTORIES] = [
-    ["Clouds0", "Clouds1"],
-    ["MirrorClouds0", "MirrorClouds1"],
-    ["SecondMirrorClouds0", "SecondMirrorClouds1"],
-];
-const CLOUD_HISTORIES: [[&str; 2]; HISTORIES] = [
-    ["cloudHistory0", "cloudHistory1"],
-    ["mirrorCloudHistory0", "mirrorCloudHistory1"],
-    ["secondMirrorCloudHistory0", "secondMirrorCloudHistory1"],
 ];
 /// The outline view's culling pass on WebGPU, and the buffer of its compacted instances and
 /// indirect draws.
@@ -627,35 +573,9 @@ pub(crate) enum Role {
     /// Draws each pixel's motion as a color over the scene color, for the motion debug view. The
     /// graph records it itself.
     MotionView,
-    /// The still-camera accumulation's blend, which mixes the scene color into a still view's kept
-    /// history. The graph records it itself.
-    Accumulate,
-    /// Tone maps the HDR scene color into the canvas. The graph records it itself.
-    Final,
-    /// Tone maps a still view's accumulated color into the canvas, in place of the final pass,
-    /// without FXAA: the accumulation smooths the edges. The graph records it itself.
-    FinalStill,
-    /// Tone maps the HDR scene color into the canvas, with bloom's levels added. The graph records
+    /// A pass that takes the scene color to the canvas, beside the resolve pass. The graph records
     /// it itself.
-    FinalBloom,
-    /// Draws the first step of the two-step pass: the scene's display color at the render size,
-    /// into [`OUTPUT_COLOR`]. The graph records it itself.
-    Output,
-    /// Draws the first step of the two-step pass, with bloom's base level added. The graph records
-    /// it itself.
-    OutputBloom,
-}
-
-/// The passes that can take the scene color to the canvas: the resolve pass, and the final pass's
-/// declarations by whether they read the outline mask.
-#[derive(Clone, Copy, Debug)]
-struct Outputs {
-    resolve: PassId,
-    finals: [PassId; 2],
-    /// The first step of the two-step pass while it is declared: it draws the scene's display
-    /// color at the render size into [`OUTPUT_COLOR`]. The plain final pass is then the second
-    /// step, which scales that up to the canvas with the grading and the outline.
-    output: Option<PassId>,
+    Canvas(CanvasStep),
 }
 
 /// A name for a view's pass or resource: `camera` for the camera's view, and `other` followed by
@@ -763,37 +683,6 @@ pub(crate) struct FrameGraph {
     light_depth: bool,
     /// The format of the scene's color targets.
     scene_color: SceneColor,
-    /// True when the scene's render pass can resolve its color into the canvas: on the 8-bit path
-    /// with MSAA.
-    resolves: bool,
-    /// True when the render scale may drop below the whole canvas, so the final pass runs to scale
-    /// the image up even where the scene could resolve into the canvas.
-    scales: bool,
-    /// The render scale that the frame being recorded asks for, which the frame draws at once the
-    /// second step's pipeline is built.
-    asked_scale: RenderScale,
-    /// True when the declarations hold the two-step pass: the render scale can drop below the whole
-    /// canvas. A frame draws the two steps only below it, so a crossing declares nothing again.
-    two_step_declared: bool,
-    /// True once the second step's pipeline is built. It is the final pass's only build with the
-    /// upscale and the sharpening, so until then the frame draws at the whole canvas's scale and
-    /// does not sharpen: the one final pass reads the texel under each pixel.
-    two_step_built: bool,
-    /// True while the sketch sets a color grading table or the vignette, so the final pass runs to
-    /// grade the image even where the scene could resolve into the canvas.
-    grades: bool,
-    /// The sharpening's strength while the sketch turns it on, so the final pass runs to sharpen
-    /// the image even where the scene could resolve into the canvas.
-    sharpen: Option<f32>,
-    /// The outline's settings while the sketch turns it on.
-    outline: Option<Outline>,
-    /// True while some object is outlined.
-    outlined: bool,
-    /// True while some material keeps its display color, so the HDR path's final pass needs the
-    /// mask of the pixels that skip the tone curve.
-    tone: bool,
-    /// The outline's culling pass on WebGPU and its mask pass, once declared.
-    outline_passes: Vec<PassId>,
     /// True while a pick waits for a frame: the next declared graph holds the pick's passes.
     picking_wanted: bool,
     /// True once the graph has declared the pick's passes. They stay declared, so the plan keeps
@@ -808,36 +697,9 @@ pub(crate) struct FrameGraph {
     /// The two-step answers of the last recorded frame, for the development probe that asks why a
     /// browser skipped the pass: wanted, declared, built and drawn, then the scale in thousandths.
     two_step_report: [u32; 5],
-    /// The passes that can take the scene color to the canvas, once declared.
-    outputs: Option<Outputs>,
-    /// The still-camera accumulation's steps' GPU objects.
-    accumulate: AccumulatePass,
-    /// The final pass's still build, which draws a still view's accumulated color.
-    still_pass: FinalPass,
-    /// True while the page lets a still view accumulate its frames: hold mode and the image tests
-    /// turn it off.
-    still_enabled: bool,
-    /// True when the canvas keeps the scene's alpha, which the blend does not average.
-    canvas_alpha: bool,
-    /// True while the declarations hold the accumulation's steps and the still build: on the HDR
-    /// path while the page lets a view accumulate. Each frame's recording then picks them or the
-    /// final pass, so a view that becomes still or moves again compiles nothing.
-    still_declared: bool,
-    /// True once the accumulation's pipeline and the still build's are built.
-    still_built: bool,
-    /// True while the frame records the accumulation's steps and the still build: the camera's
-    /// view is still and [`FrameGraph::still_eligible`] holds.
-    accumulate_on: bool,
-    /// The weight of the frame being recorded in the still view's average.
-    accumulate_weight: f32,
-    /// The textures that the blend reads and the still build reads, once for each compile of the
-    /// graph.
-    accumulate_textures: CompileCache<[u32; 2]>,
     /// The words of the frame's list that differ between a frame that blends a still view and one
     /// that does not, in order, which the still comparison leaves out.
     word_marks: Vec<Range<usize>>,
-    /// The upload arena's offset of the blend's weight, in a frame that blends.
-    weight_at: Option<usize>,
     /// The custom effects that the sketch runs, with their passes.
     effects: EffectChain,
     /// The full-screen passes' GPU objects.
@@ -863,17 +725,8 @@ pub(crate) struct FrameGraph {
     inverse_projection: Option<Mat4>,
     /// The features that the graph records through [`FrameStep`].
     steps: Steps,
-    /// The camera's cloud step in the frame, while the sky marches its clouds on the HDR path.
-    clouds: Option<CloudFrame>,
-    /// True when the declared passes hold the cloud step.
-    clouds_declared: bool,
-    /// True when the frame made the cloud histories' textures again, so its step marched with no
-    /// history.
-    clouds_restarted: bool,
-    /// The mirrors that keep a history of their clouds, with their steps in the frame.
-    mirror_clouds: [Option<MirrorClouds>; MIRRORS],
-    /// The cloud histories' textures, found once for each compile of the graph.
-    cloud_textures: [CompileCache<[u32; 2]>; HISTORIES],
+    /// The cloud steps of the camera's view and of the mirrors that keep a history of their clouds.
+    clouds: CloudPasses,
     /// The features that share the screen texture, which the camera's opaque pass reads.
     screen: Screen,
     /// The number of views the declarations cover.
@@ -884,9 +737,6 @@ pub(crate) struct FrameGraph {
     transparent: Vec<(u16, PassId)>,
     /// The views that are full-screen passes, as a mask of their places.
     fullscreen_views: u32,
-    /// True when the full-screen passes that read the outline mask were declared reading it,
-    /// while outlines draw.
-    fullscreen_outline: bool,
     /// True when a declared full-screen pass reads the scene color.
     fullscreen_reads_color: bool,
     /// True while the transparent passes are on.
@@ -895,14 +745,8 @@ pub(crate) struct FrameGraph {
     transmission: TransmissionCopy,
     /// Whether the device draws the motion target with one sample, and with MSAA's samples.
     motion_allowed: (bool, bool),
-    /// True while the motion debug view shows.
-    motion_view: bool,
-    /// The camera's move in the frame being recorded, while the motion debug view shows.
-    motion_frame: Option<MotionFrame>,
     /// The motion debug view's step.
-    motion_step: MotionView,
-    /// True once the step's pipeline is built, after the frame whose list created it.
-    motion_view_built: bool,
+    motion_view: MotionView,
     /// True when the declared passes hold the motion debug view's step.
     motion_declared: bool,
     /// True when the device draws into one-sample targets of 16-bit floats, which the blended layers
@@ -1000,9 +844,10 @@ pub(crate) struct FrameGraph {
     layer_views: Vec<u32>,
     /// The views of layers that the draw lists made.
     made_views: u32,
-    final_pass: FinalPass,
-    /// The first step of the two-step pass below the whole canvas's render scale.
-    output_pass: FinalPass,
+    /// The passes that take the scene color to the canvas.
+    canvas_passes: CanvasPasses,
+    /// What draws into the outline mask.
+    mask: OutlineMask,
 }
 
 impl FrameGraph {
@@ -1020,7 +865,7 @@ impl FrameGraph {
         let CanvasOutput {
             scene_color,
             antialias,
-            transparent,
+            ..
         } = canvas;
         let mut graph = RenderGraph::new();
         graph.set_transient_attachments(transient_attachments);
@@ -1039,7 +884,6 @@ impl FrameGraph {
             pyramid_depths: Vec::new(),
             view_passes: Vec::new(),
             fullscreen_views: 0,
-            fullscreen_outline: false,
             fullscreen_reads_color: false,
             view_on: Vec::new(),
             resting: Vec::new(),
@@ -1053,35 +897,13 @@ impl FrameGraph {
             gpu_culling,
             light_depth: false,
             scene_color,
-            resolves: !scene_color.is_hdr() && antialias == Antialias::Msaa,
-            scales: false,
-            asked_scale: RenderScale::FULL,
-            two_step_declared: false,
-            two_step_built: false,
-            grades: false,
-            sharpen: None,
-            outline: None,
-            outlined: false,
-            tone: false,
-            outline_passes: Vec::new(),
             picking_wanted: false,
             pick_declared: false,
             pick_pass: None,
             pick_resolve_pass: None,
             scale: RenderScale::FULL,
             two_step_report: [0; 5],
-            outputs: None,
-            accumulate: AccumulatePass::new(ids.accumulate),
-            still_pass: FinalPass::new(ids.still_pass, scene_color, still_antialias(antialias)),
-            still_enabled: true,
-            canvas_alpha: transparent,
-            still_declared: false,
-            still_built: false,
-            accumulate_on: false,
-            accumulate_weight: 1.0,
-            accumulate_textures: CompileCache::default(),
             word_marks: Vec::with_capacity(WORD_MARKS),
-            weight_at: None,
             effects: EffectChain::new(
                 ids.effects,
                 scene_color.is_hdr(),
@@ -1101,11 +923,7 @@ impl FrameGraph {
             clock: [0.0; 2],
             inverse_projection: None,
             steps: Steps::new(ids.steps),
-            clouds: None,
-            clouds_declared: false,
-            clouds_restarted: false,
-            mirror_clouds: [None; MIRRORS],
-            cloud_textures: Default::default(),
+            clouds: CloudPasses::default(),
             screen: Screen::new(ids.screen),
             views: 0,
             debug_lines: None,
@@ -1113,10 +931,7 @@ impl FrameGraph {
             transparent_on: false,
             transmission: TransmissionCopy::new(ids.transmission),
             motion_allowed: (true, true),
-            motion_view: false,
-            motion_frame: None,
-            motion_step: MotionView::new(ids.motion),
-            motion_view_built: false,
+            motion_view: MotionView::new(ids.motion),
             motion_declared: false,
             float16_targets: true,
             decals_wanted: false,
@@ -1156,9 +971,8 @@ impl FrameGraph {
             shadow_tint: false,
             tiles: None,
             declared: false,
-            final_pass: FinalPass::new(ids.final_pass, scene_color, antialias)
-                .presents(ids.present_group),
-            output_pass: FinalPass::new(ids.output_pass, scene_color, antialias).resolve(),
+            canvas_passes: CanvasPasses::new(ids.canvas, canvas),
+            mask: OutlineMask::new(scene_color.is_hdr()),
         }
     }
 
@@ -1170,16 +984,12 @@ impl FrameGraph {
         let CanvasOutput {
             scene_color,
             antialias,
-            transparent,
+            ..
         } = canvas;
         self.scene_color = scene_color;
-        self.canvas_alpha = transparent;
         self.samples = antialias.samples();
-        self.resolves = !scene_color.is_hdr() && antialias == Antialias::Msaa;
-        self.final_pass.set_mode(scene_color, antialias);
-        self.output_pass.set_mode(scene_color, antialias);
-        self.still_pass
-            .set_mode(scene_color, still_antialias(antialias));
+        self.canvas_passes.set_canvas(canvas);
+        self.mask.set_hdr(scene_color.is_hdr());
         // Effects run on HDR color only, and read the depth's samples, which the new mode may
         // change.
         let multisampled = self.scene_depth_multisampled();
@@ -1305,7 +1115,7 @@ impl FrameGraph {
     /// scene's `settings`.
     #[optimize(size)]
     pub(crate) fn set_screen(&mut self, settings: &SceneSettings, input: &ScreenInput<'_>) {
-        let still = self.accumulate_on;
+        let still = self.canvas_passes.still.accumulates();
         self.change_screen(|graph| graph.screen.set(settings, input, still));
     }
 
@@ -1611,14 +1421,8 @@ impl FrameGraph {
         self.gpu_culling && self.samples > 1
     }
 
-    /// Bytes that one frame may copy into its arena for the graph's own passes. The final pass can
-    /// start to run in any frame, once the render scale can drop.
+    /// Bytes that one frame may copy into its arena for the graph's own passes.
     pub(crate) fn upload_bound(&self) -> usize {
-        let motion = if self.motion_view {
-            motion::VIEW_UPLOAD_BYTES
-        } else {
-            0
-        };
         let fullscreen = if self.fullscreen_views != 0 {
             FullscreenPasses::UPLOAD_BYTES + self.fullscreen.upload_bound(&self.declared_views)
         } else {
@@ -1629,22 +1433,11 @@ impl FrameGraph {
         } else {
             0
         };
-        let still = if self.still_declared {
-            accumulate::UPLOAD_BYTES + FinalPass::UPLOAD_BYTES
-        } else {
-            0
-        };
-        FinalPass::UPLOAD_BYTES
-            + still
-            + if self.two_step_declared {
-                FinalPass::UPLOAD_BYTES
-            } else {
-                0
-            }
+        self.canvas_passes.upload_bound()
             + self.screen.upload_bound(self.screen_frame())
             + self.effects.upload_bound()
             + self.steps.upload_bound()
-            + motion
+            + self.motion_view.upload_bound()
             + fullscreen
             + compute
     }
@@ -1654,12 +1447,9 @@ impl FrameGraph {
     /// for surfaces that let light through, which reads it before the transparent pass, needs the
     /// final pass, and so does a full-screen pass that reads the scene color.
     fn final_runs(&self) -> bool {
-        !self.resolves
-            || self.scales
-            || self.grades
-            || self.sharpen.is_some()
+        self.canvas_passes.needs_final()
             || self.fullscreen_reads_color
-            || self.mask_draws()
+            || self.mask.draws()
             || self.transmission.declared()
             || self.steps.moment.declared()
             || self.steps.depth_copy.declared()
@@ -1668,24 +1458,19 @@ impl FrameGraph {
     /// Says whether the render scale may drop below the whole canvas, and the scale `asked` that
     /// the frame being recorded asks for. Where the scene could resolve into the canvas, the
     /// first switches the final pass on in place of the resolve pass, and the graph compiles
-    /// again.
+    /// again. The declarations hold the two-step pass only while the render scale can drop, so a
+    /// change declares the passes again. This is a sketch setting, so it changes rarely, never in a
+    /// frame loop.
     pub(crate) fn set_scaling(&mut self, scales: bool, asked: RenderScale) {
-        self.asked_scale = asked;
-        if scales != self.scales {
-            // The declarations hold the two-step pass only while the render scale can drop below
-            // the whole canvas, so a change declares them again. This is a sketch setting, so it
-            // changes rarely, never in a frame loop.
-            self.scales = scales;
+        if self.canvas_passes.set_scaling(scales, asked) {
             self.redeclare();
         }
         self.enable_outputs();
     }
 
-    /// The render scale that the next frame draws at when it asks for `asked`. `scales` says
-    /// whether its render scale may drop below the whole canvas and `sharpens` whether it sharpens.
-    /// Only the second step's build scales the image up, so a frame draws the whole canvas until
-    /// the thread that draws has that build, by `pipelines_built`. Everything that a frame works
-    /// out from its render size reads this scale, which [`FrameGraph::prepare`] then draws at.
+    /// The render scale that the next frame draws at when it asks for `asked` (see
+    /// [`CanvasPasses::drawn_scale`]). Everything that a frame works out from its render size reads
+    /// this scale, which [`FrameGraph::prepare`] then draws at.
     pub(crate) fn drawn_scale(
         &self,
         asked: RenderScale,
@@ -1694,30 +1479,17 @@ impl FrameGraph {
         pipelines: &PipelineCache,
         pipelines_built: u32,
     ) -> RenderScale {
-        let built = pipelines_built == 0
-            || self
-                .final_pass
-                .present_pipeline()
-                .is_some_and(|id| pipelines.built(id, pipelines_built));
-        if (scales || sharpens) && built {
-            asked
-        } else {
-            RenderScale::FULL
-        }
+        self.canvas_passes
+            .drawn_scale(asked, scales, sharpens, pipelines, pipelines_built)
     }
 
-    /// Sharpens the canvas color at the whole canvas's render scale with `sharpen`, or turns the
-    /// sharpening off with `None`. The two-step pass draws at the whole canvas's scale while the
-    /// sketch sharpens, so turning it on or off declares the passes again, as a change of the
-    /// render scale's range does. Only the strength changes with neither.
-    pub(crate) fn set_sharpen(&mut self, sharpen: Option<f32>) {
-        if sharpen.is_some() != self.sharpen.is_some() {
-            // The declarations hold the two-step pass for the whole time the sketch sharpens, so a
-            // change declares them again. This is a sketch setting, never a frame loop's.
-            self.sharpen = sharpen;
+    /// Says whether the sketch sharpens the canvas color, at the whole canvas's render scale too.
+    /// The two-step pass draws at the whole canvas's scale while the sketch sharpens, so turning it
+    /// on or off declares the passes again, as a change of the render scale's range does. The
+    /// strength comes with the frame's grading, and a new one declares nothing.
+    pub(crate) fn set_sharpens(&mut self, sharpens: bool) {
+        if self.canvas_passes.set_sharpens(sharpens) {
             self.redeclare();
-        } else {
-            self.sharpen = sharpen;
         }
         self.enable_outputs();
     }
@@ -1736,30 +1508,16 @@ impl FrameGraph {
         }
     }
 
-    /// True when a frame wants the two-step pass: the render scale can drop below the whole
-    /// canvas, or the sketch sharpens, which reads the first step's display color at the whole
-    /// scale too. A frame asks for the pipelines of the passes that it wants before it declares
-    /// them, so this answers in a frame that has not declared anything yet.
-    fn two_step_wanted(&self) -> bool {
-        self.scales || self.sharpen.is_some()
-    }
-
-    /// True when the frame draws the two-step pass: the pass is declared, the second step's
-    /// pipeline is built, and either the frame draws below the whole canvas's render scale or the
-    /// sketch sharpens, which reads the first step's display color at the whole scale too. A
-    /// crossing changes only this answer and declares nothing again.
+    /// True when the frame draws the final pass in two steps.
     fn two_step_runs(&self) -> bool {
-        self.two_step_declared
-            && self.two_step_built
-            && (self.scale != RenderScale::FULL || self.sharpen.is_some())
+        self.canvas_passes.two_step_runs(self.scale)
     }
 
     /// Says whether the sketch sets a color grading table or the vignette. Where the scene could
     /// resolve into the canvas, a change switches the final pass on or off in place of the
     /// resolve pass, and the graph compiles again.
     pub(crate) fn set_grading(&mut self, grades: bool) {
-        if grades != self.grades {
-            self.grades = grades;
+        if self.canvas_passes.set_grades(grades) {
             self.enable_outputs();
         }
     }
@@ -1768,47 +1526,33 @@ impl FrameGraph {
     /// mask's passes while the mask draws.
     #[optimize(size)]
     fn enable_outputs(&mut self) {
-        let masks = self.mask_draws();
-        if let Some(Outputs {
-            resolve,
-            finals,
-            output,
-        }) = self.outputs
-        {
-            let final_runs = self.final_runs();
-            self.graph.set_enabled(resolve, !final_runs);
-            // At the whole canvas's scale the final pass draws as it does without the two-step
-            // pass. Below it the same pass draws the second step.
-            for (mask, pass) in finals.into_iter().enumerate() {
-                self.graph
-                    .set_enabled(pass, final_runs && masks == (mask == 1));
-            }
-            // The first step draws the scene's display color at the render size.
-            if let Some(pass) = output {
-                self.graph.set_enabled(pass, final_runs);
-            }
-        }
-        for &pass in &self.outline_passes {
+        let (runs, masks) = (self.final_runs(), self.mask.draws());
+        self.canvas_passes.enable(&mut self.graph, runs, masks);
+        for &pass in &self.mask.passes {
             self.graph.set_enabled(pass, masks);
         }
     }
 
     /// Turns outlines on with their settings, or off with `None`, for the next frames, while
-    /// `outlined` says that some object is outlined. The graph compiles again only when the mask
-    /// starts or stops drawing.
+    /// `outlined` says that some object is outlined.
     pub(crate) fn set_outline(&mut self, outline: Option<Outline>, outlined: bool) {
-        let was = self.mask_draws();
-        self.outline = outline;
-        self.outlined = outlined;
-        if self.mask_draws() != was {
+        self.change_mask(|mask| mask.set_outline(outline, outlined));
+    }
+
+    /// Changes what draws into the outline mask. The graph compiles again only when the mask starts
+    /// or stops drawing.
+    fn change_mask(&mut self, change: impl FnOnce(&mut OutlineMask)) {
+        let was = self.mask.draws();
+        change(&mut self.mask);
+        if self.mask.draws() != was {
             self.enable_outputs();
         }
         // A full-screen pass reads the mask only while it is drawn, and the two-step pass's first
         // step reads its tone marks, so the passes are declared again when that changes. The
         // change comes from a sketch's material or outline setting, not from a frame loop, so the
         // declarations may be made again here.
-        if (self.fullscreen_views != 0 || self.two_step_declared)
-            && self.mask_draws() != self.fullscreen_outline
+        if (self.fullscreen_views != 0 || self.canvas_passes.two_step_declared())
+            && self.mask.draws() != self.mask.read
         {
             self.redeclare();
         }
@@ -1816,34 +1560,20 @@ impl FrameGraph {
 
     /// True while outlines draw: the sketch turned them on, and some object is outlined.
     pub(crate) fn outline_draws(&self) -> bool {
-        self.outline.is_some() && self.outlined
+        self.mask.outlines()
     }
 
     /// Says whether some material keeps its color as the display shows it, so the HDR path's final
     /// pass must read the tone mask. The mask costs nothing on the 8-bit path, which applies the
     /// flag in each material's shader.
     pub(crate) fn set_tone_mask(&mut self, tone: bool) {
-        let was = self.mask_draws();
-        self.tone = tone;
-        if self.mask_draws() != was {
-            self.enable_outputs();
-        }
-        if (self.fullscreen_views != 0 || self.two_step_declared)
-            && self.mask_draws() != self.fullscreen_outline
-        {
-            self.redeclare();
-        }
+        self.change_mask(|mask| mask.set_tone(tone));
     }
 
     /// True while the tone mask draws: some material keeps its display color, and the path draws
     /// HDR color.
     pub(crate) fn tone_mask_draws(&self) -> bool {
-        self.tone && self.scene_color.is_hdr()
-    }
-
-    /// True while the mask the final pass reads draws, for outlines or for the tone of a material.
-    pub(crate) fn mask_draws(&self) -> bool {
-        self.outline_draws() || self.tone_mask_draws()
+        self.mask.tones()
     }
 
     /// True when the scene color holds HDR color, so the final pass applies the tone curve.
@@ -1886,10 +1616,7 @@ impl FrameGraph {
     /// Makes the final pass draw with the custom tone curve whose pipelines take the templates from
     /// `template` on, or with its own curves with `None`, from the next frame on.
     pub(crate) fn set_tone_curve(&mut self, template: Option<u32>) {
-        self.final_pass.set_tone_curve(template);
-        // The two-step pass's first step runs the tone curve below the whole canvas's scale.
-        self.output_pass.set_tone_curve(template);
-        self.still_pass.set_tone_curve(template);
+        self.canvas_passes.set_tone_curve(template);
     }
 
     /// The generation of the plan's texture list, which changes when a pass change makes the frame
@@ -1941,83 +1668,43 @@ impl FrameGraph {
     /// them as it tone maps the sky, so the 8-bit path keeps them as HDR color does. The passes are
     /// declared again only when the step starts or stops.
     pub(crate) fn set_clouds(&mut self, clouds: Option<CloudFrame>) {
-        let was = self.clouds.is_some();
-        self.clouds = clouds;
-        self.clouds_restarted = false;
-        if self.clouds.is_some() != was {
+        if self.clouds.set_camera(clouds) {
             self.declared = false;
         }
     }
 
-    /// Gives the frame the mirrors that keep a history of their clouds, with their steps. The passes
-    /// are declared again only when another mirror keeps one, or a mirror's size changes: a mirror
-    /// that waits for its turn keeps its passes in the plan. Call it after [`Self::set_clouds`],
-    /// and before the views are synced.
+    /// Gives the frame the mirrors that keep a history of their clouds, with their steps (see
+    /// [`CloudPasses::set_mirrors`]). Call it after [`Self::set_clouds`], and before the views are
+    /// synced.
     pub(crate) fn set_mirror_clouds(&mut self, mirrors: [Option<MirrorClouds>; MIRRORS]) {
-        let declares = |mirrors: &[Option<MirrorClouds>; MIRRORS]| {
-            mirrors.map(|mirror| mirror.map(|mirror| (mirror.view, mirror.size)))
-        };
-        if declares(&mirrors) != declares(&self.mirror_clouds) {
+        if self.clouds.set_mirrors(mirrors) {
             self.declared = false;
         }
-        self.mirror_clouds = mirrors;
     }
 
     /// The view of each cloud history, by the history's place: the camera, then the mirrors.
     pub(crate) fn cloud_views(&self) -> [Option<ViewId>; HISTORIES] {
-        std::array::from_fn(|place| match place.checked_sub(1) {
-            None => Some(ViewId::CAMERA),
-            Some(mirror) => self.mirror_clouds[mirror].map(|mirror| mirror.view),
-        })
-    }
-
-    /// The step of each cloud history in the frame, by the history's place.
-    fn cloud_frames(&self) -> [Option<CloudFrame>; HISTORIES] {
-        std::array::from_fn(|place| match place.checked_sub(1) {
-            None => self.clouds,
-            Some(mirror) => self.mirror_clouds[mirror].and_then(|mirror| mirror.frame),
-        })
+        self.clouds.views()
     }
 
     /// True while the frame keeps the camera's cloud histories.
     pub(crate) fn clouds_on(&self) -> bool {
-        self.clouds.is_some()
+        self.clouds.on()
     }
 
     /// True when this frame made the cloud histories' textures again, so the step marched with no
     /// history and the history starts again from it.
     pub(crate) fn clouds_restarted(&self) -> bool {
-        self.clouds_restarted
+        self.clouds.restarted()
     }
 
-    /// What each view's cloud step draws with in this frame, once the frame's textures are made:
-    /// the step, its histories' texture ids while the passes hold it, and the histories' size.
+    /// What each view's cloud step draws with in this frame, once the frame's textures are made.
     pub(crate) fn cloud_steps(&mut self) -> [CloudSteps; HISTORIES] {
-        let frames = self.cloud_frames();
-        std::array::from_fn(|place| {
-            let mirror = place
-                .checked_sub(1)
-                .map(|mirror| self.mirror_clouds[mirror]);
-            let kept = self.clouds_declared && mirror.is_none_or(|mirror| mirror.is_some());
-            let histories = kept.then(|| {
-                let mut found = self.cloud_textures[place];
-                let ids = found.get_or(self.plan_stamp(), || {
-                    CLOUD_HISTORIES[place].map(|name| {
-                        self.sampled_id(name)
-                            .expect("the cloud step reads both of its histories")
-                    })
-                });
-                self.cloud_textures[place] = found;
-                ids
-            });
-            let size = mirror.flatten().map(|mirror| mirror.size);
-            CloudSteps {
-                frame: frames[place].filter(|_| kept),
-                histories,
-                canvas: size.map_or(self.canvas, |size| size.made(self.canvas, self.scale)),
-                textures_made: self.textures_made,
-            }
-        })
+        let textures = self
+            .clouds
+            .find(self.plan_stamp(), |name| self.sampled_id(name));
+        self.clouds
+            .steps(textures, self.canvas, self.scale, self.textures_made)
     }
 
     /// True while the graph holds the temporal upscale's steps.
@@ -2302,8 +1989,8 @@ impl FrameGraph {
             && !self.steps.dof.wanted()
             && !self.steps.motion_blur.wanted()
             && !self.steps.local_exposure.wanted()
-            && !self.final_pass.fxaa()
-            && !self.two_step_declared
+            && !self.canvas_passes.fxaa()
+            && !self.canvas_passes.two_step_declared()
             && Size::Full.viewport(self.canvas, self.scale) == self.canvas
     }
 
@@ -2463,17 +2150,9 @@ impl FrameGraph {
     /// drawing. Call it before [`FrameGraph::request_pipelines`], which asks for the step's
     /// pipeline, so the view draws from the frame in which the pipeline is built.
     pub(crate) fn set_motion(&mut self, view: bool, frame: Option<MotionFrame>) {
-        let was = self.motion_view_draws();
-        self.motion_view = view;
-        self.motion_frame = frame;
-        if self.motion_view_draws() != was {
+        if self.motion_view.set(view, frame) {
             self.declared = false;
         }
-    }
-
-    /// True while the motion debug view draws: it shows, and its step's pipeline is built.
-    fn motion_view_draws(&self) -> bool {
-        self.motion_view && self.motion_view_built
     }
 
     /// The motion target's texture, or `None` where the device draws none.
@@ -2760,7 +2439,7 @@ impl FrameGraph {
         self.resting.clear();
         self.transparent.clear();
         self.shadow_passes.clear();
-        self.outline_passes.clear();
+        self.mask.passes.clear();
         let prepass = self.depth_prepass();
         let color = Target::color(self.scene_color.format()).samples(self.samples);
         let depth = Target::depth(DEPTH_FORMAT).samples(self.samples);
@@ -2894,7 +2573,7 @@ impl FrameGraph {
             let target = self.graph.keep(named[index].color.clone(), shape, size);
             self.view_colors.push(Some(target));
         }
-        self.fullscreen_outline = self.mask_draws();
+        self.mask.read = self.mask.draws();
         self.fullscreen_reads_color = views.iter().enumerate().any(|(index, view)| {
             self.fullscreen_views & (1 << index) != 0
                 && view
@@ -2941,10 +2620,8 @@ impl FrameGraph {
         if let Some(tiles) = self.tiles {
             self.declare_tiles(tiles);
         }
-        self.clouds_declared = self.clouds.is_some() && !views.is_empty();
-        if self.clouds_declared {
-            self.declare_clouds();
-        }
+        self.clouds.declare(!views.is_empty());
+        self.declare_clouds();
         // The opaque passes of views that draw into rectangles of the canvas, added after the
         // camera's passes so that each image lies over the camera's.
         let mut canvas_views = Vec::new();
@@ -3080,11 +2757,8 @@ impl FrameGraph {
             if self.tint_shape().is_some() {
                 pass = pass.reads(SHADOW_TINT);
             }
-            let history = (self.cloud_views().iter()).position(|&kept| kept == Some(id));
-            if let Some(place) = history.filter(|_| self.clouds_declared) {
-                // The camera and the mirrors draw their clouds from the history that their cloud
-                // step left.
-                let [first, second] = CLOUD_HISTORIES[place];
+            if let Some([first, second]) = self.clouds.read_by(id) {
+                // The view draws its clouds from the history that its cloud step left.
                 pass = pass.reads(first).reads(second);
             }
             pass = reads_targets(pass, views, &named, index);
@@ -3227,7 +2901,7 @@ impl FrameGraph {
         // The motion target is drawn while the debug view shows it, and while the temporal resolve
         // or motion blur reads it.
         self.motion_declared =
-            (self.motion_view_draws() || self.steps.taa.draws() || self.steps.motion_blur.draws())
+            (self.motion_view.draws() || self.steps.taa.draws() || self.steps.motion_blur.draws())
                 && !views.is_empty();
         if self.motion_declared {
             self.declare_motion(color.samples);
@@ -3252,37 +2926,31 @@ impl FrameGraph {
             .writes(CANVAS);
         let resolve = self.add(resolve, Role::Resolve);
         self.declare_step(|steps| &mut steps.bloom, scene);
-        let blooms = self.steps.bloom.declared();
-        // Below the whole canvas's render scale the final pass draws in two steps: the first step
-        // draws the scene's display color at the render size into OUTPUT_COLOR, and the plain final
-        // pass then scales that up to the canvas. A sketch that sharpens draws the same two steps
-        // at the whole canvas's scale, where the second step sharpens the display color.
-        self.two_step_declared = self.two_step_wanted();
-        let two_step = self.two_step_declared;
-        let output = two_step.then(|| self.declare_output());
+        let bloom = self.bloom_base();
         // At the whole canvas's scale the final pass reads the scene's color, and below it the
         // first step's target, or the canvas that the temporal upscale rebuilt from that target.
+        let two_step = self.canvas_passes.declare();
+        let output = two_step.then(|| {
+            let (mut pass, step) = CanvasPasses::first_pass(self.color_output(), bloom);
+            // The first step applies the tone curve, so it reads the mask that says which surfaces
+            // skip it, while the mask draws.
+            if self.mask.draws() {
+                pass = pass.reads(OUTLINE_MASK);
+            }
+            self.add(pass, Role::Canvas(step))
+        });
         if two_step {
             self.declare_step_shown(|steps| &mut steps.taa, scene);
         }
-        let (name, outlined, role) = if blooms {
-            ("FinalBloom", "FinalBloomOutline", Role::FinalBloom)
-        } else {
-            ("Final", "FinalOutline", Role::Final)
-        };
-        let mut final_pass = self
-            .reads_bloom(Pass::new(name, PassKind::Fullscreen).size(Size::Canvas))
-            .reads(self.color_output())
-            .writes(CANVAS);
-        if two_step {
-            final_pass = final_pass.reads(self.shown_output());
-        }
+        let shown = two_step.then(|| self.shown_output());
+        let (mut final_pass, outlined, step) =
+            CanvasPasses::final_pass(self.color_output(), bloom, shown);
         if (self.effects.folded()).is_some_and(|first| self.effects.reads_depth(first)) {
             final_pass = final_pass.reads(SCENE_DEPTH);
         }
-        let final_outline = with_outline(final_pass.clone()).named(outlined);
-        let finals = [self.add(final_pass, role), self.add(final_outline, role)];
-        self.outputs = Some(Outputs {
+        let final_outline = final_pass.clone().reads(OUTLINE_MASK).named(outlined);
+        let finals = [final_pass, final_outline].map(|pass| self.add(pass, Role::Canvas(step)));
+        self.canvas_passes.set_outputs(Outputs {
             resolve,
             finals,
             output,
@@ -3315,7 +2983,7 @@ impl FrameGraph {
             .writes(names.color.clone());
         match fullscreen.source {
             PassSource::SceneColor => pass = pass.reads(SCENE_COLOR),
-            PassSource::OutlineMask if self.fullscreen_outline => pass = pass.reads(OUTLINE_MASK),
+            PassSource::OutlineMask if self.mask.read => pass = pass.reads(OUTLINE_MASK),
             _ => {}
         }
         if fullscreen.depth {
@@ -3538,20 +3206,20 @@ impl FrameGraph {
                 .reads(OBJECTS)
                 .creates_buffer(OUTLINE_VISIBLE);
             let culling = self.add(culling, Role::Cull(ViewId::OUTLINE));
-            self.outline_passes.push(culling);
+            self.mask.passes.push(culling);
             pass = pass.reads(OUTLINE_VISIBLE);
             let culling = Pass::new(TONE_CULLING, PassKind::Compute)
                 .reads(OBJECTS)
                 .creates_buffer(TONE_VISIBLE);
             let culling = self.add(culling, Role::Cull(ViewId::TONE));
-            self.outline_passes.push(culling);
+            self.mask.passes.push(culling);
             pass = pass.reads(TONE_VISIBLE);
         }
         if self.skins() {
             pass = pass.reads(SKINNED);
         }
         let pass = self.add(pass, Role::OutlineMask);
-        self.outline_passes.push(pass);
+        self.mask.passes.push(pass);
     }
 
     /// Declares the motion passes, after the transparent passes: where the device draws the motion
@@ -3580,7 +3248,7 @@ impl FrameGraph {
             pass = self.reads_views(pass, self.drawn_views.motion & self.material_views);
             self.add(pass, Role::Motion);
         }
-        if self.motion_view_draws() {
+        if self.motion_view.draws() {
             let mut step = Pass::new(MOTION_VIEW_PASS, PassKind::Fullscreen)
                 .reads(SCENE_DEPTH)
                 .writes(SCENE_COLOR);
@@ -3603,34 +3271,17 @@ impl FrameGraph {
         }
     }
 
-    /// Declares the cloud step of the camera's view and of each mirror that keeps a history: a pass
-    /// into each of its two kept histories, which reads the other as the last frame left it. Each
-    /// frame records at most the pass of its parity (see [`FrameGraph::draws`]), and the view's
-    /// opaque pass reads both.
+    /// Declares the cloud step of the camera's view and of each mirror that keeps a history (see
+    /// [`CloudPasses::passes`]).
     fn declare_clouds(&mut self) {
-        let target = Target::color(cloud_history::FORMAT);
         for place in 0..HISTORIES {
-            let size = match place
-                .checked_sub(1)
-                .map(|mirror| self.mirror_clouds[mirror])
-            {
-                None => Size::Full,
-                Some(Some(mirror)) => mirror.size,
-                Some(None) => continue,
+            let Some((names, target, size)) = self.clouds.histories(place) else {
+                continue;
             };
-            let histories = CLOUD_HISTORIES[place];
-            for name in histories {
+            for name in names {
                 self.graph.keep(name, target, size);
             }
-            for (parity, name) in CLOUD_PASSES[place].into_iter().enumerate() {
-                let pass = Pass::new(name, PassKind::Fullscreen)
-                    .size(size)
-                    .writes(histories[parity]);
-                let pass = if parity == 0 {
-                    pass.reads_so_far(histories[1])
-                } else {
-                    pass.reads(histories[0])
-                };
+            for (parity, pass) in CloudPasses::passes(place, size).into_iter().enumerate() {
                 self.add(pass, Role::Clouds((2 * place + parity) as u8));
             }
         }
@@ -3648,68 +3299,28 @@ impl FrameGraph {
         pass
     }
 
-    /// The pass, which also reads bloom's base level while the graph holds bloom's passes.
-    fn reads_bloom(&self, pass: Pass) -> Pass {
-        if self.steps.bloom.declared() {
-            pass.reads(BLOOM_LEVELS[0])
-        } else {
-            pass
-        }
-    }
-
-    /// Declares the first step of the two-step pass: one triangle over the render size, which draws
-    /// the scene's display color into [`OUTPUT_COLOR`], with bloom's base level added while bloom
-    /// draws. It draws at [`Size::Full`], so it fills the render size and its `whole` test holds.
-    fn declare_output(&mut self) -> PassId {
-        let (name, role) = if self.steps.bloom.declared() {
-            ("OutputBloom", Role::OutputBloom)
-        } else {
-            ("Output", Role::Output)
-        };
-        let mut pass = Pass::new(name, PassKind::Fullscreen)
-            .optional()
-            .size(Size::Full)
-            .reads(self.color_output());
-        // The first step applies the tone curve, so it reads the mask that says which surfaces
-        // skip it, while the mask draws.
-        if self.mask_draws() {
-            pass = pass.reads(OUTLINE_MASK);
-        }
-        let pass = self
-            .reads_bloom(pass)
-            .creates(OUTPUT_COLOR, Target::color(format::CANVAS));
-        self.add(pass, role)
+    /// Bloom's base level, which the final pass reads while the graph holds bloom's passes.
+    fn bloom_base(&self) -> Option<&'static str> {
+        self.steps.bloom.declared().then_some(BLOOM_LEVELS[0])
     }
 
     /// Keeps the still-camera accumulation's history and declares its blend and the final pass's
-    /// still build: the blend mixes the frame's color into the history, which it draws over, and
-    /// the still build tone maps the history into the canvas. A frame records them in place of the
-    /// final pass while the view is still. The 8-bit path declares neither: its color holds display
-    /// color, which the final pass does not tone map.
+    /// still build while the page lets a view accumulate (see [`StillView`]).
     fn declare_accumulate(&mut self) {
-        self.still_declared = self.still_enabled && self.scene_color.is_hdr();
-        if !self.still_declared {
+        let Some(target) = self.canvas_passes.still.declare() else {
             return;
-        }
-        let target = Target::color(accumulate::FORMAT);
-        self.graph.keep(ACCUM_HISTORY, target, Size::Full);
-        let blend = Pass::new("Accumulate", PassKind::Fullscreen)
-            .reads(self.color_output())
-            .writes_part(ACCUM_HISTORY);
-        self.add(blend, Role::Accumulate);
-        let still = Pass::new("FinalStill", PassKind::Fullscreen)
-            .size(Size::Canvas)
-            .reads(ACCUM_HISTORY)
-            .writes(CANVAS);
-        self.add(still, Role::FinalStill);
+        };
+        self.graph.keep(accumulate::HISTORY, target, Size::Full);
+        let [blend, still] = StillView::passes(self.color_output());
+        self.add(blend, Role::Canvas(CanvasStep::Accumulate));
+        self.add(still, Role::Canvas(CanvasStep::FinalStill));
     }
 
     /// Says whether the page lets a still view accumulate its frames. Hold mode and the image tests
     /// turn it off, so a captured frame is the frame the sketch drew once; the passes are declared
     /// again without the accumulation's steps.
     pub(crate) fn set_still_enabled(&mut self, enabled: bool) {
-        if enabled != self.still_enabled {
-            self.still_enabled = enabled;
+        if self.canvas_passes.still.set_enabled(enabled) {
             self.redeclare();
         }
     }
@@ -3721,14 +3332,11 @@ impl FrameGraph {
     /// reflections, the sharpening, which the second step applies to a moving frame, and a canvas
     /// that keeps the scene's alpha each rule it out: the blend averages color alone.
     pub(crate) fn still_eligible(&self) -> bool {
-        self.still_declared
-            && self.still_built
-            && !self.canvas_alpha
+        self.canvas_passes.still.ready()
             && self.final_runs()
-            && self.sharpen.is_none()
+            && !self.canvas_passes.sharpens()
             && !self.steps.bloom.declared()
-            && !self.outline_draws()
-            && !self.tone_mask_draws()
+            && !self.mask.draws()
             && self.effects.folded().is_none()
             && !self.steps.exposure.wanted()
             && !self.steps.local_exposure.wanted()
@@ -3740,8 +3348,8 @@ impl FrameGraph {
     /// accumulates and [`FrameGraph::still_eligible`] holds, the frame blends its color into the
     /// history with the state's weight and draws the still build in place of the final pass.
     pub(crate) fn set_still(&mut self, still: crate::still::Still) {
-        self.accumulate_weight = still.weight();
-        self.accumulate_on = still.accumulating() && self.still_eligible();
+        let eligible = self.still_eligible();
+        self.canvas_passes.still.set(still, eligible);
     }
 
     /// The words of the last recorded frame's list that differ between a frame that blends a still
@@ -3752,7 +3360,7 @@ impl FrameGraph {
 
     /// The upload arena's offset of the blend's weight, in a frame that blends a still view.
     pub(crate) fn weight_at(&self) -> Option<usize> {
-        self.weight_at
+        self.canvas_passes.still.weight_at()
     }
 
     /// The resource that bloom's first step reads: the scene's color while an effect reads the
@@ -3900,7 +3508,7 @@ impl FrameGraph {
         // scale until that build is built. A device's first frame counts every pipeline as built
         // and waits for them, so a page that starts below the whole scale draws there from its
         // first frame.
-        self.scale = if self.final_runs() && self.two_step_built {
+        self.scale = if self.final_runs() && self.canvas_passes.two_step_built() {
             scale
         } else {
             RenderScale::FULL
@@ -3926,19 +3534,7 @@ impl FrameGraph {
         self.textures_due = false;
         if self.textures_made {
             self.forget_sources();
-        }
-        // New textures hold no clouds, so the step marches with no history, into the history that
-        // the frame draws.
-        if self.textures_made
-            && let Some(clouds) = self.clouds.as_mut()
-        {
-            clouds.restart();
-            for mirror in self.mirror_clouds.iter_mut().flatten() {
-                if let Some(clouds) = mirror.frame.as_mut() {
-                    clouds.restart();
-                }
-            }
-            self.clouds_restarted = true;
+            self.clouds.restart();
         }
         self.refill_served = if self.frame_draws {
             self.refill & !(self.fullscreen_views & !self.fullscreen_built)
@@ -3953,15 +3549,12 @@ impl FrameGraph {
     /// plan's textures again. A pass can sit out this frame, and its groups would then outlive the
     /// textures that they name.
     fn forget_sources(&mut self) {
-        self.final_pass.forget_sources();
-        self.accumulate.forget_sources();
-        self.still_pass.forget_sources();
-        self.output_pass.forget_sources();
+        self.canvas_passes.forget_sources();
         self.screen.forget_sources();
         self.fullscreen.forget_sources();
         self.compute.forget_sources();
         self.transmission.forget_sources();
-        self.motion_step.forget_sources();
+        self.motion_view.forget_sources();
         self.steps.forget_sources();
         self.material_scene_bound = 0;
         self.effects.forget_sources();
@@ -4116,35 +3709,8 @@ impl FrameGraph {
         joins_built: u32,
     ) {
         let wanted = self.steps.bloom.wanted();
-        let final_bloom = self.final_pass.request_pipeline(pipelines, wanted);
-        // While a view may accumulate, its passes ask for their pipelines once the first frame has
-        // drawn, so the first frame never waits for them, and a view that becomes still later finds
-        // them built and its frame makes no GPU object.
-        self.still_built = self.still_declared && pipelines_built != 0 && {
-            let blend = self.accumulate.request_pipeline(pipelines);
-            self.still_pass.request_pipeline(pipelines, false);
-            let still = self.still_pass.plain_pipeline();
-            pipelines.built(blend, pipelines_built)
-                && still.is_some_and(|id| pipelines.built(id, pipelines_built))
-        };
-        // While the two steps are wanted, they ask for their pipelines before a frame first
-        // draws them: a render scale below the whole canvas's, or the sharpening at the whole
-        // scale. The first step draws the final pass's builds, which are built with it, so the
-        // second step's plain build alone decides when the two steps can draw. The wish holds the
-        // answer, not the declaration: the passes of a frame are declared after its pipelines are
-        // asked for, so the first frame that wants the steps draws them too. A first frame that
-        // draws at the whole scale and does not sharpen leaves the second step out, so it never
-        // waits for that build: it builds behind the first frame, and the frames draw at the whole
-        // scale until it is built.
-        self.two_step_built = self.two_step_wanted()
-            && (pipelines_built != 0
-                || self.asked_scale != RenderScale::FULL
-                || self.sharpen.is_some())
-            && {
-                self.output_pass.request_pipeline(pipelines, wanted);
-                let present = self.final_pass.request_present(pipelines);
-                pipelines.built(present, pipelines_built)
-            };
+        let final_bloom =
+            (self.canvas_passes).request_pipelines(pipelines, pipelines_built, wanted);
         self.effects.request_pipelines(pipelines, joins_built);
         self.request_effect_joins(pipelines, joins_built);
         // The final pass must not draw nothing, so bloom waits for the build that reads its glow.
@@ -4186,23 +3752,14 @@ impl FrameGraph {
             graph.transmission.note_built(copy_built);
             (graph.screen).request_pipelines(samples, copy_built, pipelines, pipelines_built);
         });
-        let motion_view_built = self.motion_view && {
-            let multisampled = self.gpu_culling && self.samples > 1;
-            let id = self.motion_step.request_pipeline(
-                pipelines,
-                self.scene_color.format(),
-                self.samples,
-                !self.scene_color.is_hdr(),
-                multisampled,
-            );
-            pipelines.built(id, pipelines_built)
+        let targets = MotionViewTargets {
+            color_format: self.scene_color.format(),
+            samples: self.samples,
+            tone_map: !self.scene_color.is_hdr(),
+            multisampled: self.scene_depth_multisampled(),
         };
-        if motion_view_built != self.motion_view_built {
-            let was = self.motion_view_draws();
-            self.motion_view_built = motion_view_built;
-            if self.motion_view_draws() != was {
-                self.declared = false;
-            }
+        if (self.motion_view).request(pipelines, targets, pipelines_built) {
+            self.declared = false;
         }
         self.request_step(|steps| &mut steps.weighted, pipelines, pipelines_built);
         self.request_step(|steps| &mut steps.single, pipelines, pipelines_built);
@@ -4273,7 +3830,7 @@ impl FrameGraph {
                 let multisampled =
                     self.scene_depth_multisampled() && self.effects.reads_depth(first);
                 let id = self
-                    .final_pass
+                    .canvas_passes
                     .request_fold(pipelines, template, multisampled);
                 pipelines.built(id, pipelines_built).then_some(first)
             }
@@ -4321,7 +3878,7 @@ impl FrameGraph {
         self.upload_step(|steps| &mut steps.dof, list, arena)?;
         self.upload_motion_blur(list, arena)?;
         self.upload_step(|steps| &mut steps.taa, list, arena)?;
-        self.upload_accumulate(list, arena)?;
+        self.upload_still_blend(list, arena)?;
         self.upload_final_step(|steps| &mut steps.exposure, list, arena)?;
         self.upload_final_step(|steps| &mut steps.local_exposure, list, arena)?;
         self.upload_step(|steps| &mut steps.fog, list, arena)?;
@@ -4343,22 +3900,15 @@ impl FrameGraph {
         self.upload_step(|steps| &mut steps.bloom, list, arena)?;
         let bloom = &self.steps.bloom;
         let bloom = bloom.declared().then(|| bloom.pass().final_inputs());
-        let outline = if self.mask_draws() {
-            Some(OutlineInputs {
-                mask: self
-                    .sampled_id(OUTLINE_MASK)
-                    .expect("the final pass reads the mask while it draws"),
-                // With no outline the settings draw nothing, since the mask holds no coverage in
-                // its red and green channels.
-                outline: self.outline.unwrap_or_default(),
-            })
-        } else {
-            None
-        };
-        let tone_mask = self.tone_mask_draws().then(|| {
+        let mask = self.mask.draws().then(|| {
             self.sampled_id(OUTLINE_MASK)
-                .expect("the final pass reads the mask while the tone mask draws")
+                .expect("the final pass reads the mask while it draws")
         });
+        let outline = mask.map(|mask| OutlineInputs {
+            mask,
+            outline: self.mask.settings(),
+        });
+        let tone_mask = mask.filter(|_| self.mask.tones());
         let depth = || {
             self.sampled_id(SCENE_DEPTH)
                 .expect("an effect that reads depth reads the scene depth")
@@ -4368,17 +3918,12 @@ impl FrameGraph {
             depth,
             multisampled: self.scene_depth_multisampled() && reads,
         });
-        let inputs = FinalInputs {
+        let whole = FinalInputs {
             tone_mapping: output.tone_mapping,
             render_size,
             color: scene_color,
             bloom,
-            // The sharpening runs in the second step alone, which reads display color: a pass that
-            // read high dynamic range color would tone map each of the sharpening's taps.
-            grading: Grading {
-                sharpen: None,
-                ..grading
-            },
+            grading,
             outline,
             tone_mask,
             fold,
@@ -4389,126 +3934,41 @@ impl FrameGraph {
                 .drawn()
                 .map(|settings| (settings, self.steps.local_exposure.pass().atlas())),
         };
-        let made = self.textures_made;
-        let two_step = self.two_step_runs();
-        self.final_pass
-            .prepare(list, arena, &inputs, made, !two_step)?;
-        // The first of the two steps takes only the vignette of high dynamic range color: the
-        // built-in table grades display color, which the second step holds.
-        let hdr = self.scene_color.is_hdr();
-        let first_grading = Grading {
-            grade: None,
-            vignette: grading.vignette.filter(|_| hdr),
-            lut: None,
-            sharpen: None,
-        };
-        // The still build uploads and binds in every frame alike, whether the view is still or
-        // not, so a view that becomes still changes only the commands that the comparison leaves
-        // out. It draws without bloom or an outline. At the whole canvas's render scale it draws
-        // the whole pass into the canvas. Below it, it draws the first of the two steps in that
-        // step's place, and the second step scales it up and grades it as it does a moving frame:
-        // the still build has no upscale of its own.
-        if self.still_declared {
-            let still = FinalInputs {
-                color: self.accumulate_textures()[1],
-                bloom: None,
-                outline: None,
-                tone_mask: None,
-                fold: None,
-                grading: if two_step {
-                    first_grading
-                } else {
-                    inputs.grading
-                },
-                ..inputs
-            };
-            self.still_pass.set_resolves(two_step);
-            self.still_pass.prepare(list, arena, &still, made, true)?;
-        }
-        if !self.two_step_declared {
-            return Ok(());
-        }
-        // While the render scale can drop, every frame keeps the two steps' bind groups ready, so a
-        // crossing of the whole canvas's scale makes no GPU object. The first step draws the display
-        // color at the render size, with the bloom, and the second scales it up to the canvas, with
-        // the grading, the sharpening and the outline. The vignette darkens high dynamic range color
-        // in the first step and display color in the second.
-        let first = FinalInputs {
-            grading: first_grading,
-            // The first step skips the tone curve where the mask marks a surface that keeps its
-            // display color. The outline's line itself is painted in the second step. The step
-            // reads the mask only once the declared graph holds that read.
-            outline: None,
-            tone_mask: (self.tone_mask_draws() && self.fullscreen_outline).then(|| {
-                self.sampled_id(OUTLINE_MASK)
-                    .expect("the first step reads the mask while the tone mask draws")
-            }),
-            fold: None,
-            ..inputs
-        };
-        self.output_pass
-            .prepare(list, arena, &first, made, two_step)?;
-        // The temporal upscale hands the second step the whole canvas's picture, which it then only
-        // sharpens and grades.
-        let upscaled = self.upscale_declared();
-        let second = FinalInputs {
-            color: self
+        let shown = self.canvas_passes.two_step_declared().then(|| {
+            let shown = self
                 .sampled_id(self.shown_output())
-                .expect("the two-step pass reads the first step's target"),
-            render_size: if upscaled { self.canvas } else { render_size },
-            bloom: None,
-            grading: Grading {
-                vignette: grading.vignette.filter(|_| !hdr),
-                lut: grading.lut,
-                grade: grading.grade,
-                sharpen: grading.sharpen,
-            },
-            fold: None,
-            exposure: None,
-            local: None,
-            ..inputs
-        };
-        self.final_pass
-            .prepare_present(list, arena, &second, made, two_step)
-    }
-
-    /// The texture that the accumulation's blend reads, the scene color that the final pass reads,
-    /// and the history, which the still build reads, found once for each compile.
-    fn accumulate_textures(&mut self) -> [u32; 2] {
-        let mut found = self.accumulate_textures;
-        let textures = found.get_or(self.plan_stamp(), || {
-            [self.color_output(), ACCUM_HISTORY].map(|name| {
-                self.sampled_id(name)
-                    .expect("the accumulation reads a planned texture")
-            })
+                .expect("the two-step pass reads the first step's target");
+            // The temporal upscale hands the second step the whole canvas's picture, which it then
+            // only sharpens and grades.
+            let upscaled = self.upscale_declared();
+            (shown, if upscaled { self.canvas } else { render_size })
         });
-        self.accumulate_textures = found;
-        textures
+        let inputs = CanvasInputs {
+            whole,
+            shown,
+            // The first step reads the mask only once the declared graph holds that read.
+            first_mask: tone_mask.filter(|_| self.mask.read),
+            textures_made: self.textures_made,
+            two_step: self.two_step_runs(),
+        };
+        self.canvas_passes.upload(list, arena, &inputs)
     }
 
-    /// Makes the accumulation's blend's objects, binds it to the color it reads and uploads the
-    /// blend's weight, in every frame alike while the blend is declared, so a view that
-    /// becomes still changes only what the comparison leaves out. The weight is a volatile part of
-    /// the arena; a frame that blends notes its offset.
-    fn upload_accumulate(
+    /// Uploads the still-camera accumulation's blend while it is declared (see
+    /// [`StillView::upload_blend`]).
+    fn upload_still_blend(
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
-        self.weight_at = None;
-        if !self.still_declared {
-            return Ok(());
-        }
-        let [color, _] = self.accumulate_textures();
-        let weight_at = self.accumulate.prepare(
-            list,
-            arena,
-            color,
-            self.accumulate_weight,
-            self.textures_made,
-        )?;
-        self.weight_at = self.accumulate_on.then_some(weight_at);
-        Ok(())
+        let still = &self.canvas_passes.still;
+        let textures = still.declared().then(|| {
+            still.find(self.plan_stamp(), self.color_output(), |name| {
+                self.sampled_id(name)
+            })
+        });
+        let made = self.textures_made;
+        (self.canvas_passes.still).upload_blend(list, arena, textures, made)
     }
 
     /// Records the custom effects' objects and blocks while effects run, and binds each effect to
@@ -4583,19 +4043,16 @@ impl FrameGraph {
         list: &mut DrawList,
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
-        if !self.motion_view_draws() {
+        if !self.motion_view.draws() {
             return Ok(());
         }
         let motion = self.motion_target_id();
         let depth = self
             .sampled_id(SCENE_DEPTH)
             .expect("the motion debug view reads the scene depth");
-        let multisampled = self.gpu_culling && self.samples > 1;
-        let reproject = self
-            .motion_frame
-            .map_or(motion::IDENTITY, |frame| frame.reproject);
+        let multisampled = self.scene_depth_multisampled();
         let render = self.render_size();
-        self.motion_step.prepare(
+        self.motion_view.prepare(
             list,
             arena,
             motion,
@@ -4603,7 +4060,6 @@ impl FrameGraph {
             multisampled,
             render,
             self.canvas,
-            &reproject,
         )
     }
 
@@ -4636,7 +4092,7 @@ impl FrameGraph {
             let drawn = view_size(&view).made(self.canvas, self.scale);
             let color = match pass.source {
                 PassSource::SceneColor => self.sampled_id(SCENE_COLOR),
-                PassSource::OutlineMask if self.fullscreen_outline => self.sampled_id(OUTLINE_MASK),
+                PassSource::OutlineMask if self.mask.read => self.sampled_id(OUTLINE_MASK),
                 _ => None,
             };
             let depth = if pass.depth {
@@ -4769,7 +4225,7 @@ impl FrameGraph {
             return Ok(());
         }
         if !self.motion_supported() {
-            self.motion_step.make_blank(list)?;
+            self.motion_view.make_blank(list)?;
         }
         let areas = self.canvas_areas();
         self.steps.motion_blur.pass_mut().cover(areas);
@@ -5104,13 +4560,7 @@ impl FrameGraph {
             &mut marks,
         );
         self.word_marks = marks;
-        self.two_step_report = [
-            self.two_step_wanted() as u32,
-            self.two_step_declared as u32,
-            self.two_step_built as u32,
-            self.two_step_runs() as u32,
-            self.scale.thousandths(),
-        ];
+        self.two_step_report = self.canvas_passes.two_step_report(self.scale);
         recorded
     }
 
@@ -5303,17 +4753,14 @@ impl FrameGraph {
                     // still comparison whole: its render pass's load operations may differ too.
                     let swapped_step = passes
                         .iter()
-                        .all(|&pass| still_swaps(self.roles[pass.index()]));
+                        .all(|&pass| matches!(self.roles[pass.index()], Role::Canvas(_)));
                     let step_start = list.len();
+                    // The two-step pass reads the meter's texel in its first step, so the meter
+                    // records before that step.
+                    let two_step = self.two_step_runs();
                     let finals = passes.iter().any(|&pass| {
                         let role = self.roles[pass.index()];
-                        // The two-step pass reads the meter's texel in its first step, so the meter
-                        // records before that step.
-                        if self.two_step_runs() {
-                            matches!(role, Role::Output | Role::OutputBloom)
-                        } else {
-                            matches!(role, Role::Final | Role::FinalBloom)
-                        }
+                        matches!(role, Role::Canvas(step) if step.tone_maps(two_step))
                     });
                     if finals {
                         self.steps.record_before_final(list)?;
@@ -5351,24 +4798,15 @@ impl FrameGraph {
                         let role = self.roles[pass.index()];
                         // Where the final pass and its still build share a step with other passes,
                         // the frame records one of them, and the still comparison leaves out which.
-                        let swapped = still_swaps(role);
+                        let swapped = matches!(role, Role::Canvas(_));
                         if swapped && !self.draws(role) {
                             continue;
                         }
                         let pass_start = list.len();
                         match role {
-                            Role::Final | Role::FinalBloom if self.two_step_runs() => {
-                                self.final_pass.record_present(list)?
+                            Role::Canvas(step) => {
+                                self.canvas_passes.record(list, step, two_step)?
                             }
-                            Role::Output | Role::OutputBloom if self.accumulate_on => {
-                                self.still_pass.record(list, false)?
-                            }
-                            Role::Final => self.final_pass.record(list, false)?,
-                            Role::FinalBloom => self.final_pass.record(list, true)?,
-                            Role::FinalStill => self.still_pass.record(list, false)?,
-                            Role::Accumulate => self.accumulate.record(list)?,
-                            Role::Output => self.output_pass.record(list, false)?,
-                            Role::OutputBloom => self.output_pass.record(list, true)?,
                             Role::Screen(step) => {
                                 self.screen.record(list, step, self.screen_frame())?
                             }
@@ -5390,7 +4828,7 @@ impl FrameGraph {
                                 }
                             }
                             Role::TransmissionCopy => self.transmission.record(list)?,
-                            Role::MotionView => self.motion_step.record(list)?,
+                            Role::MotionView => self.motion_view.record(list)?,
                             role => record(list, role)?,
                         }
                         if swapped && !swapped_step {
@@ -5439,19 +4877,9 @@ impl FrameGraph {
             return false;
         }
         match role {
-            // The first step runs below the whole canvas's scale, and at it while the sketch
-            // sharpens, which reads the display color that the step draws.
-            // A still view draws its accumulated color in place of the final pass: in one step at
-            // the whole canvas's render scale, and below it in the first of the two steps, which
-            // the second step scales up.
-            Role::Output | Role::OutputBloom => self.two_step_runs(),
-            Role::Final | Role::FinalBloom => !self.accumulate_on || self.two_step_runs(),
-            Role::FinalStill => self.accumulate_on && !self.two_step_runs(),
-            Role::Accumulate => self.accumulate_on,
+            Role::Canvas(step) => self.canvas_passes.draws(step, self.two_step_runs()),
             Role::Step(step, pass) => self.steps.draws(step, pass),
-            // A frame marches into the history that its draw reads, and a settled one marches none.
-            Role::Clouds(step) => self.cloud_frames()[usize::from(step / 2)]
-                .is_some_and(|clouds| clouds.marches && clouds.parity == step % 2),
+            Role::Clouds(step) => self.clouds.draws(step),
             Role::Screen(step) => self.screen.draws(step, self.screen_frame()),
             // A resting bounce light needs no copy of its own.
             Role::TransmissionCopy => {
@@ -5512,12 +4940,7 @@ impl FrameGraph {
             Role::TransmissionCopy => (P::TransmissionCopy, 0),
             Role::Motion => (P::Motion, 0),
             Role::MotionView => (P::MotionView, 0),
-            Role::Accumulate => (P::Accumulate, 0),
-            Role::Final => (P::Final, 0),
-            Role::FinalStill => (P::FinalStill, 0),
-            Role::FinalBloom => (P::FinalBloom, 0),
-            Role::Output => (P::Output, 0),
-            Role::OutputBloom => (P::OutputBloom, 0),
+            Role::Canvas(step) => (step.label(), 0),
         };
         pass_role::label(code, place)
     }
@@ -5827,10 +5250,7 @@ impl FrameGraph {
         self.owed_runs = 0;
         self.fallbacks.reset_gpu();
         self.canvas = (0, 0);
-        self.final_pass.reset_gpu();
-        self.accumulate.reset_gpu();
-        self.still_pass.reset_gpu();
-        self.output_pass.reset_gpu();
+        self.canvas_passes.reset_gpu();
         self.screen.reset_gpu();
         self.fullscreen.reset_gpu();
         self.compute.reset_gpu();
@@ -5840,7 +5260,7 @@ impl FrameGraph {
             copies.reset_gpu();
         }
         self.transmission.reset_gpu();
-        self.motion_step.reset_gpu();
+        self.motion_view.reset_gpu();
         // The blank texel and the two groups belong to the device that was lost.
         self.material_scene_has_blank = false;
         self.material_scene_bound = 0;
@@ -6036,7 +5456,7 @@ impl Planned<'_> {
 
     /// The motion target's texture, or a blank one where the device draws none.
     pub(crate) fn motion(&self) -> u32 {
-        (self.graph.motion_target_id()).unwrap_or(self.graph.motion_step.blank_id())
+        (self.graph.motion_target_id()).unwrap_or(self.graph.motion_view.blank_id())
     }
 
     /// True while the temporal upscale takes the place of temporal anti-aliasing's resolve.
@@ -6089,11 +5509,6 @@ impl Planned<'_> {
     pub(crate) fn exposure(&self) -> Option<u32> {
         self.graph.exposure_texel()
     }
-}
-
-/// The same declaration of a final pass, which reads the outline mask too.
-fn with_outline(pass: Pass) -> Pass {
-    pass.reads(OUTLINE_MASK)
 }
 
 /// The names of a view's passes and resources in the graph. The camera's view takes the scene's
@@ -6276,12 +5691,7 @@ fn role_scope(role: Role) -> u32 {
         Role::TransmissionCopy => scope::TRANSMISSION_COPY,
         Role::Motion => scope::MOTION,
         Role::MotionView => scope::MOTION_VIEW,
-        Role::Accumulate => scope::ACCUMULATE,
-        Role::Final => scope::FINAL,
-        Role::FinalStill => scope::FINAL_STILL,
-        Role::FinalBloom => scope::FINAL_BLOOM,
-        Role::Output => scope::OUTPUT,
-        Role::OutputBloom => scope::OUTPUT_BLOOM,
+        Role::Canvas(step) => step.scope(),
     }
 }
 
@@ -6370,12 +5780,16 @@ mod tests {
     };
     use crate::bounce::{self, BounceFrame, MeasureFrame};
     use crate::capsule::CapsulePass;
+    use crate::cloud_history;
     use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
     use crate::dof;
     use crate::effects::{self, EffectMaps, EffectPass};
+    use crate::final_pass::FinalPass;
+    use crate::frame_step::CompileCache;
     use crate::local_exposure::LocalExposure;
     use crate::moment::MomentIds;
     use crate::motion_blur::MotionBlurFrame;
+    use crate::output::Antialias;
     use crate::screen::{
         AO_PASSES, AO_TARGETS, BOUNCE_ESTIMATE, BOUNCE_PASSES, SSR_PASSES, SSR_TARGETS,
     };
@@ -7759,7 +7173,7 @@ mod tests {
         let mut graph = FrameGraph::new(gpu_culling, canvas, transient, IDS);
         // These tests check the passes of frames that draw as a moving view's do; the still
         // accumulation's passes have a test of their own.
-        graph.still_enabled = false;
+        graph.canvas_passes.still.set_enabled(false);
         graph
     }
 
@@ -7774,7 +7188,7 @@ mod tests {
             role_scope(Role::Step(StepId::Bloom, 2)),
             scope::of(scope::BLOOM, 2)
         );
-        assert_eq!(role_scope(Role::Final), scope::FINAL);
+        assert_eq!(role_scope(Role::Canvas(CanvasStep::Final)), scope::FINAL);
         // Two steps never share a kind, so a scope names one step of the frame.
         let kinds = [
             scope::LIGHT_CLUSTERS,
@@ -7845,7 +7259,7 @@ mod tests {
             for name in ["Accumulate", "FinalStill"] {
                 assert_eq!(graph.find_pass(name).is_some(), declared, "{name}");
             }
-            assert_eq!(frames.still_declared, declared);
+            assert_eq!(frames.canvas_passes.still.declared(), declared);
             // The blend's weight and the still build's settings each take a block of the frame's
             // upload arena, so the bound grows by both where the graph declares them.
             let moving = frame_graph(format, Antialias::Msaa, true, false).upload_bound();
@@ -7890,15 +7304,20 @@ mod tests {
                 frames
                     .prepare(&mut list, canvas, RenderScale::FULL)
                     .unwrap_or_else(|error| panic!("step {step} with {antialias:?}: {error:?}"));
-                assert!(frames.steps.moment.declared() && frames.still_declared);
+                assert!(frames.steps.moment.declared() && frames.canvas_passes.still.declared());
                 let order: Vec<String> = steps(&frames).into_iter().flatten().collect();
                 let at = |name: &str| order.iter().position(|pass| pass == name);
                 assert!(
                     at(moment::RESOLVE_PASS) < at("Accumulate") && at("Accumulate").is_some(),
                     "the blend reads the anti-aliased color: {order:?}"
                 );
+                let textures = (frames.canvas_passes.still).find(
+                    frames.plan_stamp(),
+                    frames.color_output(),
+                    |name| frames.sampled_id(name),
+                );
                 assert_eq!(
-                    frames.accumulate_textures()[0],
+                    textures.last().unwrap()[0],
                     frames.sampled_id(MOMENT_RESOLVED).unwrap()
                 );
             }
@@ -7947,8 +7366,8 @@ mod tests {
                 Role::Cull(ViewId::TONE),
                 Role::OutlineMask,
                 Role::Resolve,
-                Role::Final,
-                Role::Final,
+                Role::Canvas(CanvasStep::Final),
+                Role::Canvas(CanvasStep::Final),
             ]
         );
         for (place, name) in names.into_iter().enumerate() {
@@ -8009,7 +7428,7 @@ mod tests {
             let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
             frames.sync(&[View::default()]);
             frames.set_scaling(true, scale);
-            frames.set_sharpen(sharpen);
+            frames.set_sharpens(sharpen.is_some());
             let mut pipelines = PipelineCache::default();
             frames.request_pipelines(&mut pipelines, pipelines_built, pipelines_built);
             upscales(&pipelines)
@@ -9614,7 +9033,7 @@ mod tests {
         let final_group = commands
             .iter()
             .find(|(op, operands)| {
-                *op == Op::CreateBindGroup && operands[0] == IDS.final_pass.group
+                *op == Op::CreateBindGroup && operands[0] == IDS.canvas.final_pass.group
             })
             .expect("the final pass's group");
         let texel = final_group.1[3..]
@@ -9630,14 +9049,14 @@ mod tests {
         let final_group = commands
             .iter()
             .find(|(op, operands)| {
-                *op == Op::CreateBindGroup && operands[0] == IDS.final_pass.group
+                *op == Op::CreateBindGroup && operands[0] == IDS.canvas.final_pass.group
             })
             .expect("the final pass's group again");
         let texel = final_group.1[3..]
             .chunks(5)
             .find(|entry| entry[0] == 12)
             .expect("binding 12");
-        assert_eq!(texel[2], IDS.final_pass.blank_outline);
+        assert_eq!(texel[2], IDS.canvas.final_pass.blank_outline);
         assert!(!commands.iter().any(|(op, _)| *op == Op::Dispatch));
     }
 
@@ -9686,7 +9105,9 @@ mod tests {
         let atlas_of = |commands: &[(Op, Vec<u32>)]| {
             let group = commands
                 .iter()
-                .find(|(op, words)| *op == Op::CreateBindGroup && words[0] == IDS.final_pass.group)
+                .find(|(op, words)| {
+                    *op == Op::CreateBindGroup && words[0] == IDS.canvas.final_pass.group
+                })
                 .expect("the final pass's group");
             let entry = group.1[3..].chunks(5).find(|entry| entry[0] == 14);
             entry.expect("binding 14")[2]
@@ -9706,7 +9127,7 @@ mod tests {
         let off = frame(&mut frames, &mut list, &mut pipelines);
         let keys = pipelines.keys().len();
         let bound = frames.upload_bound();
-        assert_eq!(atlas_of(&off), IDS.final_pass.blank_outline);
+        assert_eq!(atlas_of(&off), IDS.canvas.final_pass.blank_outline);
         frames.steps.local_exposure.set(None);
         assert_eq!(frames.upload_bound(), bound);
 
@@ -9733,7 +9154,7 @@ mod tests {
         frames.steps.local_exposure.set(None);
         let again = frame(&mut frames, &mut list, &mut pipelines);
         assert_eq!(targets(&again), targets(&off));
-        assert_eq!(atlas_of(&again), IDS.final_pass.blank_outline);
+        assert_eq!(atlas_of(&again), IDS.canvas.final_pass.blank_outline);
     }
 
     #[test]
@@ -10218,7 +9639,7 @@ mod tests {
                     .position(|n| n == name)
                     .unwrap_or_else(|| panic!("{name} in {names:?}"))
             };
-            for pass in CLOUD_PASSES[0] {
+            for pass in cloud_history::PASSES[0] {
                 assert!(place(pass) < place("Opaque"), "{names:?}");
             }
             // Both histories stay from frame to frame, and only the frame's own step draws.
@@ -10289,7 +9710,7 @@ mod tests {
                 .iter()
                 .find(|n| n.contains("1") && n.contains("paque"));
             let opaque = place(opaque.expect("the mirror's opaque pass"));
-            for pass in CLOUD_PASSES[1] {
+            for pass in cloud_history::PASSES[1] {
                 assert!(place(pass) < opaque, "{names:?}");
             }
             assert_eq!(
@@ -10305,7 +9726,7 @@ mod tests {
             assert!(steps[1].histories.is_some() && steps[2].histories.is_none());
             assert_ne!(steps[0].histories, steps[1].histories);
             let plan = frames.graph().plan().unwrap();
-            for name in CLOUD_HISTORIES[1] {
+            for name in cloud_history::TARGETS[1] {
                 let history = plan.texture_of(frames.graph().find_resource(name).unwrap());
                 let Some(Surface::Texture(index)) = history else {
                     panic!("{name} is a texture")
@@ -10339,7 +9760,7 @@ mod tests {
                 let with = pass_names(&mut frames, list);
                 assert_ne!(with, without);
                 with.into_iter()
-                    .filter(|name| CLOUD_PASSES[0].contains(&name.as_str()))
+                    .filter(|name| cloud_history::PASSES[0].contains(&name.as_str()))
                     .collect::<Vec<_>>()
             };
             let hdr = names(format::RGBA16_FLOAT, &mut list);
@@ -10513,7 +9934,7 @@ mod tests {
                 .collect();
             assert_eq!(outline_entries.len(), 1);
             assert_ne!(
-                outline_entries[0], IDS.final_pass.blank_outline,
+                outline_entries[0], IDS.canvas.final_pass.blank_outline,
                 "the mask, not the blank texture"
             );
 

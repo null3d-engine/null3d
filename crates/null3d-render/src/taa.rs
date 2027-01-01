@@ -38,8 +38,9 @@ use null3d_gpu::pass_role::PassRole;
 
 use crate::bloom::bytes_of;
 use crate::camera::{Mat4, invert, multiply, shift_clip};
+use crate::canvas_passes::OUTPUT_COLOR;
 use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
-use crate::frame_graph::{Declare, OUTPUT_COLOR, Planned, SCENE_COLOR, SCENE_DEPTH};
+use crate::frame_graph::{Declare, Planned, SCENE_COLOR, SCENE_DEPTH};
 use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
 use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
