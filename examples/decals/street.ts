@@ -193,7 +193,7 @@ export async function buildStreet(ctx: SketchContext): Promise<{ ground: Group; 
 			batch.scales.set(rows.slice(i * 6 + 3, i * 6 + 6), i * 3);
 		}
 	}
-	// Lamp posts with warm lights, which glint in the puddles and throw soft shadows of the lamps' posts.
+	// Lamp posts with warm lights, which glint in the puddles and throw the posts' soft shadows.
 	const post = materials.standard({ color: '#2a2c30', metalness: 0.8, roughness: 0.4 });
 	const bulb = materials.standard({ color: '#000000', emissive: '#ffcf8a', emissiveIntensity: 6 });
 	for (const [x, y, z] of LAMPS) {

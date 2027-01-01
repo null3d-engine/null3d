@@ -28,8 +28,10 @@ export function createStreet(ctx: SketchContext): { update(time: number): void }
 		position: [0, 0, -30],
 		rotation: quat.setAxisAngle(NO_TURN, [1, 0, 0], -Math.PI / 2),
 	});
+	// The fronts take the same rain as standard wetness: dark porous paint under a satin film, not the
+	// mirror that a puddle's roughness would make.
 	const wall = make.standard({ color: '#333c48', roughness: 0.85 });
-	ground.wet.apply(wall, { porosity: 0.65 });
+	ground.wet.apply(wall, { porosity: 0.65, roughness: 0.24 });
 	const pane = make.unlit({ color: '#ffce8f' });
 	const lamp = make.unlit({ color: '#ffd9a0' });
 	for (let side = -1; side <= 1; side += 2) {
