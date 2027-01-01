@@ -1507,6 +1507,16 @@ fn first_use_tables(
         bits.join(", ")
     ));
     ts.line("");
+    ts.line("/**");
+    ts.line(" * The features that move a device on the 8-bit path to HDR color, whose pipelines then ask for");
+    ts.line(" * builds without the tone mapping bit.");
+    ts.line(" */");
+    let hdr: Vec<String> = first_use.hdr.iter().map(|name| quote(name)).collect();
+    ts.line(&format!(
+        "export const HDR_FEATURES: ReadonlySet<string> = new Set([{}]);",
+        hdr.join(", ")
+    ));
+    ts.line("");
     ts.line(
         "/** The character that joins the names of the features in a key of device modules. */",
     );
@@ -2114,6 +2124,7 @@ mod tests {
             .insert("sprite".to_owned(), "sprites".to_owned());
         output.first_use.bits.insert(BLOOM, "bloom".to_owned());
         output.first_use.listed.insert("lit".to_owned(), BLOOM);
+        output.first_use.hdr.insert("bloom".to_owned());
         output
     }
 
@@ -2403,6 +2414,7 @@ mod tests {
                 .contains("export const SHADER_FEATURES = ['bloom', 'sprites'] as const;")
         );
         let main = &modules["shaders.ts"];
+        assert!(main.contains("HDR_FEATURES: ReadonlySet<string> = new Set(['bloom']);"));
         let sprites = "	sprites: {
 		bits: 2,
 		modules: {

@@ -92,6 +92,9 @@
 #   shaders  Shaders that load by device, each of whose builds needs the feature: its templates.
 #   bits     Permutation bits that a device does not fix: each build of a shader that loads by
 #            device with one of them needs the feature, such as the final pass's BLOOM builds.
+#   hdr      true for a feature that moves a device on the 8-bit path to HDR color, such as bloom or
+#            a blended surface. A preload of the feature on that path then loads the builds without
+#            TONE_MAP too, those of the start among them.
 #
 # A build that needs no feature stays in the device modules of the start, and a build that needs
 # one feature goes into that feature's modules. A build that needs several, such as a SKIN build
@@ -273,6 +276,7 @@ variants.webgpu = { defs = ["DECAL", "VERTEX_TANGENT", "MAPS"], permutations = [
 variants.webgl2 = { defs = ["WEBGL2", "DECAL", "VERTEX_TANGENT", "MAPS"], permutations = ["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS", "ROW_VALUES", "DECAL_TINT", "DECAL_GLOSS"], targets = ["glsl"] }
 
 [first_use.decals]
+hdr = true
 shaders = ["decal", "decal_maps"]
 
 
@@ -531,6 +535,7 @@ variants.webgl2 = { defs = ["WEBGL2", "EFFECT_CHAIN", "EFFECT_HOST", "UPSCALE"],
 
 # A page downloads both hosts the first time effects join or fold.
 [first_use.effect_groups]
+hdr = true
 shaders = ["effect_group", "final_effects"]
 
 # One step of bloom's mip chain: a 13-tap step down or a tent step up, as its uniform block says.
@@ -545,6 +550,7 @@ variants.webgl2 = { targets = ["glsl"] }
 # A page downloads bloom's steps and the final pass's BLOOM builds when the sketch first turns
 # bloom on.
 [first_use.bloom]
+hdr = true
 shaders = ["bloom"]
 bits = ["BLOOM"]
 
@@ -735,6 +741,7 @@ variants.webgpu = { defs = ["MULTISAMPLED"], targets = ["wgsl"] }
 # A page downloads depth of field's steps when the sketch first turns it on. The frames draw without
 # it until the steps' pipelines are built.
 [first_use.dof]
+hdr = true
 shaders = ["dof", "dof_ms"]
 
 # Motion blur's steps (see motion_blur.wgsl): `setup` writes each pixel's streak at the render size
@@ -762,6 +769,7 @@ variants.webgpu = { defs = ["MULTISAMPLED"], targets = ["wgsl"] }
 # A page downloads motion blur's steps when the sketch first turns it on. The frames draw without it
 # until the steps' pipelines are built.
 [first_use.motion_blur]
+hdr = true
 shaders = ["motion_blur", "motion_blur_ms"]
 
 # The subsurface blur's steps (see subsurface.wgsl): `across` blurs the skin pass's light along the
@@ -788,6 +796,7 @@ variants.webgpu = { defs = ["MULTISAMPLED"], targets = ["wgsl"] }
 # scatter radius, while the quality setting gives the blur taps. The frames draw without the blur
 # until the steps' pipelines are built.
 [first_use.subsurface]
+hdr = true
 shaders = ["subsurface", "subsurface_maps", "subsurface_blur", "subsurface_blur_ms"]
 
 # The automatic exposure's downsample path (see exposure.wgsl): `downsample` draws 16 x 16 cells of
@@ -812,6 +821,7 @@ variants.webgpu = { targets = ["wgsl"] }
 # A page downloads both paths' steps when the sketch first turns automatic exposure on. The final
 # pass keeps the camera's exposure until the meter's pipelines are built.
 [first_use.exposure]
+hdr = true
 shaders = ["exposure", "exposure_histogram"]
 
 # Local exposure's steps (see local_exposure.wgsl): `light` draws a small image of the picture's
@@ -829,6 +839,7 @@ variants.webgl2 = { targets = ["glsl"] }
 # A page downloads the steps when the sketch first turns local exposure on. The final pass leaves the
 # color as it is until the steps' pipelines are built.
 [first_use.local_exposure]
+hdr = true
 shaders = ["local_exposure"]
 
 # The volumetric fog's light step (see fog_light.wgsl): one triangle over the grid's texture, which
@@ -868,6 +879,7 @@ variants.webgpu = { defs = ["MULTISAMPLED"], permutations = ["CLOUD_FOG"], targe
 # A page downloads the volumetric fog's steps when the sketch first turns it on. The frames draw
 # the fog with its sun glow until the steps' pipelines are built.
 [first_use.fog_volume]
+hdr = true
 shaders = ["fog_light", "fog_volume", "fog_volume_ms"]
 
 # The copy of a view's image into the target that materials sample, with its rows turned around,
@@ -917,6 +929,7 @@ variants.webgpu = { targets = ["wgsl"] }
 # A page downloads temporal anti-aliasing's steps when the sketch first turns it on. The frames
 # draw without it until the steps' pipelines are built.
 [first_use.taa]
+hdr = true
 shaders = ["taa", "taa_ms", "taa_copy", "upscale"]
 
 # A page downloads the copy when the sketch first adds a scene pass. The pass's texture samples as
@@ -943,11 +956,13 @@ variants.webgl2 = { permutations = ["TONE_MAP"], targets = ["glsl"] }
 # own, apart from the mesh builds that let light through, because a page that draws the light
 # downloads it while it draws no such material.
 [first_use.color_copy]
+hdr = true
 shaders = ["transmission_copy"]
 
 # A page downloads the builds of the mesh templates that let light through when its first material
 # that lets light through draws.
 [first_use.transmission]
+hdr = true
 bits = ["TRANSMISSION"]
 
 # A page downloads the builds of layered materials, with a clear coat or a sheen, when it creates
@@ -979,6 +994,7 @@ variants.webgl2 = { defs = ["WEBGL2", "DEPTH"], targets = ["glsl"] }
 # shares with skinning and morph targets, so the skinning and morph files do not grow. Sprites'
 # WEIGHTED builds stay with the sprites' own file.
 [first_use.weighted]
+hdr = true
 shaders = ["weighted_composite", "weighted_depth"]
 bits = ["WEIGHTED"]
 
@@ -1004,6 +1020,7 @@ variants.webgl2 = { defs = ["WEBGL2", "DEPTH"], targets = ["glsl"] }
 # surfaces draw back to front in the transparent pass until then. The surfaces draw with their own
 # builds, so the layer takes no mesh builds of its own.
 [first_use.single_layer]
+hdr = true
 shaders = ["single_composite", "single_depth"]
 
 # The steps of the camera's moment transparency layer (moment_layer.wgsl and moment_smaa.wgsl):
@@ -1050,6 +1067,7 @@ variants.webgl2 = { defs = ["RESOLVE", "WEBGL2"], targets = ["glsl"] }
 # files (decision record D-261). The OUTLINE_VISIBLE bit takes only the six mesh templates' builds:
 # the outline mask lists that value for its own visible parts and keeps them in the device modules.
 [first_use.moment]
+hdr = true
 shaders = [
     "moment_composite",
     "moment_depth",
@@ -1505,10 +1523,12 @@ variants.webgl2 = { targets = ["glsl"] }
 # A page downloads the volumetric cloud tier with the first frame that draws it, with the noise
 # field that the renderer makes then.
 [first_use.clouds]
+hdr = true
 shaders = ["sky_volume", "sky_volume_physical"]
 
 # A page downloads the layered clouds with the first frame that draws them.
 [first_use.cloud_layers]
+hdr = true
 shaders = ["sky_volume_layers", "cloud_light", "cloud_bubbles"]
 
 # A page downloads the map of the clouds' shadows when the sketch first turns the shadows on.

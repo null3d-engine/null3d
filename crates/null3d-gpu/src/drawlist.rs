@@ -2024,6 +2024,7 @@ pub mod sizes {
 
 /// Shader templates for `CreateRenderPipeline` and `CreateComputePipeline`.
 pub mod template {
+    named! {
     /// Instanced meshes with the standard material.
     pub const INSTANCED_LIT: u32 = 1;
     /// Instanced meshes without lighting.
@@ -2233,12 +2234,6 @@ pub mod template {
     /// with the layout [`WEIGHTED_DEPTH_MS`](super::layout::WEIGHTED_DEPTH_MS); on WebGL2 it reads
     /// the copy of one sample that the backend keeps.
     pub const WEIGHTED_DEPTH: u32 = 65;
-
-    /// True for a pipeline that draws into a second color target of `format::R16_FLOAT` beside its
-    /// color format: the weighted layer's builds (`permutation::WEIGHTED`), and its depth copy.
-    pub const fn draws_two_targets(template: u32, permutation: u32) -> bool {
-        permutation & super::permutation::WEIGHTED != 0 || template == WEIGHTED_DEPTH
-    }
     /// Decals with the standard material: the back faces of each instance's box, which shade the
     /// surface under each pixel from the scene's depth, in the decal pass after the camera's opaque
     /// pass. It binds the frame's group, of [`super::layout::DECAL_FRAME`] on WebGPU, then the
@@ -2393,55 +2388,6 @@ pub mod template {
     /// the neighbour that its weights name, over the scene color. It binds as
     /// [`layout::MOMENT_SMAA_RESOLVE`](super::layout::MOMENT_SMAA_RESOLVE) does.
     pub const MOMENT_SMAA_RESOLVE: u32 = 99;
-
-    /// True for a template that shades with the standard material, with or without its maps, or
-    /// with the pre-integrated lookups that load for light under the surface.
-    pub const fn is_standard_lit(template: u32) -> bool {
-        matches!(
-            template,
-            INSTANCED_LIT
-                | INSTANCED_STANDARD_MAPS
-                | INSTANCED_LIT_LOOKUP
-                | INSTANCED_STANDARD_MAPS_LOOKUP
-        )
-    }
-
-    /// True for a template that shades with the standard material's maps, with or without the
-    /// pre-integrated lookup for light under the surface.
-    pub const fn is_standard_maps(template: u32) -> bool {
-        matches!(
-            template,
-            INSTANCED_STANDARD_MAPS | INSTANCED_STANDARD_MAPS_LOOKUP
-        )
-    }
-
-    /// The template that draws the same standard material with the pre-integrated lookup for light
-    /// under the surface, or `None` for another template.
-    pub const fn lookup_of(template: u32) -> Option<u32> {
-        match template {
-            INSTANCED_LIT => Some(INSTANCED_LIT_LOOKUP),
-            INSTANCED_STANDARD_MAPS => Some(INSTANCED_STANDARD_MAPS_LOOKUP),
-            _ => None,
-        }
-    }
-
-    /// The moment layer's colour template for a mesh template, or 0 for one that has no moment
-    /// build. Six mesh templates draw in the layer: the standard material with and without maps,
-    /// both basic materials, and sprites with and without a map. Their colour builds are entries of
-    /// their own, because the shader build names a first-use file by the names of a build's bits,
-    /// and a shared value would pull another template's builds into the moment files (decision
-    /// record D-261).
-    pub const fn moment_colour(template: u32) -> u32 {
-        match template {
-            INSTANCED_LIT | INSTANCED_LIT_LOOKUP => MOMENT_LIT,
-            INSTANCED_STANDARD_MAPS | INSTANCED_STANDARD_MAPS_LOOKUP => MOMENT_STANDARD_MAPS,
-            INSTANCED_UNLIT => MOMENT_UNLIT,
-            INSTANCED_UNLIT_MAP => MOMENT_UNLIT_MAP,
-            SPRITE => MOMENT_SPRITE,
-            SPRITE_MAP => MOMENT_SPRITE_MAP,
-            _ => 0,
-        }
-    }
 
     /// Screen-space bounce light's trace: one triangle over the screen texture's grid, which casts
     /// each texel's rays through the depth copy and writes the light that the frame before showed
@@ -2600,167 +2546,62 @@ pub mod template {
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
     pub const CUSTOM_FIRST: u32 = 147;
+    }
 
-    /// Every engine template with its name, in id order: the constants that the TypeScript replay
-    /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 147] = [
-        ("INSTANCED_LIT", INSTANCED_LIT),
-        ("INSTANCED_UNLIT", INSTANCED_UNLIT),
-        ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
-        ("DEBUG_LINES", DEBUG_LINES),
-        ("INSTANCED_UNLIT_MAP", INSTANCED_UNLIT_MAP),
-        ("INSTANCED_STANDARD_MAPS", INSTANCED_STANDARD_MAPS),
-        ("INSTANCED_LIT_LOOKUP", INSTANCED_LIT_LOOKUP),
-        (
-            "INSTANCED_STANDARD_MAPS_LOOKUP",
-            INSTANCED_STANDARD_MAPS_LOOKUP,
-        ),
-        ("FINAL", FINAL),
-        ("SHADOW_DEPTH", SHADOW_DEPTH),
-        ("BACKGROUND", BACKGROUND),
-        ("DEBUG_VIEW", DEBUG_VIEW),
-        ("BLOOM", BLOOM),
-        ("FINAL_BLOOM", FINAL_BLOOM),
-        ("CULL", CULL),
-        ("LIGHT_COUNT", LIGHT_COUNT),
-        ("LIGHT_PLACE", LIGHT_PLACE),
-        ("LIGHT_WRITE", LIGHT_WRITE),
-        ("SKIN", SKIN),
-        ("OUTLINE_MASK", OUTLINE_MASK),
-        ("TONE_MASK", TONE_MASK),
-        ("SPRITE", SPRITE),
-        ("SPRITE_MAP", SPRITE_MAP),
-        ("OCCLUSION_EARLY", OCCLUSION_EARLY),
-        ("OCCLUSION_LATE", OCCLUSION_LATE),
-        ("DEPTH_PYRAMID", DEPTH_PYRAMID),
-        ("LINE", LINE),
-        ("LINE_LIT", LINE_LIT),
-        ("AO_DEPTH", AO_DEPTH),
-        ("AO_DEPTH_MS", AO_DEPTH_MS),
-        ("AO", AO),
-        ("AO_DENOISE", AO_DENOISE),
-        ("BACKGROUND_CUBE", BACKGROUND_CUBE),
-        ("BACKGROUND_SKY", BACKGROUND_SKY),
-        ("SKY_TABLE", SKY_TABLE),
-        ("BACKGROUND_ATMOSPHERE", BACKGROUND_ATMOSPHERE),
-        ("SHADOW_CUTOUT", SHADOW_CUTOUT),
-        ("SHADOW_CUTOUT_MAP", SHADOW_CUTOUT_MAP),
-        ("VIEW_COPY", VIEW_COPY),
-        ("ACCUMULATE", ACCUMULATE),
-        ("DOF_SETUP", DOF_SETUP),
-        ("DOF_SETUP_MS", DOF_SETUP_MS),
-        ("DOF_BLUR", DOF_BLUR),
-        ("DOF_FILTER", DOF_FILTER),
-        ("DOF_COMPOSITE", DOF_COMPOSITE),
-        ("DOF_COMPOSITE_MS", DOF_COMPOSITE_MS),
-        ("TRANSMISSION_COPY", TRANSMISSION_COPY),
-        ("SSR_REDUCE", SSR_REDUCE),
-        ("SSR_TRACE", SSR_TRACE),
-        ("WEIGHTED_COMPOSITE", WEIGHTED_COMPOSITE),
-        ("WEIGHTED_DEPTH", WEIGHTED_DEPTH),
-        ("DECAL", DECAL),
-        ("DECAL_MAPS", DECAL_MAPS),
-        ("SHADOW_TINT", SHADOW_TINT),
-        ("PARTICLE", PARTICLE),
-        ("PARTICLE_MAP", PARTICLE_MAP),
-        ("PARTICLE_DEPTH", PARTICLE_DEPTH),
-        ("PARTICLE_DEPTH_MS", PARTICLE_DEPTH_MS),
-        ("EXPOSURE_LUMINANCE", EXPOSURE_LUMINANCE),
-        ("EXPOSURE_ADAPT", EXPOSURE_ADAPT),
-        ("EXPOSURE_HISTOGRAM", EXPOSURE_HISTOGRAM),
-        ("EXPOSURE_ADAPT_HISTOGRAM", EXPOSURE_ADAPT_HISTOGRAM),
-        ("FOG_LIGHT", FOG_LIGHT),
-        ("FOG_SUM", FOG_SUM),
-        ("FOG_APPLY", FOG_APPLY),
-        ("FOG_APPLY_MS", FOG_APPLY_MS),
-        ("FOG_BLOCK", FOG_BLOCK),
-        ("PICK", PICK),
-        ("SUBSURFACE", SUBSURFACE),
-        ("SUBSURFACE_MAPS", SUBSURFACE_MAPS),
-        ("SUBSURFACE_BLUR", SUBSURFACE_BLUR),
-        ("SUBSURFACE_COMPOSITE", SUBSURFACE_COMPOSITE),
-        ("SUBSURFACE_COMPOSITE_MS", SUBSURFACE_COMPOSITE_MS),
-        ("MOTION", MOTION),
-        ("MOTION_VIEW", MOTION_VIEW),
-        ("PICK_RESOLVE", PICK_RESOLVE),
-        ("PICK_MAPS", PICK_MAPS),
-        ("PICK_TEXTURE_MAPS", PICK_TEXTURE_MAPS),
-        ("CLUSTER", CLUSTER),
-        ("TAA_RESOLVE", TAA_RESOLVE),
-        ("TAA_RESOLVE_MS", TAA_RESOLVE_MS),
-        ("TAA_COPY", TAA_COPY),
-        ("FEATURE_ROWS", FEATURE_ROWS),
-        ("LIGHT_DEPTH", LIGHT_DEPTH),
-        ("LIGHT_DEPTH_MS", LIGHT_DEPTH_MS),
-        ("LIGHT_DEPTH_CLEAR", LIGHT_DEPTH_CLEAR),
-        ("LIGHT_DEPTH_CLEAR_MS", LIGHT_DEPTH_CLEAR_MS),
-        ("LIGHT_FIT", LIGHT_FIT),
-        ("MOMENT_COMPOSITE", MOMENT_COMPOSITE),
-        ("MOMENT_DEPTH", MOMENT_DEPTH),
-        ("MOMENT_SMAA_EDGES", MOMENT_SMAA_EDGES),
-        ("MOMENT_LIT", MOMENT_LIT),
-        ("MOMENT_STANDARD_MAPS", MOMENT_STANDARD_MAPS),
-        ("MOMENT_UNLIT", MOMENT_UNLIT),
-        ("MOMENT_UNLIT_MAP", MOMENT_UNLIT_MAP),
-        ("MOMENT_SPRITE", MOMENT_SPRITE),
-        ("MOMENT_SPRITE_MAP", MOMENT_SPRITE_MAP),
-        ("MOMENT_SMAA_BLEND", MOMENT_SMAA_BLEND),
-        ("MOMENT_SMAA_RESOLVE", MOMENT_SMAA_RESOLVE),
-        ("BOUNCE_TRACE", BOUNCE_TRACE),
-        ("BOUNCE_DENOISE", BOUNCE_DENOISE),
-        ("BACKGROUND_CLOUDS", BACKGROUND_CLOUDS),
-        ("BACKGROUND_CLOUDS_ATMOSPHERE", BACKGROUND_CLOUDS_ATMOSPHERE),
-        ("CLOUD_MARCH", CLOUD_MARCH),
-        ("CLOUD_MARCH_ATMOSPHERE", CLOUD_MARCH_ATMOSPHERE),
-        ("BACKGROUND_CLOUDS_HISTORY", BACKGROUND_CLOUDS_HISTORY),
-        (
-            "BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY",
-            BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY,
-        ),
-        ("BACKGROUND_CLOUD_LAYERS", BACKGROUND_CLOUD_LAYERS),
-        ("CLOUD_MARCH_LAYERS", CLOUD_MARCH_LAYERS),
-        ("CLOUD_SHADOW_LAYERS", CLOUD_SHADOW_LAYERS),
-        ("CLOUD_BUBBLES", CLOUD_BUBBLES),
-        ("CLOUD_LIGHT", CLOUD_LIGHT),
-        ("BACKGROUND_ATMOSPHERE_STARS", BACKGROUND_ATMOSPHERE_STARS),
-        (
-            "BACKGROUND_CLOUD_LAYERS_HISTORY",
-            BACKGROUND_CLOUD_LAYERS_HISTORY,
-        ),
-        ("SINGLE_COMPOSITE", SINGLE_COMPOSITE),
-        ("SINGLE_DEPTH", SINGLE_DEPTH),
-        ("LIGHT_MAP_VIEW", LIGHT_MAP_VIEW),
-        ("LIGHT_MAP_VIEW_MAPS", LIGHT_MAP_VIEW_MAPS),
-        ("DEBUG_LIT_CHANNEL", DEBUG_LIT_CHANNEL),
-        ("DEBUG_LIT_CHANNEL_MAPS", DEBUG_LIT_CHANNEL_MAPS),
-        ("MOTION_BLUR_SETUP", MOTION_BLUR_SETUP),
-        ("MOTION_BLUR_SETUP_MS", MOTION_BLUR_SETUP_MS),
-        ("MOTION_BLUR_LONGEST", MOTION_BLUR_LONGEST),
-        ("MOTION_BLUR_SPREAD", MOTION_BLUR_SPREAD),
-        ("MOTION_BLUR_GATHER", MOTION_BLUR_GATHER),
-        ("LOCAL_EXPOSURE_LIGHT", LOCAL_EXPOSURE_LIGHT),
-        ("LOCAL_EXPOSURE_GRID", LOCAL_EXPOSURE_GRID),
-        ("LOCAL_EXPOSURE_ATLAS", LOCAL_EXPOSURE_ATLAS),
-        ("CULL_ORDER", CULL_ORDER),
-        ("CULL_ORDER_PREFIX", CULL_ORDER_PREFIX),
-        ("CULL_ORDER_PLACE", CULL_ORDER_PLACE),
-        ("BOUNCE_MEASURE", BOUNCE_MEASURE),
-        ("BOUNCE_ESTIMATE", BOUNCE_ESTIMATE),
-        ("SUN_REACH", SUN_REACH),
-        ("CLOUD_KEPT", CLOUD_KEPT),
-        ("CLOUD_KEPT_ATMOSPHERE", CLOUD_KEPT_ATMOSPHERE),
-        ("CLOUD_KEPT_LAYERS", CLOUD_KEPT_LAYERS),
-        ("CAPSULE", CAPSULE),
-        ("SHADOW_TINT_CUTOUT", SHADOW_TINT_CUTOUT),
-        ("SHADOW_TINT_CUTOUT_MAP", SHADOW_TINT_CUTOUT_MAP),
-        ("PARTICLE_LIT", PARTICLE_LIT),
-        ("UPSCALE_CONVERT", UPSCALE_CONVERT),
-        ("UPSCALE_TEMPORAL", UPSCALE_TEMPORAL),
-        ("PARTICLE_LIT_MAP", PARTICLE_LIT_MAP),
-        ("PARTICLE_STRIP", PARTICLE_STRIP),
-        ("PARTICLE_STRIP_LIT", PARTICLE_STRIP_LIT),
-        ("CUSTOM_FIRST", CUSTOM_FIRST),
-    ];
+    /// True for a pipeline that draws into a second color target of `format::R16_FLOAT` beside its
+    /// color format: the weighted layer's builds (`permutation::WEIGHTED`), and its depth copy.
+    pub const fn draws_two_targets(template: u32, permutation: u32) -> bool {
+        permutation & super::permutation::WEIGHTED != 0 || template == WEIGHTED_DEPTH
+    }
+
+    /// True for a template that shades with the standard material, with or without its maps, or
+    /// with the pre-integrated lookups that load for light under the surface.
+    pub const fn is_standard_lit(template: u32) -> bool {
+        matches!(
+            template,
+            INSTANCED_LIT
+                | INSTANCED_STANDARD_MAPS
+                | INSTANCED_LIT_LOOKUP
+                | INSTANCED_STANDARD_MAPS_LOOKUP
+        )
+    }
+
+    /// True for a template that shades with the standard material's maps, with or without the
+    /// pre-integrated lookup for light under the surface.
+    pub const fn is_standard_maps(template: u32) -> bool {
+        matches!(
+            template,
+            INSTANCED_STANDARD_MAPS | INSTANCED_STANDARD_MAPS_LOOKUP
+        )
+    }
+
+    /// The template that draws the same standard material with the pre-integrated lookup for light
+    /// under the surface, or `None` for another template.
+    pub const fn lookup_of(template: u32) -> Option<u32> {
+        match template {
+            INSTANCED_LIT => Some(INSTANCED_LIT_LOOKUP),
+            INSTANCED_STANDARD_MAPS => Some(INSTANCED_STANDARD_MAPS_LOOKUP),
+            _ => None,
+        }
+    }
+
+    /// The moment layer's colour template for a mesh template, or 0 for one that has no moment
+    /// build. Six mesh templates draw in the layer: the standard material with and without maps,
+    /// both basic materials, and sprites with and without a map. Their colour builds are entries of
+    /// their own, because the shader build names a first-use file by the names of a build's bits,
+    /// and a shared value would pull another template's builds into the moment files (decision
+    /// record D-261).
+    pub const fn moment_colour(template: u32) -> u32 {
+        match template {
+            INSTANCED_LIT | INSTANCED_LIT_LOOKUP => MOMENT_LIT,
+            INSTANCED_STANDARD_MAPS | INSTANCED_STANDARD_MAPS_LOOKUP => MOMENT_STANDARD_MAPS,
+            INSTANCED_UNLIT => MOMENT_UNLIT,
+            INSTANCED_UNLIT_MAP => MOMENT_UNLIT_MAP,
+            SPRITE => MOMENT_SPRITE,
+            SPRITE_MAP => MOMENT_SPRITE_MAP,
+            _ => 0,
+        }
+    }
 }
 
 /// The bind group layouts that each engine template's pipeline binds, group by group, as the
@@ -3411,7 +3252,7 @@ pub fn typescript_constants() -> String {
         ("VERTEX", vertex::NAMES),
         ("VERTEX_TYPE", &vertex_types),
         ("STATE", state_flags::NAMES),
-        ("TEMPLATE", &template::NAMES),
+        ("TEMPLATE", template::NAMES),
         ("BUFFER_USAGE", buffer_usage::NAMES),
         ("TEXTURE_USAGE", texture_usage::NAMES),
         (

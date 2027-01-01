@@ -59,6 +59,10 @@ pub struct FirstUse {
     /// without an entry takes the builds of every template that lists its name.
     #[serde(default)]
     pub bit_shaders: BTreeMap<String, Vec<String>>,
+    /// True for a feature that moves a device on the 8-bit path to HDR color, whose pipelines then
+    /// ask for builds without tone mapping.
+    #[serde(default)]
+    pub hdr: bool,
 }
 
 /// One entry shader.
