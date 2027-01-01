@@ -123,7 +123,8 @@ export function islandTierValues(cuts: IslandTierCuts): IslandTierSettings {
 /**
  * The live settings that the Island gives back when the tier ends: its own sky, far shadow cadence
  * and anisotropic filtering, and the current preset's far sun shadow steps, which the preset owns
- * and the tier does not.
+ * and the tier does not. A preset picked while the tier draws gives back its own steps; its sky,
+ * cadence and anisotropy stay the sketch's own values above the tier.
  */
 export function islandOwnValues(
 	presetLandShadowSteps: IslandTierSettings['landShadowSteps'],

@@ -74,8 +74,11 @@ BrowserStack Automate, running the `small-tablet` plan. The record files are in
 `20270101-102438` at `3f2ddf2ed9`, `20270101-094440` and `20270101-110253` at `f17592adbd`,
 `20270101-085319` at `fa249e0323`, `20270101-115943` at `b46617d14b`, `20270101-124528` at
 `ef854a534e`, `20270101-150019` at `fef9ff5f6c`, `20270101-152149` at `cfbc0f3da6` and
-`20270101-155331` at `c08ea58c16`, `20270101-170234` at `207ab4f6d2` and `20270101-175108` at
-`4312317f02`.
+`20270101-155331` at `c08ea58c16`, `20270101-170234` at `207ab4f6d2`, `20270101-175108` at `4312317f02` and
+`20270101-182716` at `f39465275f`. The cost and diagnostic pages quoted in this record (runs
+135955, 140147, 140349 and 140601 at `00770dee13`; 181247 at `4312317f02`; 183921, 184125 and
+184332 at `94507f0285`) were single-page cost sessions with no record files; their figures come
+from the run folders.
 
 | Build | Creek WebGPU | Creek WebGL2 | Island WebGPU | Island WebGL2 |
 | --- | --- | --- | --- | --- |
@@ -361,7 +364,10 @@ unchanged.
    the candidate detail cuts and the tablet's overdraw turned both around: at `4312317f02` the
    Island's camera opaque pass took 247 ms without the prepass against 2.74 frames a second with
    it at `207ab4f6d2`, and at `94507f0285` the Creek without grass drew 7.09 frames a second
-   without it and 10.33 with it. Neither sketch turns the prepass off any more. A small tablet that
+   without it and 10.33 with it. Those pages ran at the candidate detail values (426k to 690k
+   triangles) with the grass hidden; with the candidates reverted the Creek draws about 1.55 M
+   triangles, and the plan run at `f7d17067ca` measured the restored choice at 5.89 frames a second
+   on WebGPU, so the choice rests on that run. Neither sketch turns the prepass off any more. A small tablet that
    starts in the tier on WebGPU draws it on, WebGL2 draws none in its tier, and the presets keep
    their own values. The Creek still takes `?prepass=on|off` for a cost run and restores the path's
    own value (on for WebGL2, off for WebGPU) when the tier ends; a page's own
@@ -392,9 +398,11 @@ Rejected:
   first AAA pass gave them, and the other devices build its shader without trouble.
 - **Only cutting the tier's fog, shadows and decals.** They do not change the water material's
   pipeline, which the tablet refuses at start, whatever the tier draws.
-- **Restoring the Creek's depth prepass in the tier.** At `b46617d14b` the prepass was on and the
-  page drew 0.59 frames a second, the prepass alone taking 557 ms; the cutoff at `ef854a534e` raised
-  the settled page to 1.16 frames a second. The slow opaque pass is the fragment shading.
+- **Cutting the Creek's depth prepass in the tier.** At `b46617d14b` the prepass was on and the
+  page drew 0.59 frames a second, the prepass alone taking 557 ms with the heavy custom materials;
+  the cutoff at `ef854a534e` raised the settled page to 1.16 frames a second. With the plain tier
+  materials the prepass paid again on the tablet, so the Creek now leaves the engine's tier choice,
+  as the Island does (decision 5).
 - **Deferring the fix until a device bisect names the exact construct in the driver.** The lighter
   surface removes the added loops and reads, the tier needs its cuts for the frame rate anyway,
   and the tablet runs at `b46617d14b` and `ef854a534e` confirm that the lighter pipeline builds.

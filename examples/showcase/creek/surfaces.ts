@@ -83,6 +83,7 @@ export function plainLanternOptions(maps: {
 	readonly map?: Texture;
 	readonly normalMap?: Texture;
 }) {
+	// The lantern model has no colour attribute, so vertexColors draws nothing different here.
 	return {
 		vertexColors: true as const,
 		roughness: 0.92,

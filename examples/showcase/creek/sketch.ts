@@ -310,7 +310,7 @@ const STILL_ROUTE = params.has('still-route');
 const RENDER_SCALE = Number(params.get('render-scale')) || undefined;
 /**
  * The depth prepass that the address fixes, `on` or `off`, for a cost run that compares the tier
- * with and without it; null leaves it to the tier cuts.
+ * with and without it; null leaves it to the engine's tier choice.
  */
 const PREPASS_SWITCH = params.get('prepass');
 /**
