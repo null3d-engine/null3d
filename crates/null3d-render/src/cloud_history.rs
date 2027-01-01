@@ -71,7 +71,8 @@ use crate::bloom::bytes_of;
 use crate::camera::{Mat4, invert};
 use crate::cloud_layers::leaps;
 use crate::frame::{RecordError, UploadArena};
-use crate::graph::Size;
+use crate::frame_step::{CompileCache, PlanStamp};
+use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::physical_sky::table_hold;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
@@ -80,7 +81,7 @@ use crate::view::ViewId;
 /// The format of the histories: the clouds' light, premultiplied by their opacity, then the share
 /// of the light behind them that they let through. The draw applies the intensity, the exposure and
 /// the fog, and adds the glow of a sun or a moon behind the clouds.
-pub(crate) const FORMAT: u32 = format::RGBA16_FLOAT;
+const FORMAT: u32 = format::RGBA16_FLOAT;
 
 /// The mirror views that keep a history of their clouds. A scene shows one or two at a time: its
 /// water, and a pool or a polished floor. Each takes two targets of its picture's size, so another
@@ -89,6 +90,19 @@ pub(crate) const MIRRORS: usize = 2;
 
 /// The views that can keep a history of their clouds: the camera's at place 0, then the mirrors'.
 pub(crate) const HISTORIES: usize = 1 + MIRRORS;
+
+/// The cloud step of the camera's view, then of each mirror, into each of its two histories, and
+/// the kept targets that hold the clouds averaged up to the last frame that wrote each.
+pub(crate) const PASSES: [[&str; 2]; HISTORIES] = [
+    ["Clouds0", "Clouds1"],
+    ["MirrorClouds0", "MirrorClouds1"],
+    ["SecondMirrorClouds0", "SecondMirrorClouds1"],
+];
+pub(crate) const TARGETS: [[&str; 2]; HISTORIES] = [
+    ["cloudHistory0", "cloudHistory1"],
+    ["mirrorCloudHistory0", "mirrorCloudHistory1"],
+    ["secondMirrorCloudHistory0", "secondMirrorCloudHistory1"],
+];
 
 /// A mirror view that keeps a history of its clouds: the view, the size of its picture, and its
 /// step in the frame, or none in a frame that does not draw the mirror.
@@ -1093,6 +1107,177 @@ pub(crate) struct CloudSteps {
     pub(crate) histories: Option<[u32; 2]>,
     pub(crate) canvas: (u32, u32),
     pub(crate) textures_made: bool,
+}
+
+/// The cloud steps of a frame: the camera's and the mirrors', by the place of each view's history.
+/// The frame graph places their passes, and a frame builder records them.
+#[derive(Debug, Default)]
+pub(crate) struct CloudPasses {
+    /// The camera's step in the frame, while the sky marches its clouds.
+    camera: Option<CloudFrame>,
+    /// The mirrors that keep a history of their clouds, with their steps in the frame.
+    mirrors: [Option<MirrorClouds>; MIRRORS],
+    declared: bool,
+    /// True when the frame made the histories' textures again, so its steps marched with no
+    /// history.
+    restarted: bool,
+    /// The histories' textures, found once for each compile of the graph.
+    textures: [CompileCache<[u32; 2]>; HISTORIES],
+}
+
+impl CloudPasses {
+    /// Gives the frame the camera's step, or none with `None`. Returns true when the step starts or
+    /// stops, so the passes must be declared again.
+    pub(crate) fn set_camera(&mut self, clouds: Option<CloudFrame>) -> bool {
+        let was = self.on();
+        self.camera = clouds;
+        self.restarted = false;
+        self.on() != was
+    }
+
+    /// Gives the frame the mirrors that keep a history of their clouds, with their steps. Returns
+    /// true when the passes must be declared again: when another mirror keeps one, or a mirror's
+    /// size changes. A mirror that waits for its turn keeps its passes in the plan.
+    #[optimize(size)]
+    pub(crate) fn set_mirrors(&mut self, mirrors: [Option<MirrorClouds>; MIRRORS]) -> bool {
+        let declares = |mirrors: &[Option<MirrorClouds>; MIRRORS]| {
+            mirrors.map(|mirror| mirror.map(|mirror| (mirror.view, mirror.size)))
+        };
+        let changed = declares(&mirrors) != declares(&self.mirrors);
+        self.mirrors = mirrors;
+        changed
+    }
+
+    /// True while the frame keeps the camera's histories.
+    pub(crate) fn on(&self) -> bool {
+        self.camera.is_some()
+    }
+
+    /// True when this frame made the histories' textures again, so the steps marched with no history
+    /// and each history starts again from its step.
+    pub(crate) fn restarted(&self) -> bool {
+        self.restarted
+    }
+
+    /// Makes the frame's steps march with no history, into the history that the frame draws, as the
+    /// histories' new textures hold no clouds.
+    #[optimize(size)]
+    pub(crate) fn restart(&mut self) {
+        let Some(camera) = self.camera.as_mut() else {
+            return;
+        };
+        camera.restart();
+        for mirror in self.mirrors.iter_mut().flatten() {
+            if let Some(clouds) = mirror.frame.as_mut() {
+                clouds.restart();
+            }
+        }
+        self.restarted = true;
+    }
+
+    /// The view and the size of the history at `place`, or `None` while no view keeps it.
+    fn kept(&self, place: usize) -> Option<(ViewId, Size)> {
+        match place.checked_sub(1) {
+            None => Some((ViewId::CAMERA, Size::Full)),
+            Some(mirror) => self.mirrors[mirror].map(|mirror| (mirror.view, mirror.size)),
+        }
+    }
+
+    /// The step of the history at `place` in the frame.
+    fn frame(&self, place: usize) -> Option<&CloudFrame> {
+        match place.checked_sub(1) {
+            None => self.camera.as_ref(),
+            Some(mirror) => self.mirrors[mirror].as_ref()?.frame.as_ref(),
+        }
+    }
+
+    /// The view of each history, by the history's place: the camera, then the mirrors.
+    pub(crate) fn views(&self) -> [Option<ViewId>; HISTORIES] {
+        std::array::from_fn(|place| self.kept(place).map(|(view, _)| view))
+    }
+
+    /// Notes that the passes are being declared, for a frame that draws views or none.
+    pub(crate) fn declare(&mut self, views: bool) {
+        self.declared = self.on() && views;
+    }
+
+    /// The names, the format and the size of the histories at `place`, while the declared passes
+    /// keep them.
+    pub(crate) fn histories(&self, place: usize) -> Option<([&'static str; 2], Target, Size)> {
+        let (_, size) = self.kept(place).filter(|_| self.declared)?;
+        Some((TARGETS[place], Target::color(FORMAT), size))
+    }
+
+    /// The names of the histories that the draw of `view` reads, while the declared passes keep
+    /// them: the camera and the mirrors draw their clouds from what their step left.
+    pub(crate) fn read_by(&self, view: ViewId) -> Option<[&'static str; 2]> {
+        let place = (self.views().iter()).position(|&kept| kept == Some(view))?;
+        self.declared.then_some(TARGETS[place])
+    }
+
+    /// The steps into the two histories at `place`, of `size`: each writes one and reads the other
+    /// as the last frame left it. A frame records at most the pass of its parity (see
+    /// [`CloudPasses::draws`]), and the view's opaque pass reads both.
+    #[optimize(size)]
+    pub(crate) fn passes(place: usize, size: Size) -> [Pass; 2] {
+        let [even, odd] = PASSES[place];
+        let [first, second] = TARGETS[place];
+        let pass = |name| Pass::new(name, PassKind::Fullscreen).size(size);
+        [
+            pass(even).writes(first).reads_so_far(second),
+            pass(odd).writes(second).reads(first),
+        ]
+    }
+
+    /// True when the frame draws the step `step`, twice the place of its history plus its parity. A
+    /// frame marches into the history that its draw reads, and a settled one marches none.
+    pub(crate) fn draws(&self, step: u8) -> bool {
+        self.frame(usize::from(step / 2))
+            .is_some_and(|clouds| clouds.marches && clouds.parity == step % 2)
+    }
+
+    /// The textures of the histories that the declared passes keep, from `find` once for each
+    /// `stamp`, for [`CloudPasses::steps`].
+    #[optimize(size)]
+    pub(crate) fn find(
+        &self,
+        stamp: PlanStamp,
+        find: impl Fn(&str) -> Option<u32>,
+    ) -> [CompileCache<[u32; 2]>; HISTORIES] {
+        let mut textures = self.textures;
+        for (place, found) in textures.iter_mut().enumerate() {
+            if let Some((names, ..)) = self.histories(place) {
+                found.get_or(stamp, || {
+                    names.map(|name| find(name).expect("the cloud step reads both histories"))
+                });
+            }
+        }
+        textures
+    }
+
+    /// What each view's step draws with in this frame: the step, its histories' `textures` while the
+    /// passes hold it, and the histories' size on a canvas of `canvas` at render scale `scale`.
+    /// `textures_made` says that the frame made the plan's textures again.
+    #[optimize(size)]
+    pub(crate) fn steps(
+        &mut self,
+        textures: [CompileCache<[u32; 2]>; HISTORIES],
+        canvas: (u32, u32),
+        scale: RenderScale,
+        textures_made: bool,
+    ) -> [CloudSteps; HISTORIES] {
+        self.textures = textures;
+        std::array::from_fn(|place| {
+            let kept = self.histories(place).is_some();
+            let mirror = self.kept(place).filter(|_| place != 0);
+            CloudSteps {
+                frame: self.frame(place).copied().filter(|_| kept),
+                histories: textures[place].last().filter(|_| kept),
+                canvas: mirror.map_or(canvas, |(_, size)| size.made(canvas, scale)),
+                textures_made,
+            }
+        })
+    }
 }
 
 /// The side in pixels of the squares of blocks that the turns run through, as `cloud_volume.wgsl` has
@@ -3418,5 +3603,34 @@ mod tests {
             time += 1.5;
             offset += 12.0 * 0.025;
         }
+    }
+
+    #[test]
+    fn the_cloud_passes_are_declared_again_only_for_another_history() {
+        let mut clouds = CloudPasses::default();
+        let mirror = |size, frame| {
+            let view = ViewId::from_index(2);
+            [None, Some(MirrorClouds { view, size, frame })]
+        };
+        assert!(clouds.set_camera(Some(CloudFrame::still(0, true))));
+        assert!(!clouds.set_camera(Some(CloudFrame::still(1, false))));
+        let half = Size::Scaled(1);
+        assert!(clouds.set_mirrors(mirror(half, None)));
+        // A mirror whose turn comes keeps its passes, and one of another size does not.
+        assert!(!clouds.set_mirrors(mirror(half, Some(CloudFrame::still(1, true)))));
+        assert!(clouds.set_mirrors(mirror(Size::Full, Some(CloudFrame::still(1, true)))));
+
+        assert!(clouds.histories(0).is_none(), "nothing is declared yet");
+        clouds.declare(true);
+        let kept = [0, 1, 2].map(|place| clouds.histories(place).is_some());
+        assert_eq!(kept, [true, false, true]);
+        assert_eq!(clouds.read_by(ViewId::from_index(2)), Some(TARGETS[2]));
+        assert_eq!(clouds.read_by(ViewId::from_index(1)), None);
+        // The settled camera marches no step, and the mirror marches the step of its parity.
+        let drawn: Vec<u8> = (0..6).filter(|&step| clouds.draws(step)).collect();
+        assert_eq!(drawn, [5]);
+        assert!(!clouds.restarted());
+        clouds.restart();
+        assert!(clouds.restarted() && clouds.draws(1), "new textures march");
     }
 }
