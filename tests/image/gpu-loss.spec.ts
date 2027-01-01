@@ -136,6 +136,12 @@ const countSizes = (steps: readonly string[]) => {
 // away here, so both pictures take the same steps. ?occlusion=off keeps occlusion culling away too:
 // it adds a depth step, which the engine drops where it hides nothing and tries again now and then.
 const WHOLE = '320x180';
+/**
+ * The grid in which the engine measures the bounce light (`MEASURE_GRID` in the renderer's
+ * `bounce.rs`). One frame in many draws it, and nobody sees it, so a normal picture may hold this
+ * step while the first picture of a new device has none.
+ */
+const BOUNCE_MEASURE = '64x4';
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	for (const [way, wayQuery] of [
 		['a GPU loss', ''],
@@ -158,7 +164,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 				expect(result.cachedFrames).toBe(wayQuery === '' ? null : 0);
 				expect(result.pictures).toHaveLength(2);
 				const [old, renewed] = result.pictures ?? [];
-				const normal = countSizes(old?.last ?? []);
+				const normal = countSizes((old?.last ?? []).filter((step) => step !== BOUNCE_MEASURE));
 				const first = countSizes(renewed?.first ?? []);
 				const shown = `normal: ${old?.last.join(' ')}; first: ${renewed?.first.join(' ')}`;
 				console.log(`${gpu}, ${way}, ${size}: ${shown}`);
