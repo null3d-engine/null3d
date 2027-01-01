@@ -481,6 +481,40 @@ impl FrameStep for SubsurfacePass {
     }
 }
 
+impl SceneSettings {
+    /// The taps of each step of the subsurface blur while it may draw: 0 while the quality
+    /// settings give it none, or a debug view draws.
+    pub fn subsurface_taps(&self) -> u32 {
+        if self.debug_view.is_debug() {
+            0
+        } else {
+            self.subsurface_taps
+        }
+    }
+
+    /// Sets the taps of each step of the subsurface blur, one of [`TAP_COUNTS`] or 0,
+    /// which draws no blur and no skin pass, from the next recorded frame on. A count above 0
+    /// changes only the steps' blocks, so it makes no GPU object.
+    pub fn set_subsurface_taps(&mut self, taps: u32) {
+        self.subsurface_taps = taps;
+    }
+
+    /// What the subsurface blur draws with for the camera's view of a canvas of `canvas` pixels,
+    /// or `None` while it has no taps or without a camera.
+    pub(crate) fn subsurface_frame(&self, canvas: (u32, u32)) -> Option<SubsurfaceFrame> {
+        let taps = self.subsurface_taps();
+        if taps == 0 {
+            return None;
+        }
+        let (projection, inverse_projection) = self.camera_projection(canvas)?;
+        Some(SubsurfaceFrame {
+            taps,
+            projection,
+            inverse_projection,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use null3d_gpu::drawlist::{decode, vertex};

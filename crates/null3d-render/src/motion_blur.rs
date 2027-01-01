@@ -25,6 +25,7 @@
 //! still-camera accumulation's comparison leaves out the values that follow the frame's time.
 
 use null3d_core::handle::Handle;
+use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{
     DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
 };
@@ -706,6 +707,94 @@ fn block(
         depth: crate::dof::depth_terms(&frame.inverse_projection),
         reproject: frame.reproject,
         shutter: [frame.open, 0.0, 0.0, 0.0],
+    }
+}
+
+/// What the sketch and the quality settings ask of motion blur, and what the camera saw.
+#[derive(Debug)]
+pub(crate) struct MotionBlurSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<MotionBlur>,
+    /// The taps of its gather, or 0 for none.
+    samples: u32,
+    /// What the camera saw in the last recorded frame.
+    history: BlurHistory,
+}
+
+impl Default for MotionBlurSettings {
+    fn default() -> Self {
+        Self {
+            asked: None,
+            samples: SAMPLE_COUNTS[1],
+            history: BlurHistory::default(),
+        }
+    }
+}
+
+impl MotionBlurSettings {
+    /// Forgets what the camera saw, so the next recorded frame draws no motion blur.
+    pub(crate) fn cut(&mut self) {
+        self.history.forget();
+    }
+}
+
+impl SceneSettings {
+    /// Motion blur's settings while it draws: while the sketch turns it on, its gather has taps, and
+    /// no debug view draws.
+    pub fn motion_blur(&self) -> Option<MotionBlur> {
+        self.motion_blur
+            .asked
+            .filter(|_| self.motion_blur.samples > 0 && !self.debug_view.is_debug())
+    }
+
+    /// Turns motion blur on with its settings, or off with `None`, from the next recorded frame on.
+    pub fn set_motion_blur(&mut self, blur: Option<MotionBlur>) {
+        self.motion_blur.asked = blur;
+    }
+
+    /// Sets the taps of motion blur's gather, one of [`SAMPLE_COUNTS`] or 0, which
+    /// draws none, from the next recorded frame on. A count above 0 changes only the gather's block,
+    /// so it makes no GPU object.
+    pub fn set_motion_blur_samples(&mut self, samples: u32) {
+        self.motion_blur.samples = samples;
+    }
+
+    /// What motion blur draws with in this frame of `scene`'s positions of `parity`, for the
+    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
+    /// It keeps what the camera sees for the next frame. Call it once per recorded frame, before
+    /// the camera's view takes the offset of temporal anti-aliasing.
+    pub(crate) fn motion_blur_frame(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+    ) -> Option<MotionBlurFrame> {
+        let Some(blur) = self.motion_blur() else {
+            self.motion_blur.history.forget();
+            return None;
+        };
+        let (_, inverse_projection) = self.camera_projection(canvas)?;
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let view = self.views.first()?;
+        let (object, _) = view.camera()?;
+        let camera = view.transform(scene, parity, aspect)?;
+        let seconds = self.clock[1];
+        let reproject = self.motion_blur.history.advance(
+            object,
+            &camera.view_proj,
+            camera.cell.absolute(),
+            [2, 6, 10].map(|k| -camera.view[k]),
+            [camera.projection[0], camera.projection[5]],
+            seconds,
+        );
+        Some(MotionBlurFrame::new(
+            blur,
+            self.motion_blur.samples,
+            canvas,
+            inverse_projection,
+            reproject,
+            seconds,
+        ))
     }
 }
 

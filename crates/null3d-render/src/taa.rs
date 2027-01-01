@@ -31,6 +31,7 @@
 //! weighting. Both paths also read one depth sample of each neighbor. The phone path keeps the same
 //! pipelines, so turning it on builds nothing of its own.
 
+use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{
     DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
 };
@@ -757,6 +758,141 @@ fn declare_blend(blend: Pass, size: Size, graph: &mut Declare<'_>) {
             .reads(COLOR)
             .writes(HISTORIES[parity]);
         graph.add_as(copy, COPY_STEPS[parity]);
+    }
+}
+
+/// What the sketch asks of temporal anti-aliasing, and what the camera saw.
+#[derive(Debug)]
+pub(crate) struct TaaSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<Taa>,
+    /// What the camera saw in the last recorded frame.
+    last: Option<LastView>,
+    /// The camera's offset in the frame, in clip space.
+    pub(crate) jitter: [f32; 2],
+    /// The frames that the history has held since it last started again.
+    frames: u32,
+    /// The exposure that the last recorded frame drew with.
+    last_exposure: f32,
+}
+
+impl Default for TaaSettings {
+    fn default() -> Self {
+        Self {
+            asked: None,
+            last: None,
+            jitter: [0.0; 2],
+            frames: 0,
+            last_exposure: 1.0,
+        }
+    }
+}
+
+impl TaaSettings {
+    /// Starts the history again from the next recorded frame.
+    pub(crate) fn cut(&mut self) {
+        self.last = None;
+        self.frames = 0;
+    }
+
+    /// Forgets the history and the camera's offset, while nothing resolves.
+    fn rest(&mut self) {
+        self.cut();
+        self.jitter = [0.0; 2];
+        self.last_exposure = 1.0;
+    }
+}
+
+impl SceneSettings {
+    /// Temporal anti-aliasing's settings while it is on and no debug view draws.
+    pub fn taa(&self) -> Option<Taa> {
+        self.taa.asked.filter(|_| !self.debug_view.is_debug())
+    }
+
+    /// The temporal upscale's settings while it takes the resolve's place.
+    pub fn upscale(&self) -> Option<Upscale> {
+        self.taa().and_then(|taa| taa.upscale)
+    }
+
+    /// Turns temporal anti-aliasing on with its settings, or off with `None`, from the next
+    /// recorded frame on. Its history starts again.
+    pub fn set_taa(&mut self, taa: Option<Taa>) {
+        if taa.is_none() {
+            self.taa.rest();
+        }
+        self.taa.asked = taa;
+    }
+
+    /// What temporal anti-aliasing resolves with in this frame of `scene`'s positions of `parity`,
+    /// on a canvas of `canvas` pixels at render scale `scale`, or `None` while it is off or without
+    /// a camera. It takes the camera's offset for this frame, which the camera's view then draws
+    /// with, and keeps what the camera sees for the next frame. Call it once per recorded frame. A
+    /// frame that does not draw, `draws` false, writes no history, so the two frames that draw
+    /// after it start the history again.
+    pub(crate) fn taa_frame(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+        scale: RenderScale,
+        draws: bool,
+    ) -> Option<TaaFrame> {
+        let Some(settings) = self.taa() else {
+            self.taa.rest();
+            return None;
+        };
+        let view = self.views.first()?;
+        let size = view.draw_size(canvas, scale);
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let camera = view.transform(scene, parity, aspect)?;
+        let sequence = match settings.upscale {
+            Some(_) => upscale_sequence(canvas.0, size.0),
+            None => SEQUENCE,
+        };
+        self.taa.jitter = if settings.jitter {
+            jitter_of(self.clock[2].to_bits(), sequence)
+        } else {
+            [0.0; 2]
+        };
+        let at = camera.cell.absolute();
+        let previous = self.taa.last.replace(LastView {
+            view_proj: camera.view_proj,
+            at,
+        });
+        // The resolve reads the history of the other parity, so both must hold a frame before
+        // either is trusted.
+        let reproject = previous.and_then(|last| reprojection(&camera.view_proj, at, &last));
+        let cut = settings.upscale.is_some() && reproject.as_ref().is_some_and(cuts);
+        let reset = previous.is_none() || self.taa.frames < 2 || cut;
+        self.taa.frames = if draws {
+            self.taa.frames.saturating_add(1)
+        } else {
+            0
+        };
+        // The history holds the colors that the frame before wrote, under the exposure it drew
+        // with. A frame that changes the exposure scales the history into its own before blending.
+        let exposure = self.drawn_output().exposure;
+        let last_exposure = std::mem::replace(&mut self.taa.last_exposure, exposure);
+        let exposure_ratio =
+            if reset || !settings.exposure || last_exposure <= 0.0 || exposure <= 0.0 {
+                1.0
+            } else {
+                exposure / last_exposure
+            };
+        let mut identity = [0.0; 16];
+        for k in 0..4 {
+            identity[k * 5] = 1.0;
+        }
+        Some(TaaFrame {
+            taa: settings,
+            size,
+            projection: camera.projection,
+            reproject: reproject.unwrap_or(identity),
+            exposure_ratio,
+            reset,
+            parity: (self.clock[2].to_bits() & 1) as u8,
+            offset: self.taa.jitter,
+        })
     }
 }
 

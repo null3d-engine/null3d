@@ -25,6 +25,7 @@
 //! two-step pass sharpens display color with RCAS at the whole canvas's render scale too (see
 //! [`crate::final_pass`]).
 
+use crate::frame::SceneSettings;
 use null3d_core::handle::Handle;
 
 /// A color grading table as the sketch sets it: its texture, how much of its color replaces the
@@ -106,6 +107,106 @@ pub(crate) struct Grading {
     /// The sharpening's strength, from 0 for off to 1 for the most, at the whole canvas's render
     /// scale only. The second step of the two-step pass applies it.
     pub(crate) sharpen: Option<f32>,
+}
+
+/// What the sketch asks of the color grading, the vignette and the sharpening.
+#[derive(Debug, Default)]
+pub(crate) struct GradingSettings {
+    /// The sketch's color grading table.
+    lut: Option<Lut>,
+    /// The 3D texture of the built-in grading table, while the sketch grades with it.
+    grade: Option<Handle>,
+    /// The vignette while the sketch turns it on.
+    vignette: Option<Vignette>,
+    /// The sharpening's strength while the sketch turns it on.
+    sharpen: Option<f32>,
+}
+
+impl SceneSettings {
+    /// Grades the canvas color with a color grading table, or with none with `None`, from the next
+    /// recorded frame on. A table that is not live, or whose texels are not on the GPU yet, grades
+    /// nothing.
+    pub fn set_lut(&mut self, lut: Option<Lut>) {
+        self.grading.lut = lut;
+    }
+
+    /// Grades the canvas color with the built-in grading table in 3D texture `texture`, or with
+    /// none with `None`, from the next recorded frame on. A job worker bakes the sketch's grading
+    /// values into the table's texels. The pass keeps the table's last texels on the GPU while a
+    /// later bake uploads, so changing the values leaves no frame ungraded.
+    pub fn set_grade(&mut self, texture: Option<Handle>) {
+        self.grading.grade = texture;
+    }
+
+    /// Turns the vignette on with its settings, or off with `None`, from the next recorded frame
+    /// on.
+    pub fn set_vignette(&mut self, vignette: Option<Vignette>) {
+        self.grading.vignette = vignette;
+    }
+
+    /// Sharpens the canvas color with `strength`, from 0 for off to 1 for the most, or turns the
+    /// sharpening off with `None`, from the next recorded frame on.
+    pub fn set_sharpen(&mut self, sharpen: Option<f32>) {
+        self.grading.sharpen = sharpen;
+    }
+
+    /// True while the sketch sets a color grading table or the built-in grading, or the vignette on
+    /// the HDR path, outside a debug view, whose colors reach the canvas as its shader writes
+    /// them. The final pass then runs on every path. On the 8-bit path the scene shaders apply the
+    /// vignette.
+    pub(crate) fn grades(&self) -> bool {
+        (self.grading.lut.is_some()
+            || self.grading.grade.is_some()
+            || self.final_vignette().is_some())
+            && !self.debug_view.is_debug()
+    }
+
+    /// The vignette that the final pass applies: the sketch's on the HDR path, none on the 8-bit
+    /// path.
+    fn final_vignette(&self) -> Option<Vignette> {
+        self.grading
+            .vignette
+            .filter(|_| self.canvas.scene_color.is_hdr())
+    }
+
+    /// The vignette's values that the scene shaders apply before their tone mapping: the sketch's
+    /// on the 8-bit path outside a debug view, else zeros, which apply none.
+    pub(crate) fn scene_vignette(&self) -> [f32; 4] {
+        match self.grading.vignette {
+            Some(vignette) if !self.canvas.scene_color.is_hdr() && !self.debug_view.is_debug() => {
+                vignette.uniform()
+            }
+            _ => [0.0; 4],
+        }
+    }
+
+    /// What the final pass grades the frame with: the table once its texels are on the GPU, the
+    /// vignette, and the sharpening. Nothing in a debug view.
+    pub(crate) fn grading(&self) -> Grading {
+        if self.debug_view.is_debug() {
+            return Grading::default();
+        }
+        let lut = self.grading.lut.and_then(|lut| {
+            let (texture, size) = self.textures.ready_volume(lut.texture)?;
+            let (scale, offset) = lut.placement(size);
+            Some((texture, scale, offset))
+        });
+        let grade = self
+            .grading
+            .grade
+            .and_then(|texture| self.textures.held_volume(texture));
+        Grading {
+            lut,
+            grade,
+            vignette: self.final_vignette(),
+            sharpen: self.sharpen(),
+        }
+    }
+
+    /// The sharpening's strength, or `None` while the sketch turns it off.
+    pub(crate) fn sharpen(&self) -> Option<f32> {
+        self.grading.sharpen.filter(|_| !self.debug_view.is_debug())
+    }
 }
 
 #[cfg(test)]

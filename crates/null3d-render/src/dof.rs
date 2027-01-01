@@ -25,13 +25,14 @@
 //! uploads only when a setting, the camera's lens, the canvas, the render scale or the focus moved.
 //! The gather's taps live in its block, so a new tap count or bokeh shape makes no GPU object.
 
+use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{
     DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
 };
 use null3d_gpu::pass_role::PassRole;
 
 use crate::bloom::{CornerMap, bytes_of};
-use crate::camera::Mat4;
+use crate::camera::{self, Mat4};
 use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
 use crate::frame_graph::{Declare, Planned, SCENE_DEPTH};
 use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
@@ -608,6 +609,87 @@ impl FrameStep for DofPass {
 
     fn scope(pass: u8) -> u32 {
         scope::of(scope::DOF, u32::from(pass))
+    }
+}
+
+/// What the sketch and the quality settings ask of depth of field.
+#[derive(Debug)]
+pub(crate) struct DofSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<Dof>,
+    /// The taps of its gather, or 0 for none.
+    taps: u32,
+}
+
+impl Default for DofSettings {
+    fn default() -> Self {
+        Self {
+            asked: None,
+            taps: TAP_COUNTS[1],
+        }
+    }
+}
+
+impl SceneSettings {
+    /// Depth of field's settings while it draws: while the sketch turns it on, its gather has taps,
+    /// and no debug view draws.
+    pub fn dof(&self) -> Option<Dof> {
+        self.dof
+            .asked
+            .filter(|_| self.dof.taps > 0 && !self.debug_view.is_debug())
+    }
+
+    /// Turns depth of field on with its settings, or off with `None`, from the next recorded frame
+    /// on.
+    pub fn set_dof(&mut self, dof: Option<Dof>) {
+        self.dof.asked = dof;
+    }
+
+    /// Sets the taps of depth of field's gather, one of [`TAP_COUNTS`] or 0, which draws none,
+    /// from the next recorded frame on. A count above 0 changes only the gather's block, so it
+    /// makes no GPU object.
+    pub fn set_dof_taps(&mut self, taps: u32) {
+        self.dof.taps = taps;
+    }
+
+    /// What depth of field draws with in a frame of `scene`'s positions of `parity`, for the
+    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
+    /// With a focus point, the focus is the point's distance along the camera's view in this frame,
+    /// so the focus follows the camera and the point. Without a focal length, the lens takes the
+    /// camera's field of view on a full-frame sensor, or 50 mm for an orthographic camera.
+    pub(crate) fn dof_frame(
+        &self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+    ) -> Option<DofFrame> {
+        let settings = self.dof()?;
+        let view = self.views.first()?;
+        let (_, lens) = view.camera()?;
+        let (_, inverse_projection) = self.camera_projection(canvas)?;
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let camera = view.transform(scene, parity, aspect)?;
+        let focus = match settings.focus_point {
+            Some(point) => {
+                let at = camera.cell.absolute();
+                let row = camera.depth.row;
+                (0..3).fold(row[3], |sum, k| sum + row[k] * (point[k] - at[k]) as f32)
+            }
+            None => settings.focus_distance,
+        };
+        let focal_length = match (settings.focal_length, lens) {
+            (mm, _) if mm > 0.0 => mm,
+            (_, camera::Lens::Perspective(lens)) => focal_length_of_fov(lens.fov_degrees),
+            (_, camera::Lens::Orthographic(_)) => 50.0,
+        };
+        Some(DofFrame {
+            dof: settings,
+            lens: Lens::new(focal_length, settings.aperture, focus),
+            near: camera.depth.near,
+            far: camera.depth.far,
+            inverse_projection,
+            taps: self.dof.taps,
+        })
     }
 }
 

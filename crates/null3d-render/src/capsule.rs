@@ -40,7 +40,7 @@ use null3d_gpu::drawlist::{
 use crate::ao;
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::frame::{RecordError, UploadArena, grown_size_within};
+use crate::frame::{RecordError, SceneSettings, UploadArena, grown_size_within};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
@@ -415,6 +415,24 @@ fn block(
             extent.1 as f32,
         ],
         values: [shadow.strength, REACH, 0.0, 0.0],
+    }
+}
+
+impl SceneSettings {
+    /// Capsule shadows' strength while they may draw: while the scene turns them on, no debug view
+    /// draws, and the sketch gives at least one capsule. A strength of 0 draws none.
+    pub fn capsule_strength(&self) -> f32 {
+        if self.debug_view.is_debug() {
+            0.0
+        } else {
+            self.capsule_strength
+        }
+    }
+
+    /// Sets capsule shadows' strength from 0, which draws none, to 1, which hides the whole of the
+    /// ambient light under a capsule, from the next recorded frame on.
+    pub fn set_capsule_strength(&mut self, strength: f32) {
+        self.capsule_strength = strength.clamp(0.0, 1.0);
     }
 }
 

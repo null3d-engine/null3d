@@ -38,12 +38,13 @@ use null3d_gpu::drawlist::{
 };
 
 use crate::bloom::bytes_of;
-use crate::camera::Mat4;
-use crate::frame::{RecordError, UploadArena};
+use crate::camera::{Mat4, multiply};
+use crate::frame::{RecordError, SceneSettings, UploadArena};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::triangle_pass::{draw_triangle, set_corner};
+use crate::view::ViewFrame;
 
 /// The steps before the opaque pass: the depth copy, the horizon search and the denoise.
 pub(crate) const STEPS: usize = 3;
@@ -495,6 +496,102 @@ fn block(
         denoise: [luma, normal, traced.0 as f32, traced.1 as f32],
         contact,
         march: [march[0], march[1], f32::from(u8::from(occlusion)), 0.0],
+    }
+}
+
+/// What the sketch and the quality settings ask of ambient occlusion and of contact shadows.
+#[derive(Debug)]
+pub(crate) struct AoSettings {
+    /// Ambient occlusion's settings while the sketch turns it on.
+    asked: Option<Ao>,
+    /// The size of its targets, as a share of the render size each way, or 0 for none.
+    scale: f32,
+    /// The steps of each march of the contact shadows, or 0 for none.
+    contact_steps: u32,
+}
+
+impl Default for AoSettings {
+    fn default() -> Self {
+        Self {
+            asked: None,
+            scale: MAX_SCALE,
+            contact_steps: 0,
+        }
+    }
+}
+
+impl SceneSettings {
+    /// Ambient occlusion's settings while it draws: while the sketch turns it on, its scale is
+    /// above 0, and no debug view draws.
+    pub fn ao(&self) -> Option<Ao> {
+        self.ao
+            .asked
+            .filter(|_| self.ao.scale > 0.0 && !self.debug_view.is_debug())
+    }
+
+    /// Turns ambient occlusion on with its settings, or off with `None`, from the next recorded
+    /// frame on.
+    pub fn set_ao(&mut self, ao: Option<Ao>) {
+        self.ao.asked = ao;
+    }
+
+    /// The size of ambient occlusion's targets, as a share of the render size each way.
+    pub fn ao_scale(&self) -> f32 {
+        self.ao.scale
+    }
+
+    /// Sets the size of ambient occlusion's targets, from 0, which draws none, to
+    /// [`MAX_SCALE`], from the next recorded frame on. A scale above 0 draws a corner of the
+    /// same targets, so it makes no GPU object.
+    pub fn set_ao_scale(&mut self, scale: f32) {
+        self.ao.scale = scale.clamp(0.0, MAX_SCALE);
+    }
+
+    /// The size of the targets of ambient occlusion's steps, as a share of the render size each
+    /// way: ambient occlusion's scale, or the largest when that is 0 and only contact shadows
+    /// draw.
+    pub fn screen_scale(&self) -> f32 {
+        if self.ao.scale > 0.0 {
+            self.ao.scale
+        } else {
+            MAX_SCALE
+        }
+    }
+
+    /// Sets the steps of each march of the main directional light's contact shadows, from 0,
+    /// which draws none, from the next recorded frame on. A new count above 0 changes only the
+    /// steps' settings, so it makes no GPU object.
+    pub fn set_contact_steps(&mut self, steps: u32) {
+        self.ao.contact_steps = steps.min(MAX_CONTACT_STEPS);
+    }
+
+    /// How far the main directional light's contact shadows reach, in meters, while they draw:
+    /// while the light casts shadows with a reach above 0, the quality settings give each march
+    /// steps, and no debug view draws.
+    pub(crate) fn contact_reach(&self) -> Option<f32> {
+        let reach = self.lighting.sun_shadow?.contact;
+        (reach > 0.0 && self.ao.contact_steps > 0 && !self.debug_view.is_debug()).then_some(reach)
+    }
+
+    /// The main directional light's contact shadows for a frame whose camera view has the values
+    /// `camera`, on a canvas of `canvas` pixels, or `None` while they draw nothing.
+    pub fn contact(&self, camera: Option<&ViewFrame>, canvas: (u32, u32)) -> Option<Contact> {
+        let distance = self.contact_reach()?;
+        let (_, inverse) = self.camera_projection(canvas)?;
+        // The camera's view-projection matrix for positions relative to it is its projection after
+        // its turn, so the inverse projection leaves the turn, which takes the direction toward
+        // the light into view space.
+        let turn = multiply(&inverse, &camera?.uniform.view_proj);
+        let [x, y, z, _] = self.lighting.sun_direction;
+        let toward = [-x, -y, -z];
+        let view: [f32; 3] =
+            std::array::from_fn(|row| (0..3).map(|k| turn[k * 4 + row] * toward[k]).sum());
+        let length = view.iter().map(|c| c * c).sum::<f32>().sqrt();
+        (length > 0.0).then(|| Contact {
+            to_light: view.map(|c| c / length),
+            distance,
+            steps: self.ao.contact_steps,
+        })
     }
 }
 

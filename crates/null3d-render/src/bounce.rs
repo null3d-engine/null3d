@@ -52,12 +52,12 @@ use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::frame::{RecordError, UploadArena, address};
+use crate::frame::{RecordError, SceneSettings, UploadArena, address};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::triangle_pass::{draw_triangle, set_corner};
-use crate::view::ViewFrame;
+use crate::view::{View, ViewFrame};
 
 /// The most mirrors whose surfaces the gather leaves out. A mirror past them sends bounce light as
 /// any surface does.
@@ -1032,6 +1032,124 @@ fn changed_as_whole(marked: u32, in_view: u32, kept: u32) -> bool {
     let fresh = in_view - kept;
     (gone >= VIEW_CHANGE_LEAST && gone as f32 > marked as f32 * VIEW_GONE_SHARE)
         || (fresh >= VIEW_CHANGE_LEAST && fresh as f32 > marked as f32 * VIEW_NEW_SHARE)
+}
+
+/// What the quality settings ask of screen-space bounce light, and the page's measure of it.
+#[derive(Debug, Default)]
+pub(crate) struct BounceSettings {
+    /// The samples that each texel gathers, or 0 for none.
+    rays: u32,
+    /// The run that the measure counts in and its control slot, while the page readies it.
+    measure: Option<(u32, u32)>,
+}
+
+impl SceneSettings {
+    /// Screen-space bounce light's settings while it draws: while the quality settings ask for
+    /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid
+    /// whose bounce its bake lit. The copy that its rays read holds the display's color on the
+    /// 8-bit path, which is no radiance to bounce. Such a grid holds the bounce of one hour. A
+    /// grid with a live bounce goes on beside it: the screen's light takes the place of the grid's
+    /// bounce first, and of its sky only past that.
+    pub fn bounce(&self) -> Option<Bounce> {
+        (self.bounce.rays > 0
+            && self.canvas.scene_color.is_hdr()
+            && !self.debug_view.is_debug()
+            && self.probe_grid.is_none_or(|grid| grid.live_bounce))
+        .then(|| Bounce {
+            rays: self.bounce.rays,
+            ..Bounce::default()
+        })
+    }
+
+    /// Screen-space bounce light's settings while the quality settings ask for rays, no debug view
+    /// draws and the scene sets no light probe grid, or only one whose bounce is live, on either
+    /// path.
+    fn bounce_asked(&self) -> Option<Bounce> {
+        (self.bounce.rays > 0
+            && !self.debug_view.is_debug()
+            && self.probe_grid.is_none_or(|grid| grid.live_bounce))
+        .then(|| Bounce {
+            rays: self.bounce.rays,
+            ..Bounce::default()
+        })
+    }
+
+    /// Sets the samples that each texel of screen-space bounce light gathers, from 0, which draws
+    /// none, to [`MAX_RAYS`], from the next recorded frame on.
+    pub fn set_bounce_rays(&mut self, rays: u32) {
+        self.bounce.rays = rays.min(MAX_RAYS);
+    }
+
+    /// What screen-space bounce light's steps draw with in a frame of a canvas of `canvas` pixels,
+    /// or `None` while it draws nothing or without a camera. On the 8-bit path, while the page
+    /// counts the light's measure, the frame holds the estimate of the light that HDR color would
+    /// draw, which the steps bound from the display's color for the measure alone.
+    pub(crate) fn bounce_frame(
+        &self,
+        canvas: (u32, u32),
+        scene: &SceneStorage,
+        parity: usize,
+    ) -> Option<BounceFrame> {
+        let (bounce, estimate) = match self.bounce() {
+            Some(bounce) => (bounce, None),
+            None => {
+                let counts = self
+                    .bounce
+                    .measure
+                    .is_some_and(|(run, _)| run != 0 && run != REST_RUN);
+                let bounce = self.bounce_asked().filter(|_| counts)?;
+                let curve = self.tone_curve().is_none();
+                let estimate = Estimate::new(
+                    curve.then_some(self.output.tone_mapping as u32),
+                    self.scene_vignette(),
+                );
+                (bounce, Some(estimate))
+            }
+        };
+        let view = self.views.first()?;
+        view.camera()?;
+        let mut mirrors = [[0.0; 4]; MAX_MIRRORS];
+        let planes = self.views.iter().filter_map(View::mirrored);
+        if let Some(camera) = view.transform(scene, parity, 1.0) {
+            for (slot, plane) in mirrors.iter_mut().zip(planes) {
+                *slot = view_plane(&camera.view, plane.relative_to(camera.cell.absolute()));
+            }
+        }
+        Some(BounceFrame {
+            bounce,
+            projection: self.camera_projection(canvas)?,
+            mirrors,
+            estimate,
+        })
+    }
+
+    /// Readies the bounce light's measure while control slot `slot` is not 0, so its pipeline
+    /// builds behind the first frame that draws the light, and has it count in run `run`, from 1,
+    /// raising the slot when a count lands. A run of 0 counts nothing. Slot 0, the frame counter,
+    /// never takes a count, and forgets the measure. The run [`REST_RUN`] has the light rest on
+    /// the HDR path while it shows nowhere, by a count every few frames.
+    pub fn measure_bounce(&mut self, run: u32, slot: u32) {
+        self.bounce.measure = (slot > 0).then_some((run, slot));
+    }
+
+    /// What the bounce light's measure counts with in a frame, while the page readies it: the
+    /// brightest diffuse light that the bounce light may take the place of is the environment's,
+    /// or unbounded while a reflection probe may light a surface.
+    #[optimize(size)]
+    pub(crate) fn bounce_measure_frame(&self) -> Option<MeasureFrame> {
+        let (run, slot) = self.bounce.measure?;
+        let brightest = if self.probes.any() {
+            UNBOUNDED_LIGHT
+        } else {
+            let (_, uniform) = self.environment_map(0);
+            brightest_diffuse(&uniform.sh, uniform.params[1])
+        };
+        Some(MeasureFrame {
+            slot,
+            run,
+            brightest,
+        })
+    }
 }
 
 #[cfg(test)]
