@@ -93,3 +93,19 @@ export function creekTierCuts(tier: boolean, open = 1): CreekTierCuts {
 		aerialPerspective: tier ? 0 : 1,
 	};
 }
+
+/**
+ * The depth prepass that the Creek sets, from the `?prepass` switch: `true` or `false` for the
+ * switch's choice, or null in the tier for the engine's own tier choice (on for a tablet with 4 GB
+ * that starts in the tier on WebGPU, and off on WebGL2). Above the tier, the switch's choice or the
+ * GPU path's own value.
+ */
+export function creekPrepass(
+	prepass: string | null,
+	tier: boolean,
+	path: 'webgpu' | 'webgpu-compat' | 'webgl2',
+): boolean | null {
+	if (prepass === 'on') return true;
+	if (prepass === 'off') return false;
+	return tier ? null : path === 'webgl2';
+}

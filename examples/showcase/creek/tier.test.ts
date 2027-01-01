@@ -4,7 +4,7 @@
 // fog and lit shafts, the saved wishes and the water surface swap have their own tests. These
 // checks read the same cuts that the sketch applies.
 import { describe, expect, it } from 'bun:test';
-import { creekTierCuts, SUN_DISC } from './parts';
+import { creekPrepass, creekTierCuts, SUN_DISC } from './parts';
 
 describe('the lowest quality tier of the Creek', () => {
 	it('draws hard sun shadow edges, no far haze, no litter decals and no probe grid', () => {
@@ -27,5 +27,17 @@ describe('the lowest quality tier of the Creek', () => {
 		const hazy = SUN_DISC.hazy;
 		expect(creekTierCuts(false, 0).angularSize).toBeCloseTo(hazy, 10);
 		expect(creekTierCuts(true, 0).angularSize).toBe(0);
+	});
+
+	it('leaves the tier’s prepass to the engine unless the address fixes it', () => {
+		expect(creekPrepass(null, true, 'webgpu')).toBeNull();
+		expect(creekPrepass(null, true, 'webgl2')).toBeNull();
+		expect(creekPrepass('on', true, 'webgpu')).toBe(true);
+		expect(creekPrepass('off', true, 'webgpu')).toBe(false);
+		expect(creekPrepass('on', false, 'webgpu')).toBe(true);
+		expect(creekPrepass('off', false, 'webgl2')).toBe(false);
+		expect(creekPrepass(null, false, 'webgl2')).toBe(true);
+		expect(creekPrepass(null, false, 'webgpu')).toBe(false);
+		expect(creekPrepass(null, false, 'webgpu-compat')).toBe(false);
 	});
 });

@@ -82,7 +82,7 @@ import {
 } from './lights';
 import { createLips, waterLip } from './lip';
 import { createCreekStage, STAGE, shaftsOf } from './look';
-import { creekTierCuts, partsOf, SUN_DISC, VIGNETTE } from './parts';
+import { creekPrepass, creekTierCuts, partsOf, SUN_DISC, VIGNETTE } from './parts';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
 import { creekSheet } from './river';
@@ -981,15 +981,8 @@ export default defineSketch(async (ctx) => {
 		// In the tier the engine chooses the depth prepass: on for a tablet with 4 GB that starts in
 		// the tier on WebGPU, and off on WebGL2. Above the tier each GPU path keeps its own value (on
 		// for WebGL2, off for WebGPU). `?prepass=on|off` fixes it for a cost run.
-		if (PREPASS_SWITCH !== null || !tier)
-			void quality.set({
-				depthPrepass:
-					PREPASS_SWITCH === 'on'
-						? true
-						: PREPASS_SWITCH === 'off'
-							? false
-							: ctx.engine.capabilities.tier === 'webgl2',
-			});
+		const prepass = creekPrepass(PREPASS_SWITCH, tier, ctx.engine.capabilities.tier);
+		if (prepass !== null) void quality.set({ depthPrepass: prepass });
 		if (cuts.bounce) {
 			bounce ??= makeBounce();
 			bounce?.update();
