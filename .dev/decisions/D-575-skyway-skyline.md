@@ -61,16 +61,18 @@ The cuts switch on and off with `quality.governor.lowest`, through `quality.onCh
 
 On the tablet's Low start, `fogSlices` is 0, so the fog volume and its shafts never drew there; `softShadowSamples` is 0, so the soft-sun join was already held. Those cuts matter when the tier is entered live from a higher preset. The frame-time gain at Low rests on the spot shadow tiles and their shadow passes, the wet ground and material shaders, the stain and mask-rule shaders, the disabled mirror pass, the far towers and roof steel, and the lamp posts' shadow casters.
 
-The 4 MiB saving in GPU memory is the Low shadow tile budget that the spots' `castShadows: false` leaves unmade (four tiles of 512² depth, 32 bits each) beside the dropped tower and roof-steel rows; a tier start also makes no mirror target at all. The Mac runner's 129.8 MiB minus about 4 MiB is about 125.8 MiB, a margin near 2 MiB. The exact after figures come from the tablet retest.
+The Low shadow tile atlas is one allocation the tier no longer makes: four tiles of 512² depth, 32 bits each, 4 MiB, beside the dropped tower and roof-steel rows; after the tier-start fix a tier start also leaves the hero car's mirror target unmade.
 
 | Skyway on the Galaxy Tab A9 Plus | WebGPU | WebGL2 |
 | --- | --- | --- |
 | Before the tier cuts: frames a second | 8.0 | 7.45 |
 | Before the tier cuts: GPU memory | 129.8 MiB | 123.7 MiB |
+| After the tier cuts: frames a second | 9.14 | 7.41 |
+| After the tier cuts: GPU memory | 120.8 MiB | 115.8 MiB |
 | D-550's figure before the second pass | 13.6 fps, 83 MiB | 17.2 fps, 90 MiB |
 | Plan limits | 10 fps, 128 MiB | 10 fps, 128 MiB |
 
-The Mac runner retests the small-tablet plan on the tablet; this record takes the after figures when it does. The plan's limits and D-550's figures stay as they are.
+The Mac runner recorded the after session at `c93d39ec4a` with the tier cuts of `a2508757a1`. GPU memory passes both limits; the frame rate still misses the 10 frames a second limit on both paths. The plan's limits and D-550's figures stay as they are.
 
 ## Techniques left out of Skyway, and why
 
