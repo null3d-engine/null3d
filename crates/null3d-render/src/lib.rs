@@ -105,6 +105,7 @@ pub mod fog_volume;
 pub mod frame;
 pub mod frame_data;
 pub mod frame_graph;
+mod frame_step;
 pub(crate) mod fullscreen;
 pub mod geometry;
 pub mod gpu_driven;

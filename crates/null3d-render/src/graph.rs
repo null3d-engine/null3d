@@ -671,14 +671,27 @@ impl Pass {
     }
 
     fn push_use(
-        mut self,
+        self,
         name: impl Into<Cow<'static, str>>,
         mode: Mode,
         layer: Option<u32>,
         overwrites: bool,
     ) -> Self {
+        self.add_use(name.into(), mode, layer, overwrites)
+    }
+
+    /// Adds a use to the list. Passes are declared only when the frame's features change, so the
+    /// list's code stays out of the many calls and the core stays small.
+    #[inline(never)]
+    fn add_use(
+        mut self,
+        resource: Cow<'static, str>,
+        mode: Mode,
+        layer: Option<u32>,
+        overwrites: bool,
+    ) -> Self {
         self.uses.push(Use {
-            resource: name.into(),
+            resource,
             mode,
             layer,
             overwrites,

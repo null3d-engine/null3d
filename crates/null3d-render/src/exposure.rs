@@ -26,13 +26,13 @@
 //! off, nothing of it is made or recorded.
 
 use null3d_gpu::drawlist::{
-    DrawList, NO_TARGET, Op, address, buffer_usage as usage, compare, format,
-    layout as bind_layout, pass_flags, resource_kind, state_flags, template, texture_usage, view,
+    DrawList, NO_TARGET, Op, buffer_usage as usage, format, layout as bind_layout, pass_flags,
+    resource_kind, state_flags, template, texture_usage, view,
 };
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::{Area, CornerMap, bytes_of};
-use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
+use crate::frame::{RecordError, UploadArena, create_shared_objects};
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
 use crate::pipelines::{BuildsAhead, Created, DepthBias, PipelineCache, PipelineKey};
@@ -418,20 +418,10 @@ impl ExposurePass {
 
     /// Records the creation of the uniform buffer, the sampler, the cells and the two texels, and
     /// on WebGPU the histogram and the state buffer.
+    #[optimize(size)]
     fn create_objects(&self, list: &mut DrawList) -> Result<(), RecordError> {
         let ids = self.ids;
-        list.push(
-            Op::CreateBuffer,
-            &[ids.buffer, BLOCK_BYTES, usage::UNIFORM | usage::COPY_DST],
-        )?;
-        clamp_sampler(
-            list,
-            ids.sampler,
-            address::CLAMP_TO_EDGE,
-            LINEAR_LEVEL,
-            0.0,
-            compare::NONE,
-        )?;
+        create_shared_objects(list, (ids.buffer, BLOCK_BYTES), ids.sampler)?;
         let drawn = texture_usage::RENDER_ATTACHMENT | texture_usage::TEXTURE_BINDING;
         let storage = if ids.compute.is_some() {
             texture_usage::STORAGE_BINDING
@@ -473,6 +463,7 @@ impl ExposurePass {
 
     /// Records the steps' bind groups: the downsample reads `source`, its adaptation the cells and
     /// the stored texel, and the histogram's steps `source`, the buffers and the texel.
+    #[optimize(size)]
     fn bind(&self, list: &mut DrawList, source: u32) -> Result<(), RecordError> {
         let ids = self.ids;
         let block = [0, resource_kind::BUFFER, ids.buffer, 0, BLOCK_BYTES];
