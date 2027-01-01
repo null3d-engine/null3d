@@ -56,7 +56,7 @@ A tablet with 4 GB of memory starts at Low in the lowest quality tier, and D-550
 - **The soft lamps stop casting.** At a tier start the twelve shadowed spot lights are made with no shadows and no light, hidden from the light clusters, and their point lights keep the whole lamp's strength, so no shadow tile atlas is made for them. A live tier entry turns their shadows and light off, hides them, and raises the point lights' share. The street-lamp posts and arms cast no sun shadow either.
 - **The road stains, the steel mask rules and the dark edges go.** A tier start makes no stain decal materials or batches, so it asks for no `decals` shaders; the stains are made on the first frame outside the tier. The lamp steel keeps its mask texture for occlusion with every rule amount at zero, so the `surface_masks` part is asked only when the rules return on a tier exit. The sun's angular size is 0, so its shadows have hard edges. The sun's shadows stay on, as D-550 rule 4 and D-472 require.
 - **The tier's post effects stop.** The motion blur and the local exposure leave the frame: their passes and the gather's six taps go, and the local exposure's three small steps and its read in the final pass go. The skyline cuts, the traffic cap and the wall shadows below give the larger part of the frame time. Both effects return when the tier leaves.
-- **The skyline draws the city's own towers alone.** The far towers, the towers' setbacks, the roofs' steel, the neon tubes, the blade signs and the bridges with their plates and lift towers leave the scene. The city's own towers, their masts and their beacons stay, and still shade the canyons and hide the edge the route flies past.
+- **The skyline draws the city's own towers alone.** The far towers, the towers' setbacks, the roofs' steel, the neon tubes, the blade signs and the bridges with their plates and lift towers leave the scene. The city's own towers, their masts and their beacons stay, and still shade the canyons and hide the edge the route flies past. The masts and beacons stand on the drawn towers' roofs in the tier, not on the cut setbacks' crowns, and return to the crowns when the tier leaves.
 - **The lanes carry less traffic.** The tier caps the traffic at 600 cars and uses the light hull on every preset, while the HUD keeps the count that the preset and the visitor asked for. The traffic control returns the asked-for count when the tier leaves.
 - **The walls cost less shadow.** The sun's shadow distance falls from 700 m to 260 m in the tier, and the walls take no sun shadow there; the streets and the hero car still do. The sun's shadows stay on, and the shadow switch still turns them off.
 - **The air particles leave.** The hero car's engine trails and the broken sign's sparks are hidden in the tier, and return when it leaves.
@@ -71,19 +71,21 @@ On the tablet's Low start, `fogSlices` is 0, so the fog volume and its shafts ne
 
 On a MacBook Pro M3 Max, at the tablet's canvas (800 by 1112, render scale 0.333), the tier's frame took 1.98 ms of GPU time on WebGPU and 2.47 ms on WebGL2 after the first further cuts, against 6.0 ms and 9.4 ms for Low outside the tier. After the next cuts it took 1.31 ms and 1.56 ms: 34 draw calls on both paths, with 26 pipelines built for the first WebGPU frame and 21 for WebGL2. GPU texture bytes fell from 76.1 to 47.1 MB on WebGPU and from 90.0 to 55.6 MB on WebGL2, and buffer bytes from 18.5 to 10.7 MB and 11.2 to 7.4 MB. The Mac runner's next tablet run measures the new cuts there.
 
+The tier's flight and rain still keep off the cut geometry: the hero's collision and the roaming cars' avoid list include the setbacks and bridges, and the rain still keeps its bridge roofs. Only Manual drive above the base roofs can reach that gap, since the Auto route is clear of bridges by plan.
+
 The Low shadow tile atlas is one allocation the tier no longer makes: four tiles of 512² depth, 32 bits each, 4 MiB, beside the dropped tower and roof-steel rows; after the tier-start fix a tier start also leaves the hero car's mirror target unmade. The single sun cascade drops two of Low's three shadow-map layers, and the unmade roof detail leaves its word atlas and batches off the GPU.
 
 | Skyway on the Galaxy Tab A9 Plus | WebGPU | WebGL2 |
 | --- | --- | --- |
-| Before the tier cuts: frames a second | 8.0 | 7.45 |
-| Before the tier cuts: GPU memory | 129.8 MiB | 123.7 MiB |
-| After the tier cuts: frames a second | 9.14 | 7.41 |
-| After the tier cuts: GPU memory | 120.8 MiB | 115.8 MiB |
-| After the tier-start fix: frames a second | 8.41 | 8.08 |
-| After the tier-start fix: GPU memory | 117.3 MiB | 114.2 MiB |
-| After the skyline and traffic cuts: frames a second | 14.14 | 13.81 |
-| After the skyline and traffic cuts: GPU memory | 90.6 MiB | 96.3 MiB |
-| D-550's figure before the second pass | 13.6 fps, 83 MiB | 17.2 fps, 90 MiB |
+| Before the tier cuts, at `1546c563cb`: frames a second | 8.0 | 7.45 |
+| Before the tier cuts, at `1546c563cb`: GPU memory | 129.8 MiB | 123.7 MiB |
+| After the tier cuts, at `c93d39ec4a`: frames a second | 9.14 | 7.41 |
+| After the tier cuts, at `c93d39ec4a`: GPU memory | 120.8 MiB | 115.8 MiB |
+| After the tier-start fix, at `73280f8b8e`: frames a second | 8.41 | 8.08 |
+| After the tier-start fix, at `73280f8b8e`: GPU memory | 117.3 MiB | 114.2 MiB |
+| After the skyline and traffic cuts, at `c81a9d5ba9`: frames a second | 14.14 | 13.81 |
+| After the skyline and traffic cuts, at `c81a9d5ba9`: GPU memory | 90.6 MiB | 96.3 MiB |
+| D-550's figure before the second pass, at `3f2ddf2ed9` | 13.6 fps, 83 MiB | 17.2 fps, 90 MiB |
 | Plan limits | 10 fps, 128 MiB | 10 fps, 128 MiB |
 
 The Mac runner recorded the first after session at `c93d39ec4a` with the first tier cuts of `a2508757a1`, and the tier-start fix session at `73280f8b8e` with 57 WebGPU pipelines and 67 WebGL2 pipelines built for the first frame, and first frames at 31.0 s and 35.4 s. The Mac runner's baseline main run drew Skyway at 12.65 and 14.31 fps in 74.9 and 83.5 MiB, with 38 and 42 first-frame pipelines. A later session at `c81a9d5ba9`, with the motion blur, local exposure, set-back, roof detail, traffic cap and shadow cuts above, passed both limits on both paths: 14.14 fps at 90.6 MiB on WebGPU and 13.81 fps at 96.3 MiB on WebGL2. Its first frames took 29.4 s and 26.3 s with 46 and 57 pipelines, still 8.5 s and 5.2 s longer than main's. The disabled reflections and lens marks, deferred particles, single shadow cascade and unmade roof detail above came after that session; the next tablet retest measures them. The plan's limits and D-550's figures stay as they are.

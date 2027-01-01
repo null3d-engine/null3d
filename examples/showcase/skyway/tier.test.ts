@@ -4,8 +4,18 @@
 import { describe, expect, it } from 'bun:test';
 import { createCity, groundWgsl } from './city';
 import { createFacades } from './facades';
-import { planSkyline } from './skyline';
-import { TierCuts } from './tier';
+import { fittings, planSkyline } from './skyline';
+import {
+	LOWEST_SHADOW_CASCADES,
+	LOWEST_SHADOW_DISTANCE,
+	SSR_LOOK,
+	skywayLensMarks,
+	skywayPostLook,
+	skywaySunShadow,
+	skywayTierPost,
+	TierCuts,
+	updateLocalExposure,
+} from './tier';
 import { TIER_CARS, trafficCount } from './traffic';
 import { partsWithout } from './without';
 
@@ -15,6 +25,7 @@ interface RecordedBatch {
 	casts: boolean | undefined;
 	receives: boolean;
 	positions: { set(values: readonly number[], at: number): void };
+	positionData: Float32Array;
 	rotations: { set(values: readonly number[], at: number): void };
 	scales: { set(values: readonly number[], at: number): void };
 	values: Float32Array;
@@ -77,12 +88,18 @@ function world() {
 		return material;
 	};
 	const batchOf = (count: number, options: Record<string, unknown> = {}): RecordedBatch => {
+		const positionData = new Float32Array(count * 3);
 		const batch: RecordedBatch = {
 			count,
 			active: count,
 			casts: options.castShadows as boolean | undefined,
 			receives: options.receiveShadows === true,
-			positions: { set() {} },
+			positionData,
+			positions: {
+				set(values, at) {
+					positionData.set(values, at);
+				},
+			},
 			rotations: { set() {} },
 			scales: { set() {} },
 			values: new Float32Array(count * 4),
@@ -148,6 +165,7 @@ function world() {
 		},
 		textures: {
 			fromData: () => ({}),
+			fromCanvas: () => ({}),
 		},
 		quality: { preset: 'low' },
 	};
@@ -238,22 +256,76 @@ describe('the lowest quality tier of the skyline', () => {
 		const skyline = planSkyline();
 		const facades = createFacades(context as never, partsWithout('neon,bridges'), skyline);
 		const towers = batches[0] as RecordedBatch;
+		const mastsBatch = batches[1] as RecordedBatch;
+		const beaconsBatch = batches[2] as RecordedBatch;
 		const steel = batches[3] as RecordedBatch;
 		const near = skyline.buildings.length;
 		expect(towers.count).toBe(
 			skyline.buildings.length + skyline.upper.length + skyline.outer.length,
 		);
 		expect(steel.count).toBeGreaterThan(0);
+		const tops = fittings(skyline.buildings, skyline.upper).tops;
+		const first = skyline.buildings
+			.map((building, k) => ({
+				...building,
+				crown: tops[k] ?? building.height,
+			}))
+			.filter((building) => building.crown > 96)[0] as {
+			seed: number;
+			height: number;
+			crown: number;
+		};
+		const mast = 6 + ((first.seed * 17) % 14);
+		expect(first.crown).toBeGreaterThan(first.height);
 
 		facades.fit('low', true);
 		expect(towers.active).toBe(near);
 		expect(towers.receives).toBe(false);
 		expect(steel.active).toBe(0);
+		// The masts and beacons stand on the drawn towers' roofs, not above the cut setbacks.
+		expect(mastsBatch.positionData[1]).toBeCloseTo(first.height + mast / 2, 4);
+		expect(beaconsBatch.positionData[1]).toBeCloseTo(first.height + mast, 4);
 
 		facades.fit('low', false);
 		expect(towers.active).toBe(towers.count);
 		expect(towers.receives).toBe(true);
 		expect(steel.active).toBe(steel.count);
+		expect(mastsBatch.positionData[1]).toBeCloseTo(first.crown + mast / 2, 4);
+		expect(beaconsBatch.positionData[1]).toBeCloseTo(first.crown + mast, 4);
+	});
+
+	it('cuts every roof and bridge detail batch in the tier', () => {
+		const { context, batches } = world();
+		const saved = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
+		(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class {
+			getContext() {
+				return {
+					fillStyle: '#000',
+					textAlign: 'center',
+					textBaseline: 'middle',
+					font: '',
+					fillRect() {},
+					fillText() {},
+				};
+			}
+		};
+		try {
+			const facades = createFacades(context as never, partsWithout(null), planSkyline());
+			// The towers, the masts, the beacons, then the detail: roof steel, neon, blade signs,
+			// bridge plates, lift towers and halls.
+			expect(batches.length).toBe(9);
+			const detail = batches.slice(3);
+			expect(detail.every((batch) => batch.count > 0)).toBe(true);
+
+			facades.fit('low', true);
+			expect(detail.every((batch) => batch.active === 0)).toBe(true);
+
+			facades.fit('low', false);
+			expect(detail.every((batch) => batch.active === batch.count)).toBe(true);
+		} finally {
+			if (saved === undefined) delete (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
+			else (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = saved;
+		}
 	});
 
 	it('leaves the roof detail unmade at a tier start and makes it when the tier leaves', () => {
@@ -437,6 +509,72 @@ describe('the lowest quality tier controller', () => {
 		expect(hud.on).toEqual({ fog: true, shafts: true, rain: true });
 		expect(calls).toContain('show:fog:true');
 		expect(calls).toContain('shafts:true');
+	});
+});
+
+describe('the scene look that the tier switches', () => {
+	it('starts the sun with the tier shadow and restores the presets shadow', () => {
+		expect(LOWEST_SHADOW_DISTANCE).toBe(260);
+		expect(LOWEST_SHADOW_CASCADES).toBe(1);
+		expect(skywaySunShadow(true)).toEqual({
+			distance: 260,
+			cascades: 1,
+			normalBias: 1.5,
+			bias: 1,
+			angularSize: 0,
+		});
+		expect(skywaySunShadow(false)).toEqual({
+			distance: 700,
+			cascades: 3,
+			normalBias: 1.5,
+			bias: 1,
+			angularSize: 0.0093,
+		});
+	});
+
+	it('leaves motion blur and reflections out of the tier post look', () => {
+		const tier = skywayPostLook(true, true);
+		expect('motionBlur' in tier).toBe(false);
+		expect(tier.ssr).toBe(false);
+		const full = skywayPostLook(false, true);
+		expect(full.motionBlur).toEqual({ shutter: 0.5 });
+		expect(full.ssr).toBe(SSR_LOOK);
+		expect(skywayPostLook(false, false).ssr).toBe(false);
+	});
+
+	it('sets the lens marks to zero in the tier and with the lens off', () => {
+		expect(skywayLensMarks(true, false)).toEqual({ aberration: 0, streak: 0, grain: 0 });
+		expect(skywayLensMarks(false, true)).toEqual({ aberration: 0, streak: 0, grain: 0 });
+		expect(skywayLensMarks(false, false)).toEqual({
+			aberration: 0.8,
+			streak: 0.45,
+			grain: 0.035,
+		});
+	});
+
+	it('writes the tier post callback and its marks, then gives the presets look back', () => {
+		const cut = skywayTierPost(true, true, false);
+		expect(cut.post).toEqual({ motionBlur: false, localExposure: false, ssr: false });
+		expect(cut.marks).toEqual({ aberration: 0, streak: 0, grain: 0, speedBlur: 0 });
+		const full = skywayTierPost(false, true, false);
+		expect(full.post).toEqual({ motionBlur: { shutter: 0.5 }, ssr: SSR_LOOK });
+		expect(full.marks).toEqual({ aberration: 0.8, streak: 0.45, grain: 0.035 });
+		expect(skywayTierPost(false, false, false).post).toEqual({
+			motionBlur: { shutter: 0.5 },
+			ssr: false,
+		});
+	});
+
+	it('keeps the local exposure gate shut in the tier and writes it outside', () => {
+		const local = { shadows: 1, highlights: 1 };
+		expect(updateLocalExposure(true, 1, local)).toBe(false);
+		expect(local).toEqual({ shadows: 1, highlights: 1 });
+		expect(updateLocalExposure(false, 1, local)).toBe(true);
+		expect(local.shadows).toBeCloseTo(0.7, 10);
+		expect(local.highlights).toBeCloseTo(0.85, 10);
+		expect(updateLocalExposure(false, 0, local)).toBe(true);
+		expect(local.shadows).toBeCloseTo(0.85, 10);
+		expect(local.highlights).toBeCloseTo(1, 10);
 	});
 });
 

@@ -52,27 +52,26 @@ import { createRoamers } from './roamers';
 import { SHOTS } from './route';
 import { bridgeRoofs, planSkyline } from './skyline';
 import { createSkywaySound } from './sound';
-import { TierCuts } from './tier';
+import {
+	LOWEST_SHADOW_CASCADES,
+	LOWEST_SHADOW_DISTANCE,
+	SHADOW_CASCADES,
+	SHADOW_DISTANCE,
+	SUN_ANGULAR_SIZE,
+	skywayLensMarks,
+	skywayPostLook,
+	skywaySunShadow,
+	skywayTierPost,
+	TierCuts,
+	updateLocalExposure,
+} from './tier';
 import { CAR_LOOK, CARS, createTraffic } from './traffic';
 import { createSkywayWet, WET_RAIN } from './wet';
 import { partsWithout } from './without';
 
+export { LOWEST_SHADOW_CASCADES, LOWEST_SHADOW_DISTANCE } from './tier';
 export { SHOTS };
 
-/** How far from the camera the towers cast shadows, in meters. */
-const SHADOW_DISTANCE = 700;
-/** The sun's shadow cascades on the four presets. */
-const SHADOW_CASCADES = 3;
-/** How far the sun's shadows reach in the lowest tier, in meters: near the camera alone. */
-export const LOWEST_SHADOW_DISTANCE = 260;
-/** The sun's shadow cascades in the lowest tier: its single near cascade alone. */
-export const LOWEST_SHADOW_CASCADES = 1;
-/** The screen-space reflections' look, which the four presets draw and the tier leaves out. */
-const SSR_LOOK = { maxDistance: 260, thickness: 2, maxRoughness: 0.4, intensity: 1 };
-/** The lens marks that the four presets draw, which the lowest tier leaves out. */
-const LENS_MARKS = { aberration: 0.8, streak: 0.45, grain: 0.035 };
-/** The sun's angular size, which softens a shadow as its distance from its caster grows. */
-export const SUN_ANGULAR_SIZE = 0.0093;
 /** The camera's vertical field of view in degrees. */
 const FOV = 58;
 /** The path of the sun and the moon: the bearing of the sky's light about +Y. */
@@ -261,14 +260,7 @@ export default defineSketch(async (ctx) => {
 		// shadow far up a tower is soft. The preset's soft shadow samples set the cost, and the
 		// quality control lowers them when the frame rate needs it.
 		castShadows: !WITHOUT.has('shadows'),
-		shadow: {
-			distance: tier ? LOWEST_SHADOW_DISTANCE : SHADOW_DISTANCE,
-			cascades: tier ? LOWEST_SHADOW_CASCADES : SHADOW_CASCADES,
-			normalBias: 1.5,
-			bias: 1,
-			// Hard edges in the lowest tier, and soft ones with the sun's size above it.
-			angularSize: tier ? 0 : SUN_ANGULAR_SIZE,
-		},
+		shadow: skywaySunShadow(tier),
 	});
 	scene.createAmbientLight({ color: '#28324a', intensity: 1.2 });
 	const stage = createSkywayStage(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
@@ -303,16 +295,7 @@ export default defineSketch(async (ctx) => {
 	scene.setActiveCamera(camera);
 	const reflections = !WITHOUT.has('ssr');
 	if (reflections) enableReflections(ctx);
-	post.set({
-		toneMapping: 'agx-punchy',
-		// The lowest tier leaves the screen-space reflections out, with their passes and depth read.
-		ssr: reflections && !tier ? SSR_LOOK : false,
-		bloom: { intensity: 0.55, threshold: 1 },
-		ao: { radius: 1.4 },
-		// The lanes and the hovering camera move fast, so the traffic smears along its path. The
-		// preset's motion blur samples set the cost; the lowest tier leaves the blur out.
-		...(tier ? {} : { motionBlur: { shutter: 0.5 } }),
-	});
+	post.set(skywayPostLook(tier, reflections));
 	// The governor settles the render scale while it runs, so a measurement that must compare one
 	// drawing with another fixes the scale and stops the governor's steps.
 	if (!GOVERNOR || RENDER_SCALE !== undefined)
@@ -328,10 +311,8 @@ export default defineSketch(async (ctx) => {
 		sharpen: 0.35,
 		vignette: VIGNETTE,
 		grading: NIGHT_GRADE,
-		aberration: lensOff || tier ? 0 : LENS_MARKS.aberration,
-		streak: lensOff || tier ? 0 : LENS_MARKS.streak,
+		...skywayLensMarks(tier, lensOff),
 		bloomLevel: 2,
-		grain: lensOff || tier ? 0 : LENS_MARKS.grain,
 		// The speed blur follows the camera's own travel, below, so a held frame has none.
 		speedBlur: 0,
 	});
@@ -464,9 +445,8 @@ export default defineSketch(async (ctx) => {
 	const local = { shadows: 0.85, highlights: 1 };
 	/** Keeps the canyon's shade and the signs' light together, and dims the bright places by night. */
 	const showExposure = (share: number): void => {
-		local.shadows = 0.85 - 0.15 * share;
-		local.highlights = 1 - 0.15 * share;
-		post.set({ localExposure: local });
+		if (updateLocalExposure(quality.governor.lowest, share, local))
+			post.set({ localExposure: local });
 	};
 	/** Turns the city's windows, signs and street lamps to the share that the hour gives them. */
 	const showLights = (share: number): void => {
@@ -476,7 +456,7 @@ export default defineSketch(async (ctx) => {
 		lit = share;
 		facades.power(share);
 		city.power(share);
-		if (!quality.governor.lowest) showExposure(share);
+		showExposure(share);
 	};
 	// The held frame runs no update, so the city already holds the hour's light.
 	showLights(stage.lamps);
@@ -578,18 +558,10 @@ export default defineSketch(async (ctx) => {
 			rain: showRain,
 			mist: () => skywayMist(WITHOUT),
 			post: (lowest) => {
-				if (lowest) {
-					post.set({ motionBlur: false, localExposure: false, ssr: false });
-					lensKit.set({ aberration: 0, streak: 0, grain: 0, speedBlur: 0 });
-				} else {
-					post.set({ motionBlur: { shutter: 0.5 }, ssr: reflections ? SSR_LOOK : false });
-					showExposure(lit);
-					lensKit.set({
-						aberration: lensOff ? 0 : LENS_MARKS.aberration,
-						streak: lensOff ? 0 : LENS_MARKS.streak,
-						grain: lensOff ? 0 : LENS_MARKS.grain,
-					});
-				}
+				const look = skywayTierPost(lowest, reflections, lensOff);
+				post.set(look.post);
+				if (!lowest) showExposure(lit);
+				lensKit.set(look.marks);
 			},
 			refresh: () => film?.refresh(),
 		},

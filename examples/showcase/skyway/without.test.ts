@@ -64,6 +64,32 @@ describe('createAirEffects', () => {
 		const nozzles = [{} as Object3D];
 		await expect(createAirEffects(empty, nozzles, sign, partsWithout('sparks'))).rejects.toThrow();
 	});
+
+	it('hides and shows every system that it made', async () => {
+		const shown: boolean[] = [];
+		const make = async () =>
+			({
+				object: {
+					setVisible(on: boolean) {
+						shown.push(on);
+					},
+				},
+				update() {},
+			}) as never;
+		const nozzles = [{} as Object3D, {} as Object3D];
+		const air = await createAirEffects(
+			{} as SketchContext,
+			nozzles,
+			sign,
+			partsWithout(null),
+			make as never,
+		);
+		air.setVisible(false);
+		expect(shown).toEqual([false, false, false]);
+		shown.length = 0;
+		air.setVisible(true);
+		expect(shown).toEqual([true, true, true]);
+	});
 });
 
 describe('the parts that drop out', () => {

@@ -8,6 +8,78 @@ import type { City } from './city';
 import type { Reflection } from './reflection';
 import type { SkywayWet } from './wet';
 
+/** How far from the camera the towers cast shadows, in meters. */
+export const SHADOW_DISTANCE = 700;
+/** How far the sun's shadows reach in the lowest tier, in meters: near the camera alone. */
+export const LOWEST_SHADOW_DISTANCE = 260;
+/** The sun's shadow cascades on the four presets. */
+export const SHADOW_CASCADES = 3;
+/** The sun's shadow cascades in the lowest tier: its single near cascade alone. */
+export const LOWEST_SHADOW_CASCADES = 1;
+/** The sun's angular size, which softens a shadow as its distance from its caster grows. */
+export const SUN_ANGULAR_SIZE = 0.0093;
+/** The screen-space reflections' look, which the four presets draw and the tier leaves out. */
+export const SSR_LOOK = { maxDistance: 260, thickness: 2, maxRoughness: 0.4, intensity: 1 };
+/** The lens marks that the four presets draw, which the lowest tier leaves out. */
+export const LENS_MARKS = { aberration: 0.8, streak: 0.45, grain: 0.035 };
+
+/** The sun's shadow settings at a tier start or outside the tier. */
+export function skywaySunShadow(lowest: boolean) {
+	return {
+		distance: lowest ? LOWEST_SHADOW_DISTANCE : SHADOW_DISTANCE,
+		cascades: lowest ? LOWEST_SHADOW_CASCADES : SHADOW_CASCADES,
+		normalBias: 1.5,
+		bias: 1,
+		angularSize: lowest ? 0 : SUN_ANGULAR_SIZE,
+	};
+}
+
+/** The post look that the scene starts with, or the four presets' look through the tier. */
+export function skywayPostLook(lowest: boolean, reflections: boolean) {
+	return {
+		toneMapping: 'agx-punchy' as const,
+		ssr: reflections && !lowest ? SSR_LOOK : (false as const),
+		bloom: { intensity: 0.55, threshold: 1 },
+		ao: { radius: 1.4 },
+		// The lanes and the hovering camera move fast, so the traffic smears along its path. The
+		// lowest tier leaves the blur out.
+		...(lowest ? {} : { motionBlur: { shutter: 0.5 } }),
+	};
+}
+
+/** The lens marks' values: none in the tier, none with the lens off, else the presets' marks. */
+export function skywayLensMarks(lowest: boolean, lensOff: boolean) {
+	return {
+		aberration: lowest || lensOff ? 0 : LENS_MARKS.aberration,
+		streak: lowest || lensOff ? 0 : LENS_MARKS.streak,
+		grain: lowest || lensOff ? 0 : LENS_MARKS.grain,
+	};
+}
+
+/** What the tier's post callback writes to the post settings and the lens marks. */
+export function skywayTierPost(lowest: boolean, reflections: boolean, lensOff: boolean) {
+	return {
+		post: lowest
+			? { motionBlur: false as const, localExposure: false as const, ssr: false as const }
+			: { motionBlur: { shutter: 0.5 }, ssr: reflections ? SSR_LOOK : (false as const) },
+		marks: lowest
+			? { aberration: 0, streak: 0, grain: 0, speedBlur: 0 }
+			: skywayLensMarks(false, lensOff),
+	};
+}
+
+/** Writes the local exposure's values unless the tier draws none; true when it wrote them. */
+export function updateLocalExposure(
+	lowest: boolean,
+	share: number,
+	local: { shadows: number; highlights: number },
+): boolean {
+	if (lowest) return false;
+	local.shadows = 0.85 - 0.15 * share;
+	local.highlights = 1 - 0.15 * share;
+	return true;
+}
+
 /** The HUD's fog, shaft and rain switches, and how the scene answers them. */
 export interface TierHud {
 	readonly on: Readonly<Record<string, boolean>>;

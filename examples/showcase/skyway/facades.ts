@@ -84,10 +84,15 @@ export function createFacades(
 	batch.markDirty(0, buildings.length);
 
 	// The masts on the tallest roofs, and the red lights that blink at their tips. Both are rows of
-	// one batch each, so a skyline of masts costs two draw calls.
+	// one batch each, so a skyline of masts costs two draw calls. Each mast remembers the roof of its
+	// tower and the crown of its setbacks, so a tier without the setbacks stands it on the drawn roof.
 	const masts = planned
-		.map((building, k) => ({ ...building, height: parts.tops[k] ?? building.height }))
-		.filter((building) => building.height > 96)
+		.map((building, k) => ({
+			...building,
+			base: building.height,
+			crown: parts.tops[k] ?? building.height,
+		}))
+		.filter((building) => building.crown > 96)
 		.slice(0, 220);
 	const mastBatch = scene.createInstances(geometry.box(), masts.length, {
 		material: materials.shader({
@@ -123,17 +128,21 @@ fn surface(input: SurfaceInput) -> Surface {
 			values: true,
 		},
 	);
-	for (let k = 0; k < masts.length; k++) {
-		const building = masts[k] as (typeof masts)[number];
-		const mast = 6 + ((building.seed * 17) % 14);
-		const top = building.height + mast;
-		mastBatch.positions.set([building.x, building.height + mast / 2, building.z], k * 3);
-		mastBatch.scales.set([0.5, mast, 0.5], k * 3);
-		beaconBatch.positions.set([building.x, top, building.z], k * 3);
-		(beaconBatch.values as Float32Array)[k * 4] = building.seed;
-	}
-	mastBatch.markDirty(0, masts.length);
-	beaconBatch.markDirty(0, masts.length);
+	/** Places each mast and its beacon on the crown outside the tier and on the drawn roof in it. */
+	const placeMasts = (lowest: boolean): void => {
+		for (let k = 0; k < masts.length; k++) {
+			const building = masts[k] as (typeof masts)[number];
+			const mast = 6 + ((building.seed * 17) % 14);
+			const roof = lowest ? building.base : building.crown;
+			mastBatch.positions.set([building.x, roof + mast / 2, building.z], k * 3);
+			mastBatch.scales.set([0.5, mast, 0.5], k * 3);
+			beaconBatch.positions.set([building.x, roof + mast, building.z], k * 3);
+			(beaconBatch.values as Float32Array)[k * 4] = building.seed;
+		}
+		mastBatch.markDirty(0, masts.length);
+		beaconBatch.markDirty(0, masts.length);
+	};
+	placeMasts(lowest);
 
 	const rooftops = createRooftops(ctx, skyline, parts, without, wet, lowest);
 
@@ -153,6 +162,7 @@ fn surface(input: SurfaceInput) -> Surface {
 			batch.setReceiveShadows(!lowest && !without.has('shadows'));
 			mastBatch.setActiveCount(masts.length);
 			beaconBatch.setActiveCount(masts.length);
+			placeMasts(lowest);
 			rooftops.setLowest(lowest);
 		},
 		power(share) {

@@ -17,19 +17,21 @@ export interface AirEffects {
 
 /**
  * Makes the trails behind `nozzles` and the sparks of `sign`. `without` names the parts that a
- * measurement leaves out; a visitor's address names none.
+ * measurement leaves out; a visitor's address names none. `make` builds each particle system, and
+ * a test gives its own in place of the particles add-on.
  */
 export async function createAirEffects(
 	ctx: SketchContext,
 	nozzles: readonly Object3D[],
 	sign: Blade | undefined,
 	without: ReadonlySet<string>,
+	make: typeof createParticles = createParticles,
 ): Promise<AirEffects> {
 	const made: Promise<ParticleSystem>[] = [];
 	if (!without.has('trails'))
 		for (const [k, follow] of nozzles.entries())
 			made.push(
-				createParticles(ctx, {
+				make(ctx, {
 					follow,
 					// One strip of light: a birth each 12 ms, joined to the one before it.
 					joined: true,
@@ -48,7 +50,7 @@ export async function createAirEffects(
 			);
 	if (sign && !without.has('sparks'))
 		made.push(
-			createParticles(ctx, {
+			make(ctx, {
 				position: [sign.x, sign.y - sign.height / 2, sign.z],
 				shape: { type: 'sphere', radius: 0.15 },
 				speed: [2, 8],
