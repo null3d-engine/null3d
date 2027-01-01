@@ -1,6 +1,6 @@
 {
 	"creek": {
-		"files": "0df55126c25bceac",
+		"files": "cc03eb951aa11724",
 		"presets": {
 			"low": {
 				"textures": {
@@ -10,7 +10,7 @@
 					"cut": false
 				},
 				"geometry": {
-					"used": 48692224,
+					"used": 48612096,
 					"asked": 32485280,
 					"limit": 134217728,
 					"cut": false
@@ -83,11 +83,11 @@
 		}
 	},
 	"island": {
-		"files": "a9528116db5ee8c0",
+		"files": "43beaa517543069e",
 		"presets": {
 			"low": {
 				"textures": {
-					"used": 160126216,
+					"used": 155757176,
 					"asked": 143640460,
 					"limit": 268435456,
 					"cut": false
@@ -113,14 +113,14 @@
 			},
 			"medium": {
 				"textures": {
-					"used": 168427432,
+					"used": 169213864,
 					"asked": 153776688,
 					"limit": 536870912,
 					"cut": false
 				},
 				"geometry": {
-					"used": 173787136,
-					"asked": 126314844,
+					"used": 184755456,
+					"asked": 126377196,
 					"limit": 268435456,
 					"cut": false
 				},
@@ -145,8 +145,8 @@
 					"cut": false
 				},
 				"geometry": {
-					"used": 232697600,
-					"asked": 157423140,
+					"used": 230920192,
+					"asked": 157360788,
 					"limit": 536870912,
 					"cut": false
 				},
