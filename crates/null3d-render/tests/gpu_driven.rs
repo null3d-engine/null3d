@@ -12,14 +12,17 @@ use null3d_core::levels::Switch;
 use null3d_core::lights::{POINT_CONE, VisibleLight, kind};
 use null3d_core::scene::{Command, NO_PARENT, flags};
 use null3d_core::world::SphereArrays;
-use null3d_gpu::drawlist::{NO_TARGET, Op, format, layout, resource_kind, sizes};
+use null3d_gpu::drawlist::{
+    NO_TARGET, Op, buffer_usage, format, layout, resource_kind, sizes, template,
+};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::camera::Perspective;
+use null3d_render::effects::{EFFECT_FLOATS, EffectMaps};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::test_ids::{INSTANCE_BUCKETS, MATRICES, SOURCE_LAYERS};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::light_grid::{CLUSTER_PARAMS_BYTES, DEFAULT_GRID};
-use null3d_render::view::ViewId;
+use null3d_render::view::{Fullscreen, PassSource, View, ViewId, ViewNames, ViewTarget};
 
 const MATRIX_BYTES: u32 = 48;
 /// Where a view's culling parameters hold the runs of the cell order: after the header, which ends
@@ -1855,4 +1858,77 @@ fn a_batch_that_joins_leaves_the_matrices_of_the_others_in_place() {
     }
     assert!(alone > 5, "{alone} batches joined alone");
     assert!(grown);
+}
+
+/// Adds a full-screen pass's view, which draws no scene.
+fn add_full_screen_view(world: &mut World) {
+    let pass = Fullscreen {
+        template: template::CUSTOM_FIRST + 2,
+        fallback: false,
+        format: 0,
+        history: false,
+        layers: 1,
+        steps: 1,
+        reset: 0,
+        source: PassSource::SceneColor,
+        depth: false,
+        values: [0.0; EFFECT_FLOATS],
+        maps: EffectMaps::NONE,
+    };
+    let target = ViewTarget {
+        size: Some((64, 64)),
+        ..ViewTarget::default()
+    };
+    let names = ViewNames {
+        pass: "Mine".into(),
+        target: "mine".into(),
+        reads: Vec::new(),
+    };
+    let view = world
+        .renderer
+        .settings_mut()
+        .add_named_view(View::fullscreen(pass, target), names)
+        .unwrap();
+    world.show(view);
+}
+
+/// The buffers that a frame creates for views that draw the scene: each view's compacted instances
+/// and its indirect draws.
+fn scene_view_buffers(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
+    let both = buffer_usage::VERTEX | buffer_usage::STORAGE;
+    commands
+        .iter()
+        .filter(|(op, o)| {
+            *op == Op::CreateBuffer && (o[2] & both == both || o[2] & buffer_usage::INDIRECT != 0)
+        })
+        .map(|(_, o)| o[0])
+        .collect()
+}
+
+#[test]
+fn a_full_screen_view_takes_no_culling_buffers_of_its_own() {
+    let mut world = World::new();
+    world.record(true);
+    let camera = scene_view_buffers(&world.commands());
+    assert_eq!(
+        camera.len(),
+        2,
+        "the camera has compacted instances and indirect draws: {camera:?}"
+    );
+    add_full_screen_view(&mut world);
+    world.record(true);
+    let after_full_screen = scene_view_buffers(&world.commands());
+    assert!(
+        after_full_screen.is_empty(),
+        "a full-screen view made scene culling buffers: {after_full_screen:?}"
+    );
+    world.add_view([5.0, 0.0, 6.0]);
+    world.record(true);
+    let second = scene_view_buffers(&world.commands());
+    assert_eq!(
+        second.len(),
+        2,
+        "a second camera view gets compacted instances and indirect draws of its own: {second:?}"
+    );
+    assert!(second.iter().all(|id| !camera.contains(id)));
 }

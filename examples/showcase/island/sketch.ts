@@ -499,6 +499,11 @@ const TWILIGHT = [
 const BLOOM = { blend: 'mix', intensity: 0.06 } as const;
 
 const params = new URL(import.meta.url).searchParams;
+/**
+ * The depth prepass that the address fixes, `on` or `off`, for a cost run that compares the tier
+ * with and without it; null leaves it to the tier cuts.
+ */
+const PREPASS_SWITCH = params.get('prepass');
 /** The words of `?without=`, or null when the address names none. */
 const omittedWords = params.get('without');
 /** What the scene asks for: `?without=` leaves out effects, so a cost run can measure each alone. */
@@ -628,11 +633,11 @@ export default defineSketch(
 		// The species and the lawns take seconds to grow. A live page draws the island without them,
 		// on either GPU path, and lets them appear as they land; a held picture, a replay, or a page
 		// that asks with `?grown` waits, so its first frame shows the finished scene. A page that
-		// starts in the lowest tier on WebGPU does the same: its late pipelines build with the first
-		// frame rather than paced across a growth that can outlast the settle wait. WebGL2 loads
-		// behind the live frames as before.
+		// starts in the lowest tier does the same on either GPU path: its late models and pipelines
+		// stand before the first frame rather than paced across a growth that can outlast the
+		// settle wait.
 		const forceGrown = ctx.engine.held || params.has('grown');
-		const grownFirst = forceGrown || (tier && ctx.engine.capabilities.tier !== 'webgl2');
+		const grownFirst = forceGrown || tier;
 		// The tier draws no moving people or vehicles: their models, skills and shaders cost the
 		// weakest GPUs more than the life they add. Held pictures keep them.
 		const skipTraffic = tier && !forceGrown;
@@ -927,10 +932,12 @@ export default defineSketch(
 		const townSettled = grownFirst ? settleTown() : undefined;
 		// `?poolwater=off` is a documented cost switch, like `?walkers`: the pools within reach of the
 		// camera draw with the water add-on, and the switch leaves them as the gardens' flat quads for
-		// a cost run. Every far pool keeps its quad either way.
+		// a cost run. Every far pool keeps its quad either way. A page that starts in the lowest tier
+		// leaves the pools as the flat quads too: a pool body's surface brings a mirror view of its
+		// own, with its culling buffers and pipelines, to a tier that has little memory to spare.
 		const poolAsked = params.get('poolwater');
 		const poolwater =
-			poolAsked === 'off' || OMITTED.has('town')
+			poolAsked === 'off' || OMITTED.has('town') || tier
 				? undefined
 				: createPoolWater(ctx, camera, wind.field);
 		page.post('loading', 'Growing the trees');
@@ -1070,14 +1077,23 @@ export default defineSketch(
 		 * goes clear and the lit shafts leave, the aerial perspective clears, the sun's shadows
 		 * harden, the physical sky gives way to the analytic one, the cloud shade leaves, the far
 		 * shadow cadence thins, far sun shadows stop, the probe grid leaves, the anisotropic filtering
-		 * drops and the water and sea add-ons lighten or pause their state grids. Each cut comes
-		 * back when the tier ends, apart from the terrain's wet band and far height map, which are
-		 * made only at creation.
+		 * drops, the depth prepass leaves, and the water and sea add-ons lighten or pause their state
+		 * grids. Each cut comes back when the tier ends, apart from the terrain's wet band and far
+		 * height map, which are made only at creation.
 		 */
 		const applyTier = (): void => {
 			const next = islandTierCuts(tier);
 			stage.setAerialPerspective(next.aerialPerspective);
 			sun.setShadow({ angularSize: next.angularSize });
+			// The tier's own choice adds no prepass draw of the opaque geometry: the tier shades the
+			// plain materials cheaply enough that a prepass costs more than it saves. Above the tier,
+			// WebGL2 keeps its prepass and WebGPU draws none.
+			const depthPrepass =
+				PREPASS_SWITCH === 'on'
+					? true
+					: PREPASS_SWITCH === 'off'
+						? false
+						: (next.prepass ?? ctx.engine.capabilities.tier === 'webgl2');
 			if (next.bounce) {
 				bounce ??= makeBounce();
 				bounce?.update();
@@ -1101,13 +1117,14 @@ export default defineSketch(
 					farCascadeInterval: next.farCascadeInterval,
 					maxAnisotropy: next.maxAnisotropy,
 					landShadowSteps: next.landShadowSteps ?? savedLandShadowSteps,
+					depthPrepass,
 				});
 			} else {
 				wishes.leave();
 				if (shaded) updateCloudShade();
 				const back = tierReplaced ?? islandOwn;
 				tierReplaced = undefined;
-				void ctx.quality.set(back);
+				void ctx.quality.set({ ...back, depthPrepass });
 			}
 		};
 		if (tier) {

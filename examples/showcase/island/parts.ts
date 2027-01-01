@@ -66,12 +66,16 @@ export interface IslandTierCuts {
 	readonly landShadowSteps: 0 | null;
 	/** Whether the baked probe grid lights the town. */
 	readonly bounce: boolean;
+	/** Whether the depth prepass runs in the tier, or null for the GPU path's own choice. */
+	readonly prepass: false | null;
 }
 
 /**
  * The Island's cuts in the lowest quality tier: no haze on far things, hard sun shadows, the
- * analytic sky, far shadow cascades every eighth frame, far sun shadows off, no probe grid, and
- * Low's own anisotropic filtering. The shared stage controls and the scene's switches clear the
+ * analytic sky, far shadow cascades every eighth frame, far sun shadows off, no probe grid, Low's
+ * own anisotropic filtering, and no depth prepass. The plain materials that the tier draws shade
+ * cheaply, so a prepass that draws the opaque geometry again costs more than it saves, and on
+ * WebGPU its pipelines nearly double. The shared stage controls and the scene's switches clear the
  * fog and lit shafts and turn the cloud shade off in the tier. The terrain's wet band and far
  * height map are made only when the terrain is created; the other cuts are live and come back when
  * the tier ends. The sea add-on pauses its own state grid in the tier.
@@ -87,5 +91,6 @@ export function islandTierCuts(tier: boolean): IslandTierCuts {
 		farShadows: !tier,
 		landShadowSteps: tier ? 0 : null,
 		bounce: !tier,
+		prepass: tier ? false : null,
 	};
 }
