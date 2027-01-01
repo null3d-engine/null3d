@@ -130,6 +130,94 @@ const fn pipeline(template: u32, format: u32, multisampled: bool) -> PipelineKey
     }
 }
 
+/// What a pass's states belong to: its drawn size, its layers, its template and its history flag. A
+/// resize that leaves the fixed-size target alone leaves the states alone.
+type StatesOf = ((u32, u32), u32, u32, bool);
+
+/// The states that the fragment form of a compute pass keeps in the layers of its target, as the
+/// passes of [`crate::compute`] keep theirs.
+#[derive(Clone, Copy, Debug, Default)]
+struct FallbackState {
+    /// The state that the next run writes, the one that the last run wrote, and the one that the
+    /// frame starts from.
+    next: u8,
+    newest: u8,
+    draw: u8,
+    /// The reset count that the states acted on.
+    reset_seen: u32,
+    made_for: Option<StatesOf>,
+}
+
+/// The states of each fragment form, by view place. They live in targets that the scene color's
+/// format does not choose, so they outlive [`FullscreenPasses`].
+#[derive(Debug, Default)]
+pub(crate) struct FallbackStates([FallbackState; MAX_VIEWS]);
+
+impl FallbackStates {
+    /// Starts the view at `place` again from the first state, after the page cleared its states.
+    /// Returns true, once for each request, when the builder must record the clear.
+    pub(crate) fn take_reset(&mut self, place: usize, pass: &Fullscreen) -> bool {
+        let state = &mut self.0[place];
+        if pass.reset == state.reset_seen {
+            return false;
+        }
+        state.reset_seen = pass.reset;
+        (state.next, state.newest) = (0, 0);
+        true
+    }
+
+    /// Starts the view's frame: the state that its first run writes, and the state that its last run
+    /// leaves for readers. The states are the target's layers, so they start again from empty when
+    /// the frame made the target `anew`, as after a lost device, or when this view's own size,
+    /// layers or shader changed. A canvas resize leaves a fixed-size pass alone.
+    pub(crate) fn begin_frame(
+        &mut self,
+        place: usize,
+        pass: &Fullscreen,
+        runs: bool,
+        drawn: (u32, u32),
+        anew: bool,
+    ) {
+        let state = &mut self.0[place];
+        let made_for = Some((drawn, pass.layers.max(1), pass.template, pass.history));
+        if pass.history && (anew || state.made_for != made_for) {
+            (state.next, state.newest) = (0, 0);
+        }
+        state.made_for = made_for;
+        state.draw = state.next;
+        if pass.history && runs && pass.steps > 0 {
+            state.newest = state.next ^ ((pass.steps - 1) & 1) as u8;
+            state.next ^= (pass.steps & 1) as u8;
+        }
+    }
+
+    /// The state that the frame of the view at `place` starts from.
+    pub(crate) fn drawn(&self, place: usize) -> u8 {
+        self.0[place].draw
+    }
+
+    /// The array layer of the state that a history pass last wrote, or 0 for a pass that keeps no
+    /// history.
+    pub(crate) fn reader_layer(&self, place: usize, pass: &Fullscreen) -> u32 {
+        if pass.history {
+            u32::from(self.0[place].newest) * pass.layers.max(1)
+        } else {
+            0
+        }
+    }
+
+    /// Forgets the states, whose textures are gone with the GPU. A reset that a state acted on stays
+    /// acted on.
+    pub(crate) fn reset_gpu(&mut self) {
+        for state in &mut self.0 {
+            *state = FallbackState {
+                reset_seen: state.reset_seen,
+                ..FallbackState::default()
+            };
+        }
+    }
+}
+
 /// The passes' GPU objects and what the GPU holds of them, by view place.
 #[derive(Debug)]
 pub(crate) struct FullscreenPasses {

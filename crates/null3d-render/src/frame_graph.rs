@@ -178,7 +178,7 @@ use crate::compute::{ComputePassIds, ComputePasses};
 use crate::depth_copy::DEPTH_COPY;
 use crate::dof::DOF_COLOR;
 use crate::effects::{
-    self, Effect, EffectBloom, EffectIds, EffectJoins, EffectMaps, EffectPass, MAX_EFFECTS, Unit,
+    Effect, EffectBloom, EffectChain, EffectIds, EffectJoins, MAX_EFFECTS, PostInput,
 };
 use crate::final_pass::{FinalIds, FinalInputs, FinalPass, FoldInputs, OutlineInputs};
 use crate::fog_volume::FOG_COLOR;
@@ -188,7 +188,7 @@ use crate::frame_step::{
     CompileCache, FinalStep, FrameStep, PlanStamp, StepDevice, StepId, StepIds, StepInput,
     StepSlot, StepView, Steps,
 };
-use crate::fullscreen::{FullscreenIds, FullscreenPasses, PassInputs};
+use crate::fullscreen::{FallbackStates, FullscreenIds, FullscreenPasses, PassInputs};
 use crate::grading::Grading;
 use crate::graph::{
     CANVAS, GraphError, LoadOp, Pass, PassId, PassKind, Plan, PlannedTexture, RenderGraph,
@@ -374,22 +374,6 @@ const STILL_CASCADES: [&str; MAX_CASCADES] = [
     "StillCascade2",
     "StillCascade3",
 ];
-/// Each custom effect's pass, and the target it creates, which the next effect, bloom and the
-/// final pass read.
-const EFFECT_PASSES: [&str; MAX_EFFECTS] = [
-    "Effect0", "Effect1", "Effect2", "Effect3", "Effect4", "Effect5", "Effect6", "Effect7",
-];
-const EFFECT_TARGETS: [&str; MAX_EFFECTS] = [
-    "effectColor0",
-    "effectColor1",
-    "effectColor2",
-    "effectColor3",
-    "effectColor4",
-    "effectColor5",
-    "effectColor6",
-    "effectColor7",
-];
-
 /// The cloud step of the camera's view, then of each mirror, into each of its two histories, and
 /// the kept targets that hold the clouds averaged up to the last frame that wrote each.
 const CLOUD_PASSES: [[&str; 2]; HISTORIES] = [
@@ -402,14 +386,6 @@ const CLOUD_HISTORIES: [[&str; 2]; HISTORIES] = [
     ["mirrorCloudHistory0", "mirrorCloudHistory1"],
     ["secondMirrorCloudHistory0", "secondMirrorCloudHistory1"],
 ];
-/// An effect slot that holds no effect.
-const NO_EFFECT: Effect = Effect {
-    template: 0,
-    depth: false,
-    bloom: None,
-    values: [0.0; effects::EFFECT_FLOATS],
-    maps: EffectMaps::NONE,
-};
 /// The outline view's culling pass on WebGPU, and the buffer of its compacted instances and
 /// indirect draws.
 const OUTLINE_CULLING: &str = "OutlineCulling";
@@ -774,8 +750,6 @@ pub(crate) struct FrameGraph {
     view_images: Vec<Option<(ResourceId, PassId)>>,
     /// The copies of the views' images, on WebGPU.
     view_copies: Option<ViewCopies>,
-    /// True once the copies' pipeline is built, so they draw.
-    view_copy_built: bool,
     /// True when the graph compiled outside a frame, so the next frame makes the plan's textures.
     compiled_early: bool,
     /// The views and their names that the declarations cover.
@@ -864,27 +838,15 @@ pub(crate) struct FrameGraph {
     word_marks: Vec<Range<usize>>,
     /// The upload arena's offset of the blend's weight, in a frame that blends.
     weight_at: Option<usize>,
-    /// The custom effects' passes and their GPU objects, on the HDR path.
-    effect_pass: Option<EffectPass>,
-    /// The GPU objects that the effects take.
-    effect_ids: EffectIds,
+    /// The custom effects that the sketch runs, with their passes.
+    effects: EffectChain,
     /// The full-screen passes' GPU objects.
     fullscreen_ids: FullscreenIds,
     fullscreen: FullscreenPasses,
     /// The compute passes' GPU objects and states.
     compute: ComputePasses,
-    /// The states that each fragment form of a compute pass keeps, by view place: the one that its
-    /// next run writes, the one that its last run wrote, the one that its next frame starts from,
-    /// and the reset count that it acted on.
-    fallback_state: [u8; MAX_VIEWS],
-    fallback_newest: [u8; MAX_VIEWS],
-    fallback_draw: [u8; MAX_VIEWS],
-    fallback_reset_seen: [u32; MAX_VIEWS],
-    /// The drawn size that each fallback pass's states belong to, its layers, and its template and
-    /// history flag, so a resize that leaves its fixed-size target alone leaves its state alone.
-    fallback_sized: [(u32, u32); MAX_VIEWS],
-    fallback_layers: [u32; MAX_VIEWS],
-    fallback_seen: [Option<(u32, bool)>; MAX_VIEWS],
+    /// The states that the fragment forms of the compute passes keep.
+    fallbacks: FallbackStates,
     /// The views that are compute passes, as a mask of their places.
     compute_views: u32,
     /// The views whose targets a material of a scene draw may sample, as a mask of their places:
@@ -894,28 +856,8 @@ pub(crate) struct FrameGraph {
     /// The views whose pass targets the objects of the shadow, motion and pick passes sample, as
     /// masks of view places, which the builder's layouts give.
     drawn_views: DrawnViews,
-    /// The effects that run, in order: the first `effect_count` slots.
-    effects: [Effect; MAX_EFFECTS],
-    effect_count: usize,
-    /// A bit for each effect that reads the scene's depth, by its place.
-    effect_depths: u32,
-    /// The level of bloom's chain that each effect reads, plus one, or 0 for none, by its place.
-    effect_blooms: [u8; MAX_EFFECTS],
-    /// The views whose targets each effect's textures show, by its place, which its pass reads.
-    effect_views: [u32; MAX_EFFECTS],
-    /// How the sketch joins its effects into groups and folds them into the final pass.
-    effect_joins: EffectJoins,
-    /// The effects' passes, as the graph declares them: each a lone effect, or a group whose
-    /// pipeline is built. The first `unit_count` hold units.
-    effect_units: [Unit; MAX_EFFECTS],
-    unit_count: usize,
-    /// The place of the first effect that folds into the final pass, while effects fold.
-    folded: Option<usize>,
-    /// The color that each unit reads and the scene depth's texture, or 0 while no effect reads
-    /// depth, found once for each compile of the graph.
-    effect_textures: CompileCache<([u32; MAX_EFFECTS], u32)>,
-    /// The sketch time and the seconds since the frame before, which effects read.
-    effect_clock: [f32; 2],
+    /// The sketch time and the seconds since the frame before, which the sketch's own passes read.
+    clock: [f32; 2],
     /// The inverse of the camera's projection, which effects that read depth use, or `None`
     /// without a camera.
     inverse_projection: Option<Mat4>,
@@ -1104,7 +1046,6 @@ impl FrameGraph {
             view_colors: Vec::new(),
             view_images: Vec::new(),
             view_copies: gpu_culling.then(|| ViewCopies::new(ids.view_copy)),
-            view_copy_built: false,
             compiled_early: false,
             declared_views: Vec::new(),
             declared_names: Vec::new(),
@@ -1141,10 +1082,11 @@ impl FrameGraph {
             accumulate_textures: CompileCache::default(),
             word_marks: Vec::with_capacity(WORD_MARKS),
             weight_at: None,
-            effect_pass: scene_color
-                .is_hdr()
-                .then(|| EffectPass::new(ids.effects, gpu_culling && antialias.samples() > 1)),
-            effect_ids: ids.effects,
+            effects: EffectChain::new(
+                ids.effects,
+                scene_color.is_hdr(),
+                gpu_culling && antialias.samples() > 1,
+            ),
             fullscreen_ids: ids.fullscreen,
             fullscreen: FullscreenPasses::new(
                 ids.fullscreen,
@@ -1152,27 +1094,11 @@ impl FrameGraph {
                 gpu_culling && antialias.samples() > 1,
             ),
             compute: ComputePasses::new(ids.compute),
-            fallback_state: [0; MAX_VIEWS],
-            fallback_newest: [0; MAX_VIEWS],
-            fallback_draw: [0; MAX_VIEWS],
-            fallback_reset_seen: [0; MAX_VIEWS],
-            fallback_sized: [(0, 0); MAX_VIEWS],
-            fallback_layers: [0; MAX_VIEWS],
-            fallback_seen: [None; MAX_VIEWS],
+            fallbacks: FallbackStates::default(),
             compute_views: 0,
             material_views: 0,
             drawn_views: DrawnViews::default(),
-            effects: [NO_EFFECT; MAX_EFFECTS],
-            effect_count: 0,
-            effect_depths: 0,
-            effect_blooms: [0; MAX_EFFECTS],
-            effect_views: [0; MAX_EFFECTS],
-            effect_joins: EffectJoins::default(),
-            effect_units: [Unit::default(); MAX_EFFECTS],
-            unit_count: 0,
-            folded: None,
-            effect_textures: CompileCache::default(),
-            effect_clock: [0.0; 2],
+            clock: [0.0; 2],
             inverse_projection: None,
             steps: Steps::new(ids.steps),
             clouds: None,
@@ -1256,26 +1182,18 @@ impl FrameGraph {
             .set_mode(scene_color, still_antialias(antialias));
         // Effects run on HDR color only, and read the depth's samples, which the new mode may
         // change.
-        self.effect_pass = scene_color
-            .is_hdr()
-            .then(|| EffectPass::new(self.effect_ids, self.gpu_culling && self.samples > 1));
+        let multisampled = self.scene_depth_multisampled();
+        self.effects = EffectChain::new(self.effects.ids(), scene_color.is_hdr(), multisampled);
         // The full-screen passes draw into targets of the view targets' format, which the new mode
         // may change, and read the depth's samples.
         self.fullscreen = FullscreenPasses::new(
             self.fullscreen_ids,
             fullscreen_target_format(scene_color),
-            self.gpu_culling && self.samples > 1,
+            multisampled,
         );
         // The compute passes keep their objects and states: they draw into textures of their own
         // format, which the scene color does not choose, so a pass with history goes on from the
         // state that its last run wrote.
-        self.effect_count = 0;
-        self.effect_depths = 0;
-        self.effect_blooms = [0; MAX_EFFECTS];
-        self.effect_views = [0; MAX_EFFECTS];
-        self.unit_count = 0;
-        self.folded = None;
-        self.effect_textures.clear();
         // The screen texture's depth copy reads the depth's samples, which the new mode may change,
         // as depth of field's steps do.
         self.screen.restart();
@@ -1696,11 +1614,6 @@ impl FrameGraph {
     /// Bytes that one frame may copy into its arena for the graph's own passes. The final pass can
     /// start to run in any frame, once the render scale can drop.
     pub(crate) fn upload_bound(&self) -> usize {
-        let effects = if self.effect_count > 0 {
-            EffectPass::UPLOAD_BYTES
-        } else {
-            0
-        };
         let motion = if self.motion_view {
             motion::VIEW_UPLOAD_BYTES
         } else {
@@ -1729,7 +1642,7 @@ impl FrameGraph {
                 0
             }
             + self.screen.upload_bound(self.screen_frame())
-            + effects
+            + self.effects.upload_bound()
             + self.steps.upload_bound()
             + motion
             + fullscreen
@@ -1940,11 +1853,7 @@ impl FrameGraph {
 
     /// Sets the custom effects that run, in order, from the next frame on, joined by `joins`, with
     /// the sketch time and the seconds since the frame before, and the camera's projection and its
-    /// inverse. Effects run only on the HDR path, at most [`MAX_EFFECTS`] of them. The passes are
-    /// declared again when the number of effects, their depth reads or their joins change, each
-    /// effect then alone until [`FrameGraph::request_pipelines`] finds its group's pipeline built;
-    /// new templates or uniforms change only what the frames draw.
-    #[optimize(size)]
+    /// inverse. The passes are declared again only when they change (see [`EffectChain::set`]).
     pub(crate) fn set_effects(
         &mut self,
         effects: &[Effect],
@@ -1952,41 +1861,10 @@ impl FrameGraph {
         clock: [f32; 2],
         projection: Option<(Mat4, Mat4)>,
     ) {
-        let count = if self.effect_pass.is_some() {
-            effects.len().min(MAX_EFFECTS)
-        } else {
-            0
-        };
-        let depths = effects[..count]
-            .iter()
-            .enumerate()
-            .fold(0, |bits, (index, effect)| {
-                bits | (u32::from(effect.depth) << index)
-            });
-        let mut views = [0; MAX_EFFECTS];
-        let mut blooms = [0; MAX_EFFECTS];
-        for ((mask, level), effect) in views.iter_mut().zip(&mut blooms).zip(&effects[..count]) {
-            *mask = effect.maps.views;
-            *level = effect.bloom.map_or(0, |level| (level + 1) as u8);
-        }
-        if count != self.effect_count || depths != self.effect_depths || *joins != self.effect_joins
-        {
-            self.effect_count = count;
-            self.effect_depths = depths;
-            self.effect_joins = *joins;
-            self.plan_effects(|_| false, None);
-        }
-        if views != self.effect_views {
-            self.effect_views = views;
+        if self.effects.set(effects, joins) {
             self.declared = false;
         }
-        if blooms != self.effect_blooms {
-            self.effect_blooms = blooms;
-            self.effect_textures.clear();
-            self.declared = false;
-        }
-        self.effects[..count].copy_from_slice(&effects[..count]);
-        self.effect_clock = clock;
+        self.clock = clock;
         self.inverse_projection = projection.map(|(_, inverse)| inverse);
     }
 
@@ -1994,10 +1872,7 @@ impl FrameGraph {
     /// passes of `views`, for the frame's uploads, as the frame's texture work left their textures'
     /// layers. The passes themselves stay as they were declared.
     pub(crate) fn set_post_values(&mut self, effects: &[Effect], views: &[View]) {
-        let count = self.effect_count;
-        for (own, given) in self.effects[..count].iter_mut().zip(effects) {
-            own.values = given.values;
-        }
+        self.effects.set_values(effects);
         for (own, given) in self.declared_views.iter_mut().zip(views) {
             if let (Some(own), Some(given)) = (own.fullscreen_pass_mut(), given.fullscreen_pass()) {
                 own.values = given.values;
@@ -2058,10 +1933,7 @@ impl FrameGraph {
     /// The resource that holds the scene's color after the custom effects' passes: the last unit's
     /// target, or the scene's output without one. Depth of field reads it.
     fn effects_output(&self) -> &'static str {
-        match self.unit_count {
-            0 => self.scene_output(),
-            count => EFFECT_TARGETS[count - 1],
-        }
+        self.effects.output(self.scene_output())
     }
 
     /// Gives the frame the camera's cloud step, or none with `None`. The histories hold the
@@ -2414,38 +2286,17 @@ impl FrameGraph {
         }
     }
 
-    /// Plans the effects' passes: the units of the effects before `fold`, with each group whose
-    /// pipeline `built` says is built as one. When the plan changes, the passes are declared again.
-    fn plan_effects(&mut self, built: impl Fn(usize) -> bool, fold: Option<usize>) {
-        let mut units = [Unit::default(); MAX_EFFECTS];
-        // The sketch's joins run at every render scale: a joined group draws one pass, and the two
-        // steps read its target as the one final pass reads it. Folding is another matter: an
-        // effect may fold only while the frame draws at the whole canvas (`may_fold`), and the
-        // declarations hold the two-step pass for the whole time the render scale can drop, so a
-        // fold would declare the passes again at each crossing of the whole canvas's scale. A
-        // crossing allocates nothing, so a sketch whose scale can drop does not fold.
-        let fold = fold.filter(|_| !self.two_step_declared);
-        let count = effects::plan_units(
-            self.effect_count,
-            &self.effect_joins,
-            built,
-            fold,
-            &mut units,
-        );
-        if count != self.unit_count || units != self.effect_units || fold != self.folded {
-            self.effect_units = units;
-            self.unit_count = count;
-            self.folded = fold;
-            self.effect_textures.clear();
-            self.declared = false;
-        }
-    }
-
     /// True when the effects from `first` on can fold into the final pass now: no bloom or FXAA
     /// reads the image between them, the frame draws at the whole canvas, so the final pass reads
     /// high dynamic range color, and the render scale cannot drop, so the two-step pass is not
     /// declared and the plan does not change when the frame's scale does. Local exposure measures
     /// the picture after the effects, so they draw before its steps and do not fold.
+    ///
+    /// The sketch's joins run at every render scale: a joined group draws one pass, and the two
+    /// steps read its target as the one final pass reads it. Folding is another matter. The
+    /// declarations hold the two-step pass for the whole time the render scale can drop, so a fold
+    /// would declare the passes again at each crossing of the whole canvas's scale. A crossing
+    /// allocates nothing, so a sketch whose scale can drop does not fold.
     fn may_fold(&self) -> bool {
         !self.steps.bloom.wanted()
             && !self.steps.dof.wanted()
@@ -2454,13 +2305,6 @@ impl FrameGraph {
             && !self.final_pass.fxaa()
             && !self.two_step_declared
             && Size::Full.viewport(self.canvas, self.scale) == self.canvas
-    }
-
-    /// True when an effect from place `first` on reads the scene's depth.
-    fn folded_depth(&self, first: usize) -> bool {
-        self.effects[first..self.effect_count]
-            .iter()
-            .any(|effect| effect.depth)
     }
 
     /// Declares the passes again when the views or their names changed in a way that changes the
@@ -2826,7 +2670,13 @@ impl FrameGraph {
             .declared_views
             .get(view.index())
             .is_some_and(|view| self.view_direct(view));
-        if !direct && self.view_copies.is_some() && !self.view_copy_built && !passes {
+        if !direct
+            && self
+                .view_copies
+                .as_ref()
+                .is_some_and(|copies| !copies.built())
+            && !passes
+        {
             // The target holds no image until the copies draw.
             return None;
         }
@@ -2862,11 +2712,7 @@ impl FrameGraph {
             return self.compute.reader_layer(place, pass);
         }
         if let Some(pass) = view.fullscreen_pass().filter(|pass| pass.fallback) {
-            return if pass.history {
-                u32::from(self.fallback_newest[place]) * pass.layers.max(1)
-            } else {
-                0
-            };
+            return self.fallbacks.reader_layer(place, pass);
         }
         0
     }
@@ -3431,7 +3277,7 @@ impl FrameGraph {
         if two_step {
             final_pass = final_pass.reads(self.shown_output());
         }
-        if self.folded.is_some_and(|first| self.folded_depth(first)) {
+        if (self.effects.folded()).is_some_and(|first| self.effects.reads_depth(first)) {
             final_pass = final_pass.reads(SCENE_DEPTH);
         }
         let final_outline = with_outline(final_pass.clone()).named(outlined);
@@ -3745,43 +3591,15 @@ impl FrameGraph {
         }
     }
 
-    /// Declares the custom effects' passes, one for each unit: each reads the color that the pass
-    /// before it left, and the scene's depth as every pass leaves it when one of its effects reads
-    /// depth, and creates a target of its own.
+    /// Declares the custom effects' passes, in order (see [`EffectChain::pass`]).
     fn declare_effects(&mut self) {
-        let mut input = self.scene_output();
-        for index in 0..self.unit_count {
-            let unit = self.effect_units[index];
-            let mut pass = Pass::new(EFFECT_PASSES[index], PassKind::Fullscreen)
-                .reads(input)
-                .creates(EFFECT_TARGETS[index], Target::color(effects::FORMAT));
-            if self.effects[unit.places()]
-                .iter()
-                .any(|effect| effect.depth)
-            {
-                pass = pass.reads(SCENE_DEPTH);
-            }
-            // An effect that reads a level of bloom's chain runs after the chain. It binds the drawn
-            // levels nearest to its own, which the render scale moves towards the base, so it
-            // declares a read of each up to its own. While the frame draws no bloom, nothing writes
-            // them: the effect then reads the blank texture that its sources bind.
-            if let Some(bloom) = self.steps.bloom.drawn()
-                && let Some(widest) = self.effects[unit.places()]
-                    .iter()
-                    .filter_map(|effect| effect.bloom)
-                    .max()
-            {
-                let declared = declared_levels(bloom.chain.size);
-                for name in BLOOM_LEVELS.iter().take(declared.min(widest as usize + 1)) {
-                    pass = pass.reads(*name);
-                }
-            }
-            let views = self.effect_views[unit.places()]
-                .iter()
-                .fold(0, |mask, views| mask | views);
-            pass = self.reads_views(pass, views);
+        let input = self.scene_output();
+        let levels =
+            (self.steps.bloom.drawn()).map_or(0, |bloom| declared_levels(bloom.chain.size));
+        for index in 0..self.effects.passes() {
+            let (pass, views) = self.effects.pass(index, input, &BLOOM_LEVELS[..levels]);
+            let pass = self.reads_views(pass, views);
             self.add(pass, Role::Effect(index as u8));
-            input = EFFECT_TARGETS[index];
         }
     }
 
@@ -3911,7 +3729,7 @@ impl FrameGraph {
             && !self.steps.bloom.declared()
             && !self.outline_draws()
             && !self.tone_mask_draws()
-            && self.folded.is_none()
+            && self.effects.folded().is_none()
             && !self.steps.exposure.wanted()
             && !self.steps.local_exposure.wanted()
             && !self.steps.fog.declared()
@@ -3942,7 +3760,7 @@ impl FrameGraph {
     /// none of them reads it. The passes declare this source and the step that draws binds it, so
     /// the two cannot drift apart.
     fn bloom_source(&self) -> &'static str {
-        if self.effect_blooms.iter().any(|&level| level != 0) {
+        if self.effects.levels().iter().any(Option::is_some) {
             self.scene_output()
         } else {
             self.color_output()
@@ -4146,14 +3964,10 @@ impl FrameGraph {
         self.motion_step.forget_sources();
         self.steps.forget_sources();
         self.material_scene_bound = 0;
-        macro_rules! forget {
-            ($($pass:ident),*) => {
-                $(if let Some(pass) = self.$pass.as_mut() {
-                    pass.forget_sources();
-                })*
-            };
+        self.effects.forget_sources();
+        if let Some(copies) = self.view_copies.as_mut() {
+            copies.forget_sources();
         }
-        forget!(effect_pass, view_copies);
     }
 
     /// Starts each compute pass's frame: the state that its first run writes, and the state that
@@ -4198,7 +4012,7 @@ impl FrameGraph {
                 self.cleared |= 1 << place;
             }
             let ready = !pass.maps.any() || pass.maps.group != 0;
-            let runs = ready && target.is_some() && self.compute_runs(place);
+            let runs = ready && target.is_some() && self.pass_runs(place);
             let drawn = view_size(&self.declared_views[place]).made(self.canvas, self.scale);
             let steps = runs && self.frame_draws && !(pass.history && self.refills_only(place));
             self.compute.begin_frame(place, pass, steps, drawn);
@@ -4217,50 +4031,22 @@ impl FrameGraph {
                 continue;
             };
             let target = self.view_target(ViewId::from_index(place));
-            if pass.reset != self.fallback_reset_seen[place] {
-                self.fallback_reset_seen[place] = pass.reset;
-                self.fallback_state[place] = 0;
-                self.fallback_newest[place] = 0;
-                if let Some(target) = target {
-                    let states = pass.layers.max(1) * if pass.history { 2 } else { 1 };
-                    list.push(Op::ClearTexture, &[target, 0, states])?;
-                    self.cleared |= 1 << place;
-                }
-            }
-            // The states are the target's layers, so they start again only when this view's own
-            // size, layers or shader changes. A canvas resize leaves a fixed-size pass alone.
-            let drawn = view_size(&self.declared_views[place]).made(self.canvas, self.scale);
-            let layers = pass.layers.max(1);
-            let seen = (pass.template, pass.history);
-            if pass.history
-                && (self.fallback_sized[place] != drawn
-                    || self.fallback_layers[place] != layers
-                    || self.fallback_seen[place] != Some(seen))
+            if self.fallbacks.take_reset(place, pass)
+                && let Some(target) = target
             {
-                self.fallback_state[place] = 0;
-                self.fallback_newest[place] = 0;
+                let states = pass.layers.max(1) * if pass.history { 2 } else { 1 };
+                list.push(Op::ClearTexture, &[target, 0, states])?;
+                self.cleared |= 1 << place;
             }
-            // The states were the layers of a target that the frame made anew, so they start again
-            // from empty, as they do after a lost device.
-            if pass.history && self.refills(place) {
-                self.fallback_state[place] = 0;
-                self.fallback_newest[place] = 0;
-            }
-            self.fallback_sized[place] = drawn;
-            self.fallback_layers[place] = layers;
-            self.fallback_seen[place] = Some(seen);
             let ready = !pass.maps.any() || pass.maps.group != 0;
             let runs = ready
                 && self.frame_draws
                 && target.is_some()
-                && self.fullscreen_runs(place)
+                && self.pass_runs(place)
                 && !(pass.history && self.refills_only(place));
-            self.fallback_draw[place] = self.fallback_state[place];
-            if pass.history && runs && pass.steps > 0 {
-                self.fallback_newest[place] =
-                    self.fallback_state[place] ^ ((pass.steps - 1) & 1) as u8;
-                self.fallback_state[place] ^= (pass.steps & 1) as u8;
-            }
+            let drawn = view_size(&view).made(self.canvas, self.scale);
+            let anew = self.refills(place);
+            self.fallbacks.begin_frame(place, pass, runs, drawn, anew);
         }
         Ok(())
     }
@@ -4359,14 +4145,7 @@ impl FrameGraph {
                 let present = self.final_pass.request_present(pipelines);
                 pipelines.built(present, pipelines_built)
             };
-        if let Some(pass) = self.effect_pass.as_mut() {
-            pass.request_pipelines(
-                pipelines,
-                &self.effects[..self.effect_count],
-                &self.effect_joins,
-                joins_built,
-            );
-        }
+        self.effects.request_pipelines(pipelines, joins_built);
         self.request_effect_joins(pipelines, joins_built);
         // The final pass must not draw nothing, so bloom waits for the build that reads its glow.
         let final_built = final_bloom.is_some_and(|id| pipelines.built(id, pipelines_built));
@@ -4473,13 +4252,14 @@ impl FrameGraph {
         // The views that this frame declares, not the ones declared last frame: a view that appears
         // first in this frame, such as a reflection probe's capture views, asks for its copy now.
         let (format, permutation) = (self.view_target_format(), self.scene_color.permutation());
-        self.view_copy_built = match self.view_copies.as_mut() {
-            Some(copies) if views.len() > 1 => {
-                let id = copies.request_pipeline(pipelines, format, permutation);
-                pipelines.built(id, pipelines_built)
-            }
-            _ => false,
-        };
+        if let Some(copies) = self.view_copies.as_mut() {
+            copies.request_pipeline(
+                pipelines,
+                (format, permutation),
+                pipelines_built,
+                views.len() > 1,
+            );
+        }
     }
 
     /// Asks for the pipeline of the final pass's fold build while the sketch folds effects and the
@@ -4488,15 +4268,10 @@ impl FrameGraph {
     /// nothing until it may. It then plans the effects' passes with each group and the fold whose
     /// pipeline is built.
     fn request_effect_joins(&mut self, pipelines: &mut PipelineCache, pipelines_built: u32) {
-        let count = self.effect_count;
-        let alone = |first: usize, pipelines: &PipelineCache| {
-            self.effect_pass
-                .as_ref()
-                .is_some_and(|pass| pass.alone_built(first..count, pipelines, pipelines_built))
-        };
-        let fold = match self.effect_joins.fold_of(count) {
-            Some((first, template)) if self.may_fold() && alone(first, pipelines) => {
-                let multisampled = self.gpu_culling && self.samples > 1 && self.folded_depth(first);
+        let fold = match self.effects.wanted_fold(pipelines, pipelines_built) {
+            Some((first, template)) if self.may_fold() => {
+                let multisampled =
+                    self.scene_depth_multisampled() && self.effects.reads_depth(first);
                 let id = self
                     .final_pass
                     .request_fold(pipelines, template, multisampled);
@@ -4504,12 +4279,9 @@ impl FrameGraph {
             }
             _ => None,
         };
-        let pass = self.effect_pass.as_ref();
-        let built: [bool; MAX_EFFECTS] = std::array::from_fn(|place| {
-            pass.and_then(|pass| pass.group_pipeline(place))
-                .is_some_and(|id| place < count && pipelines.built(id, pipelines_built))
-        });
-        self.plan_effects(|place| built[place], fold);
+        if self.effects.plan_built(pipelines, pipelines_built, fold) {
+            self.declared = false;
+        }
     }
 
     /// Records what the graph's own passes need before the frame's passes, from copies in the
@@ -4587,19 +4359,15 @@ impl FrameGraph {
             self.sampled_id(OUTLINE_MASK)
                 .expect("the final pass reads the mask while the tone mask draws")
         });
-        let fold = match self.folded {
-            Some(first) => Some(FoldInputs {
-                buffer: self.effect_ids.buffer,
-                depth: if self.folded_depth(first) {
-                    self.sampled_id(SCENE_DEPTH)
-                        .expect("an effect that reads depth reads the scene depth")
-                } else {
-                    self.effect_ids.blank_depth
-                },
-                multisampled: self.gpu_culling && self.samples > 1 && self.folded_depth(first),
-            }),
-            None => None,
+        let depth = || {
+            self.sampled_id(SCENE_DEPTH)
+                .expect("an effect that reads depth reads the scene depth")
         };
+        let fold = (self.effects.fold_sources(depth)).map(|(buffer, depth, reads)| FoldInputs {
+            buffer,
+            depth,
+            multisampled: self.scene_depth_multisampled() && reads,
+        });
         let inputs = FinalInputs {
             tone_mapping: output.tone_mapping,
             render_size,
@@ -4752,47 +4520,40 @@ impl FrameGraph {
         list: &mut DrawList,
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
-        let count = self.effect_count;
-        if count == 0 {
+        if !self.effects.run() {
             return Ok(());
         }
-        let (colors, depth) = self.effect_textures();
+        let mut found = self.effects.found();
+        let sources = found.get_or(self.plan_stamp(), || {
+            self.effects
+                .find(self.scene_output(), &Planned { graph: self })
+        });
+        self.effects.keep_sources(found);
         let blooms = self.effect_blooms();
-        let units = self.effect_units;
-        let unit_count = self.unit_count;
-        let frame = (self.canvas, self.scale);
-        let (clock, inverse, made) = (
-            self.effect_clock,
-            self.inverse_projection,
-            self.textures_made,
-        );
-        let pass = self
-            .effect_pass
-            .as_mut()
-            .expect("effects run only on the HDR path");
-        pass.prepare(
-            list,
-            arena,
-            &self.effects[..count],
-            (&units[..unit_count], &colors[..unit_count], depth),
-            &blooms[..count],
-            frame,
-            clock,
-            inverse,
-            made,
-        )
+        let input = self.post_input();
+        self.effects.upload(list, arena, &sources, &blooms, input)
+    }
+
+    /// What the sketch's own WGSL reads of the frame.
+    fn post_input(&self) -> PostInput {
+        PostInput {
+            frame: (self.canvas, self.scale),
+            clock: self.clock,
+            inverse_projection: self.inverse_projection,
+            textures_made: self.textures_made,
+        }
     }
 
     /// What each effect reads of bloom's chain: the two drawn levels between which its level lies,
     /// or no texture while the frame does not draw them.
-    fn effect_blooms(&mut self) -> [EffectBloom; MAX_EFFECTS] {
+    fn effect_blooms(&self) -> [EffectBloom; MAX_EFFECTS] {
         let mut found = [EffectBloom::default(); MAX_EFFECTS];
         let Some((BloomFrame { bloom, chain }, _)) = self.steps.bloom.declared_for() else {
             return found;
         };
         let rows_from_bottom = !self.gpu_culling;
-        for (level, found) in self.effect_blooms.into_iter().zip(&mut found) {
-            let Some(read) = level.checked_sub(1).and_then(|level| {
+        for (level, found) in self.effects.levels().into_iter().zip(&mut found) {
+            let Some(read) = level.and_then(|level| {
                 chain.level_read(
                     level as usize,
                     &bloom,
@@ -4858,14 +4619,14 @@ impl FrameGraph {
         if self.fullscreen_views == 0 {
             return Ok(());
         }
-        let frame = (self.canvas, self.scale);
-        let (clock, inverse, made) = (
-            self.effect_clock,
-            self.inverse_projection,
-            self.textures_made,
-        );
+        let PostInput {
+            frame,
+            clock,
+            inverse_projection: inverse,
+            textures_made: made,
+        } = self.post_input();
         for place in 1..self.declared_views.len() {
-            if self.fullscreen_views & (1 << place) == 0 || !self.fullscreen_runs(place) {
+            if self.fullscreen_views & (1 << place) == 0 || !self.pass_runs(place) {
                 continue;
             }
             let view = self.declared_views[place];
@@ -4919,8 +4680,9 @@ impl FrameGraph {
         Ok(())
     }
 
-    /// True when the full-screen pass of the view at `place` runs in the compiled plan.
-    fn fullscreen_runs(&self, place: usize) -> bool {
+    /// True when the full-screen or the compute pass of the view at `place` runs in the compiled
+    /// plan.
+    fn pass_runs(&self, place: usize) -> bool {
         // A cadence skips the frames between its turns, and the pass records and advances its
         // history state only in the frames that it draws.
         if !self.view_draws(place) {
@@ -4933,8 +4695,10 @@ impl FrameGraph {
             .iter()
             .filter(|&&(index, _)| usize::from(index) == place)
             .any(|&(_, pass)| {
-                matches!(self.roles[pass.index()], Role::Fullscreen(_))
-                    && plan.step_of(pass).is_some()
+                matches!(
+                    self.roles[pass.index()],
+                    Role::Fullscreen(_) | Role::Compute(_)
+                ) && plan.step_of(pass).is_some()
                     && !self.rests(pass)
             })
     }
@@ -4953,13 +4717,14 @@ impl FrameGraph {
         let upscale = (self.steps.taa.frame()).and_then(|frame| frame.taa.upscale);
         let counted = taa::counted_scale(upscale, self.scale);
         let frame = (self.canvas, self.scale, counted);
-        let (clock, inverse, made) = (
-            self.effect_clock,
-            self.inverse_projection,
-            self.textures_made,
-        );
+        let PostInput {
+            clock,
+            inverse_projection: inverse,
+            textures_made: made,
+            ..
+        } = self.post_input();
         for place in 1..self.declared_views.len() {
-            if self.compute_views & (1 << place) == 0 || !self.compute_runs(place) {
+            if self.compute_views & (1 << place) == 0 || !self.pass_runs(place) {
                 continue;
             }
             let mut view = self.declared_views[place];
@@ -4989,54 +4754,6 @@ impl FrameGraph {
             )?;
         }
         Ok(())
-    }
-
-    /// True when the compute pass of the view at `place` runs in the compiled plan.
-    fn compute_runs(&self, place: usize) -> bool {
-        // A cadence skips the frames between its turns, and the pass records and advances its
-        // history state only in the frames that it draws.
-        if !self.view_draws(place) {
-            return false;
-        }
-        let Some(plan) = self.graph.plan() else {
-            return false;
-        };
-        self.view_passes
-            .iter()
-            .filter(|&&(index, _)| usize::from(index) == place)
-            .any(|&(_, pass)| {
-                matches!(self.roles[pass.index()], Role::Compute(_))
-                    && plan.step_of(pass).is_some()
-                    && !self.rests(pass)
-            })
-    }
-
-    /// The color that each unit reads, and the scene depth's texture, or 0 while no effect reads
-    /// depth, found by name once for each compile of the graph.
-    fn effect_textures(&mut self) -> ([u32; MAX_EFFECTS], u32) {
-        let mut found = self.effect_textures;
-        let textures = found.get_or(self.plan_stamp(), || {
-            let depth = if self.effect_depths != 0 {
-                self.sampled_id(SCENE_DEPTH)
-                    .expect("an effect that reads depth reads the scene depth")
-            } else {
-                0
-            };
-            let mut colors = [0; MAX_EFFECTS];
-            for (index, color) in colors.iter_mut().enumerate().take(self.unit_count) {
-                let input = if index == 0 {
-                    self.scene_output()
-                } else {
-                    EFFECT_TARGETS[index - 1]
-                };
-                *color = self
-                    .sampled_id(input)
-                    .expect("each effect reads a planned texture");
-            }
-            (colors, depth)
-        });
-        self.effect_textures = found;
-        textures
     }
 
     /// Uploads motion blur's blocks as [`Self::upload_step`] does, with what its setup takes from the
@@ -5485,7 +5202,7 @@ impl FrameGraph {
                                     place,
                                     content,
                                     target,
-                                    self.fallback_draw[place],
+                                    self.fallbacks.drawn(place),
                                 )?;
                             }
                         }
@@ -5655,17 +5372,7 @@ impl FrameGraph {
                             Role::Screen(step) => {
                                 self.screen.record(list, step, self.screen_frame())?
                             }
-                            Role::Effect(index) => {
-                                let unit = self.effect_units[usize::from(index)];
-                                self.effect_pass
-                                    .as_ref()
-                                    .expect("effects run only on the HDR path")
-                                    .record_with_maps(
-                                        list,
-                                        unit,
-                                        &self.effects[usize::from(unit.first)].maps,
-                                    )?;
-                            }
+                            Role::Effect(index) => self.effects.record(list, index)?,
                             Role::Step(step, pass) => {
                                 let role = Role::Step(step, pass);
                                 self.steps
@@ -6118,12 +5825,7 @@ impl FrameGraph {
         self.refill = 0;
         self.refill_served = 0;
         self.owed_runs = 0;
-        self.fallback_state = [0; MAX_VIEWS];
-        self.fallback_newest = [0; MAX_VIEWS];
-        self.fallback_draw = [0; MAX_VIEWS];
-        self.fallback_sized = [(0, 0); MAX_VIEWS];
-        self.fallback_layers = [0; MAX_VIEWS];
-        self.fallback_seen = [None; MAX_VIEWS];
+        self.fallbacks.reset_gpu();
         self.canvas = (0, 0);
         self.final_pass.reset_gpu();
         self.accumulate.reset_gpu();
@@ -6132,12 +5834,7 @@ impl FrameGraph {
         self.screen.reset_gpu();
         self.fullscreen.reset_gpu();
         self.compute.reset_gpu();
-        self.fallback_state = [0; MAX_VIEWS];
-        self.fallback_newest = [0; MAX_VIEWS];
-        self.fallback_draw = [0; MAX_VIEWS];
-        if let Some(effects) = self.effect_pass.as_mut() {
-            effects.reset_gpu();
-        }
+        self.effects.reset_gpu();
         self.steps.reset_gpu();
         if let Some(copies) = self.view_copies.as_mut() {
             copies.reset_gpu();
@@ -6675,6 +6372,7 @@ mod tests {
     use crate::capsule::CapsulePass;
     use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
     use crate::dof;
+    use crate::effects::{self, EffectMaps, EffectPass};
     use crate::local_exposure::LocalExposure;
     use crate::moment::MomentIds;
     use crate::motion_blur::MotionBlurFrame;
@@ -9090,7 +8788,53 @@ mod tests {
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
         assert_eq!(frames.graph().plan().unwrap().textures().len(), without);
-        assert!(frames.graph().find_pass(EFFECT_PASSES[0]).is_none());
+        assert!(frames.graph().find_pass(effects::PASSES[0]).is_none());
+    }
+
+    #[test]
+    fn an_effect_that_takes_the_place_of_another_reads_the_depth_that_it_asks_for() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::None, true, false);
+        let mut list = DrawList::with_capacity(8192);
+        let mut arena = UploadArena::default();
+        let mut bound = |depth: bool, values: f32| {
+            let effect = Effect {
+                template: CUSTOM + u32::from(depth),
+                depth,
+                bloom: None,
+                values: [values; effects::EFFECT_FLOATS],
+                maps: EffectMaps::NONE,
+            };
+            frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
+            frames.sync(&[View::default()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            arena.begin_frame().unwrap();
+            list.clear();
+            frames
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            let depth = frames.sampled_id(SCENE_DEPTH);
+            let group = operands(&list, Op::CreateBindGroup)
+                .into_iter()
+                .find(|group| group[0] == IDS.effects.first_group);
+            (group.map(|group| group[3 + 3 * 5 + 2]), depth)
+        };
+        let blank = Some(IDS.effects.blank_depth);
+        assert_eq!(bound(false, 0.0).0, blank);
+        let (read, depth) = bound(true, 1.0);
+        assert!(depth.is_some(), "the effect's pass reads the scene's depth");
+        assert_eq!(read, depth);
+        assert_eq!(bound(false, 2.0).0, blank);
     }
 
     /// What a frame draws depth of field with: the default lens, its camera's planes, and no
@@ -9202,7 +8946,7 @@ mod tests {
         // Bloom and the final pass read the composite's target. The three half-size targets live
         // one after another, so the steps add at most three textures.
         assert_eq!(frames.color_output(), DOF_COLOR);
-        assert_eq!(frames.effects_output(), EFFECT_TARGETS[0]);
+        assert_eq!(frames.effects_output(), effects::TARGETS[0]);
         let graph = frames.graph();
         let with_bloom = textures + LEVELS + 1;
         let with = graph.plan().unwrap().textures().len();
@@ -9616,7 +9360,7 @@ mod tests {
             );
             assert!(place(taa::COPY_PASSES[1]) < place("Final"), "{names:?}");
             assert!(
-                place(taa::RESOLVE_PASS) < place(EFFECT_PASSES[0]),
+                place(taa::RESOLVE_PASS) < place(effects::PASSES[0]),
                 "{names:?}"
             );
             assert_eq!(frames.scene_output(), taa::COLOR);
@@ -10406,7 +10150,7 @@ mod tests {
         };
         frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
         frames.sync(&[View::default()]);
-        assert!(frames.graph().find_pass(EFFECT_PASSES[0]).is_none());
+        assert!(frames.graph().find_pass(effects::PASSES[0]).is_none());
     }
 
     #[test]
@@ -11874,7 +11618,7 @@ mod tests {
         assert!(place(subsurface::PASSES[0]) < place(subsurface::PASSES[1]));
         assert!(place(subsurface::PASSES[1]) < place("Effect0"));
         assert_eq!(frames.scene_output(), subsurface::COLOR);
-        assert_eq!(frames.effects_output(), EFFECT_TARGETS[0]);
+        assert_eq!(frames.effects_output(), effects::TARGETS[0]);
         // The skin pass draws in a render pass of its own, which clears its light to zero.
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
