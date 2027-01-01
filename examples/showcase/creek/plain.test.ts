@@ -24,13 +24,8 @@ describe('the Creek’s plain tier', () => {
 	it('draws a lantern with its own maps and no ground picture', () => {
 		const map = { id: 'color' } as never;
 		const normalMap = { id: 'normal' } as never;
-		expect(plainLanternOptions({})).toEqual({ vertexColors: true, roughness: 0.92 });
-		expect(plainLanternOptions({ map, normalMap })).toEqual({
-			vertexColors: true,
-			roughness: 0.92,
-			map,
-			normalMap,
-		});
+		expect(plainLanternOptions({})).toEqual({ roughness: 0.92 });
+		expect(plainLanternOptions({ map, normalMap })).toEqual({ roughness: 0.92, map, normalMap });
 		expect('ground' in plainLanternOptions({ map })).toBe(false);
 	});
 });

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'bun:test';
 import {
 	ISLAND_OWN,
 	islandOwnValues,
+	islandSteps,
 	islandTierCuts,
 	islandTierValues,
 	SUN_ANGULAR_SIZE,
@@ -56,5 +57,23 @@ describe('the lowest quality tier of the Island', () => {
 			landShadowSteps: 24,
 		});
 		expect(ISLAND_OWN).toEqual({ physicalSky: true, farCascadeInterval: 2, maxAnisotropy: 16 });
+	});
+
+	it('gives back the current preset’s far sun shadow steps in every order', () => {
+		const tiered = islandTierValues(islandTierCuts(true));
+		// A tier start at Low: the tier writes none, and the exit gives Low's own steps back.
+		const started = islandSteps(0);
+		expect(tiered.landShadowSteps).toBe(0);
+		expect(islandOwnValues(started.preset).landShadowSteps).toBe(0);
+		// Picked above the tier: the new preset writes its steps, the tier takes them, the exit gives them back.
+		const pickedAbove = islandSteps(0);
+		pickedAbove.picked({ landShadowSteps: 24 });
+		expect(tiered.landShadowSteps).toBe(0);
+		expect(islandOwnValues(pickedAbove.preset).landShadowSteps).toBe(24);
+		// Picked while the tier draws: its steps are noted before the tier writes none again.
+		const pickedInTier = islandSteps(0);
+		pickedInTier.picked({ landShadowSteps: 24 });
+		expect(islandOwnValues(pickedInTier.preset).landShadowSteps).toBe(24);
+		expect(tiered.landShadowSteps).toBe(0);
 	});
 });

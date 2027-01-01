@@ -131,3 +131,32 @@ export function islandOwnValues(
 ): IslandTierSettings {
 	return { ...ISLAND_OWN, landShadowSteps: presetLandShadowSteps };
 }
+
+/** The current preset's own far sun shadow steps, which the Island's tier sets to none and gives back. */
+export interface IslandSteps {
+	/** The current preset's own steps. */
+	readonly preset: 0 | 16 | 20 | 24 | 32;
+	/**
+	 * Notes a preset change: `settings` hold the new preset's own steps now, before the tier's
+	 * cut writes none over them.
+	 */
+	picked(settings: { readonly landShadowSteps: 0 | 16 | 20 | 24 | 32 }): void;
+}
+
+/**
+ * Keeps the current preset's own far sun shadow steps for the Island. A preset picked while the
+ * tier draws writes its own steps into the settings before the change handler reads them, and the
+ * tier's write of none after that never changes what is kept. The value starts as the steps of
+ * the preset the page started on.
+ */
+export function islandSteps(presetSteps: 0 | 16 | 20 | 24 | 32): IslandSteps {
+	let preset = presetSteps;
+	return {
+		get preset() {
+			return preset;
+		},
+		picked(settings) {
+			preset = settings.landShadowSteps;
+		},
+	};
+}

@@ -48,7 +48,14 @@ import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, plantFiles } from './models';
 import { inTurns } from './pace';
-import { ISLAND_OWN, islandOwnValues, islandTierCuts, islandTierValues, partsOf } from './parts';
+import {
+	ISLAND_OWN,
+	islandOwnValues,
+	islandSteps,
+	islandTierCuts,
+	islandTierValues,
+	partsOf,
+} from './parts';
 import { groundHeight, ROADS } from './plan';
 import { createPoolWater } from './poolwater';
 import { type RoadPoint, SPINE } from './routes';
@@ -608,7 +615,7 @@ export default defineSketch(
 		 * The current preset's far sun shadow steps, which the tier sets to none and gives back. The
 		 * preset owns the setting, so every preset change writes its own value and the sketch reads it.
 		 */
-		let presetLandShadowSteps = ctx.quality.settings.landShadowSteps;
+		const steps = islandSteps(ctx.quality.settings.landShadowSteps);
 		// A phone's range stands still. The stretchable range follows the town as the camera draws back,
 		// which on a phone would grow the shadow maps again over the far hills.
 		const stretchable = preset !== 'low';
@@ -1085,7 +1092,9 @@ export default defineSketch(
 			} else {
 				wishes.leave();
 				if (shaded) updateCloudShade();
-				void ctx.quality.set(islandOwnValues(presetLandShadowSteps));
+				// A preset picked above the tier resets the sketch's own settings to that preset's, and a
+				// later exit from the tier writes the sketch's own values back over them.
+				void ctx.quality.set(islandOwnValues(steps.preset));
 			}
 		};
 		if (tier) {
@@ -1101,7 +1110,7 @@ export default defineSketch(
 			if (presetChanged) {
 				lastPreset = presetNow;
 				// A preset writes its own far sun shadow steps, which the tier then sets to none again.
-				presetLandShadowSteps = ctx.quality.settings.landShadowSteps;
+				steps.picked(ctx.quality.settings);
 			}
 			if (low !== tier) {
 				tier = low;

@@ -76,16 +76,14 @@ export async function loadScans({
 }
 
 /**
- * The options of the plain material that the tier draws a lantern with: its own maps and colors,
- * without the ground picture that blends the foot into the moss.
+ * The options of the plain material that the tier draws a lantern with: its own maps, without the
+ * ground picture that blends the foot into the moss. The lantern model carries no vertex colors.
  */
 export function plainLanternOptions(maps: {
 	readonly map?: Texture;
 	readonly normalMap?: Texture;
 }) {
-	// The lantern model has no colour attribute, so vertexColors draws nothing different here.
 	return {
-		vertexColors: true as const,
 		roughness: 0.92,
 		...(maps.map !== undefined && { map: maps.map }),
 		...(maps.normalMap !== undefined && { normalMap: maps.normalMap }),
