@@ -34,7 +34,7 @@ use crate::bloom::{CornerMap, bytes_of};
 use crate::camera::Mat4;
 use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
 use crate::frame_graph::{Declare, Planned, SCENE_DEPTH};
-use crate::frame_step::{BindCamera, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::frame_step::{BindCamera, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
 use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
@@ -465,8 +465,7 @@ impl DofPass {
     }
 }
 
-impl FrameStep for DofPass {
-    const ID: StepId = StepId::Dof;
+impl Feature for DofPass {
     /// The whole uniform buffer.
     const UPLOAD_BYTES: usize = BUFFER_BYTES;
     type Ids = DofIds;
@@ -488,35 +487,6 @@ impl FrameStep for DofPass {
 
     fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<DofFrame> {
         settings.dof_frame(view.scene, view.parity, view.canvas)
-    }
-
-    /// The setup reads the custom effects' output and the scene depth as every pass leaves them, the
-    /// gather and the tent each read the target before them, and the composite reads the setup's
-    /// inputs and the tent's target.
-    #[optimize(size)]
-    fn declare(_frame: &DofFrame, graph: &mut Declare<'_>) {
-        let input = graph.effects_color();
-        let half = Target::color(HALF_FORMAT);
-        for step in 0..STEPS {
-            let pass = Pass::new(PASSES[step], PassKind::Fullscreen);
-            let pass = match step {
-                0 => pass
-                    .size(HALF)
-                    .reads(input)
-                    .reads(SCENE_DEPTH)
-                    .creates(HALVES[0], half),
-                1 | 2 => pass
-                    .size(HALF)
-                    .reads(HALVES[step - 1])
-                    .creates(HALVES[step], half),
-                _ => pass
-                    .reads(input)
-                    .reads(SCENE_DEPTH)
-                    .reads(HALVES[2])
-                    .creates(DOF_COLOR, Target::color(FORMAT)),
-            };
-            graph.add(pass);
-        }
     }
 
     fn sources(textures: &Planned<'_>) -> DofSources {
@@ -573,6 +543,49 @@ impl FrameStep for DofPass {
         Ok(())
     }
 
+    fn reset_gpu(&mut self) {
+        self.forget_sources();
+        self.created = false;
+        self.staged_for = None;
+    }
+
+    fn forget_sources(&mut self) {
+        self.bound = None;
+    }
+}
+
+impl FrameStep for DofPass {
+    const ID: StepId = StepId::Dof;
+
+    /// The setup reads the custom effects' output and the scene depth as every pass leaves them, the
+    /// gather and the tent each read the target before them, and the composite reads the setup's
+    /// inputs and the tent's target.
+    #[optimize(size)]
+    fn declare(_frame: &DofFrame, graph: &mut Declare<'_>) {
+        let input = graph.effects_color();
+        let half = Target::color(HALF_FORMAT);
+        for step in 0..STEPS {
+            let pass = Pass::new(PASSES[step], PassKind::Fullscreen);
+            let pass = match step {
+                0 => pass
+                    .size(HALF)
+                    .reads(input)
+                    .reads(SCENE_DEPTH)
+                    .creates(HALVES[0], half),
+                1 | 2 => pass
+                    .size(HALF)
+                    .reads(HALVES[step - 1])
+                    .creates(HALVES[step], half),
+                _ => pass
+                    .reads(input)
+                    .reads(SCENE_DEPTH)
+                    .reads(HALVES[2])
+                    .creates(DOF_COLOR, Target::color(FORMAT)),
+            };
+            graph.add(pass);
+        }
+    }
+
     fn record(
         &self,
         list: &mut DrawList,
@@ -596,16 +609,6 @@ impl FrameStep for DofPass {
 
     fn scope(pass: u8) -> u32 {
         scope::of(scope::DOF, u32::from(pass))
-    }
-
-    fn reset_gpu(&mut self) {
-        self.forget_sources();
-        self.created = false;
-        self.staged_for = None;
-    }
-
-    fn forget_sources(&mut self) {
-        self.bound = None;
     }
 }
 
@@ -752,6 +755,7 @@ mod tests {
             StepDevice {
                 samples: 4,
                 rows_from_bottom: false,
+                compute: false,
             },
         );
         let mut pipelines = PipelineCache::default();

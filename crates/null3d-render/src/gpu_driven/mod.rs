@@ -2075,15 +2075,9 @@ impl GpuDrivenRenderer {
             parity,
             input.canvas,
         ));
-        self.graph.set_exposure(self.settings.exposure_frame());
-        self.graph
-            .set_local_exposure(self.settings.local_exposure());
-        created_pipelines |= self.graph.create_exposure_pipelines(
-            list,
-            input.frame,
-            builds,
-            input.pipelines_built,
-        )?;
+        created_pipelines |=
+            self.graph
+                .create_step_pipelines(list, input.frame, builds, input.pipelines_built)?;
         self.graph.set_taa(self.settings.taa_frame(
             input.scene,
             parity,
