@@ -39,7 +39,9 @@ use null3d_core::handle::Handle;
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{RecordError, UploadArena, create_shared_objects};
-use crate::graph::{RenderScale, Size};
+use crate::frame_graph::{Planned, SCENE_DEPTH};
+use crate::frame_step::CompileCache;
+use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
 use crate::triangle_pass::draw_triangle;
@@ -514,6 +516,354 @@ impl EffectPass {
     pub(crate) fn forget_sources(&mut self) {
         self.bound = [None; 2 * MAX_EFFECTS];
     }
+}
+
+/// Each effect's pass, and the target it creates, which the next effect, bloom and the final pass
+/// read.
+pub(crate) const PASSES: [&str; MAX_EFFECTS] = [
+    "Effect0", "Effect1", "Effect2", "Effect3", "Effect4", "Effect5", "Effect6", "Effect7",
+];
+pub(crate) const TARGETS: [&str; MAX_EFFECTS] = [
+    "effectColor0",
+    "effectColor1",
+    "effectColor2",
+    "effectColor3",
+    "effectColor4",
+    "effectColor5",
+    "effectColor6",
+    "effectColor7",
+];
+
+/// An effect slot that holds no effect.
+const NO_EFFECT: Effect = Effect {
+    template: 0,
+    depth: false,
+    bloom: None,
+    values: [0.0; EFFECT_FLOATS],
+    maps: EffectMaps::NONE,
+};
+
+/// The color that each unit reads, and the scene depth's texture, or 0 while no effect reads depth.
+pub(crate) type ChainSources = ([u32; MAX_EFFECTS], u32);
+
+/// The custom effects that the sketch runs, their passes as the frame graph declares them, and
+/// their GPU objects. The frame graph places the passes, and folds the last effects into the final
+/// pass where it may.
+#[derive(Debug)]
+pub(crate) struct EffectChain {
+    /// The GPU objects that the effects take.
+    ids: EffectIds,
+    /// The passes' pipelines and GPU objects, on the HDR path.
+    pass: Option<EffectPass>,
+    /// The effects that run, in order: the first `count` slots.
+    effects: [Effect; MAX_EFFECTS],
+    count: usize,
+    /// How the sketch joins its effects into groups and folds them into the final pass.
+    joins: EffectJoins,
+    /// The effects' passes: each a lone effect, or a group whose pipeline is built. The first
+    /// `unit_count` hold units.
+    units: [Unit; MAX_EFFECTS],
+    unit_count: usize,
+    /// The place of the first effect that folds into the final pass, while effects fold.
+    folded: Option<usize>,
+    /// The textures that the units read, found once for each compile of the graph.
+    sources: CompileCache<ChainSources>,
+}
+
+impl EffectChain {
+    /// No effects, with GPU objects from `ids`. Effects run on HDR color only, as `hdr` says, and
+    /// their depth reads are multisampled when `multisampled_depth` says.
+    pub(crate) fn new(ids: EffectIds, hdr: bool, multisampled_depth: bool) -> Self {
+        Self {
+            ids,
+            pass: hdr.then(|| EffectPass::new(ids, multisampled_depth)),
+            effects: [NO_EFFECT; MAX_EFFECTS],
+            count: 0,
+            joins: EffectJoins::default(),
+            units: [Unit::default(); MAX_EFFECTS],
+            unit_count: 0,
+            folded: None,
+            sources: CompileCache::default(),
+        }
+    }
+
+    /// The GPU objects that the effects take.
+    pub(crate) fn ids(&self) -> EffectIds {
+        self.ids
+    }
+
+    /// The effects that run.
+    fn running(&self) -> &[Effect] {
+        &self.effects[..self.count]
+    }
+
+    /// Sets the effects that run, at most [`MAX_EFFECTS`] of them, joined by `joins`. Returns true
+    /// when the graph must declare its passes again: the number of effects changed, their joins, or
+    /// what they read. Each effect then draws alone until [`Self::plan_built`] finds its group's
+    /// pipeline built. New templates or uniforms change only what the frames draw.
+    #[optimize(size)]
+    pub(crate) fn set(&mut self, effects: &[Effect], joins: &EffectJoins) -> bool {
+        let count = if self.pass.is_some() {
+            effects.len().min(MAX_EFFECTS)
+        } else {
+            0
+        };
+        let effects = &effects[..count];
+        let same = count == self.count;
+        let reads = |effect: &Effect| (effect.depth, effect.bloom, effect.maps.views);
+        let reads_same = same
+            && effects
+                .iter()
+                .map(reads)
+                .eq(self.running().iter().map(reads));
+        let depth_same = same
+            && (effects.iter().map(|effect| effect.depth))
+                .eq(self.running().iter().map(|effect| effect.depth));
+        self.effects[..count].copy_from_slice(effects);
+        self.count = count;
+        let mut again = !reads_same;
+        if !depth_same || *joins != self.joins {
+            self.joins = *joins;
+            again |= self.plan(|_| false, None);
+        }
+        if !reads_same {
+            self.sources.clear();
+        }
+        again
+    }
+
+    /// Takes the values of `effects`, as the frame's texture work left their textures' layers. The
+    /// passes stay as they were declared.
+    pub(crate) fn set_values(&mut self, effects: &[Effect]) {
+        for (own, given) in self.effects[..self.count].iter_mut().zip(effects) {
+            own.values = given.values;
+        }
+    }
+
+    /// True while effects run.
+    pub(crate) fn run(&self) -> bool {
+        self.count > 0
+    }
+
+    /// The most bytes that the effects upload in one frame.
+    pub(crate) fn upload_bound(&self) -> usize {
+        if self.run() {
+            EffectPass::UPLOAD_BYTES
+        } else {
+            0
+        }
+    }
+
+    /// The number of passes that the effects take.
+    pub(crate) fn passes(&self) -> usize {
+        self.unit_count
+    }
+
+    /// The resource that holds the color after the effects' passes, where they read `input`: the
+    /// last unit's target, or `input` without one.
+    pub(crate) fn output(&self, input: &'static str) -> &'static str {
+        self.unit_count
+            .checked_sub(1)
+            .map_or(input, |last| TARGETS[last])
+    }
+
+    /// Pass `index`, which reads `input` or the target of the pass before it, and the scene's depth
+    /// as every pass leaves it when one of its effects reads depth, and creates a target of its own.
+    /// With it, the views whose targets its effects' textures show.
+    ///
+    /// An effect that reads a level of bloom's chain runs after the chain. It binds the drawn levels
+    /// nearest to its own, which the render scale moves towards the base, so it declares a read of
+    /// each of `levels` up to its own. While the frame draws no bloom, nothing writes them: the
+    /// effect then reads the blank texture that its sources bind.
+    pub(crate) fn pass(
+        &self,
+        index: usize,
+        input: &'static str,
+        levels: &[&'static str],
+    ) -> (Pass, u32) {
+        let mut pass = Pass::new(PASSES[index], PassKind::Fullscreen)
+            .reads(index.checked_sub(1).map_or(input, |last| TARGETS[last]))
+            .creates(TARGETS[index], Target::color(FORMAT));
+        let effects = &self.effects[self.units[index].places()];
+        if effects.iter().any(|effect| effect.depth) {
+            pass = pass.reads(SCENE_DEPTH);
+        }
+        if let Some(widest) = effects.iter().filter_map(|effect| effect.bloom).max() {
+            for &name in levels.iter().take(widest as usize + 1) {
+                pass = pass.reads(name);
+            }
+        }
+        let views = effects
+            .iter()
+            .fold(0, |mask, effect| mask | effect.maps.views);
+        (pass, views)
+    }
+
+    /// Asks for the pipelines of the effects and of their groups (see
+    /// [`EffectPass::request_pipelines`]).
+    pub(crate) fn request_pipelines(
+        &mut self,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) {
+        if let Some(pass) = self.pass.as_mut() {
+            let effects = &self.effects[..self.count];
+            pass.request_pipelines(pipelines, effects, &self.joins, pipelines_built);
+        }
+    }
+
+    /// The fold that the sketch asks for, as the place of its first effect and the template of the
+    /// final pass's fold build, once the folded effects draw alone, as a group waits.
+    pub(crate) fn wanted_fold(
+        &self,
+        pipelines: &PipelineCache,
+        pipelines_built: u32,
+    ) -> Option<(usize, u32)> {
+        let pass = self.pass.as_ref()?;
+        self.joins
+            .fold_of(self.count)
+            .filter(|&(first, _)| pass.alone_built(first..self.count, pipelines, pipelines_built))
+    }
+
+    /// True when an effect from place `first` on reads the scene's depth.
+    pub(crate) fn reads_depth(&self, first: usize) -> bool {
+        self.running()[first..].iter().any(|effect| effect.depth)
+    }
+
+    /// The place of the first effect that folds into the final pass, while effects fold.
+    pub(crate) fn folded(&self) -> Option<usize> {
+        self.folded
+    }
+
+    /// What the final pass's fold build binds of the effects, while some fold: their uniform
+    /// buffer, and the texture that they take for the scene's depth, `depth` when one of them reads
+    /// it. With it, whether one does.
+    pub(crate) fn fold_sources(&self, depth: impl FnOnce() -> u32) -> Option<(u32, u32, bool)> {
+        let reads = self.reads_depth(self.folded?);
+        let depth = if reads { depth() } else { self.ids.blank_depth };
+        Some((self.ids.buffer, depth, reads))
+    }
+
+    /// Plans the effects' passes: the units of the effects before `fold`, with each group whose
+    /// pipeline is built as one. Returns true when the plan changed.
+    pub(crate) fn plan_built(
+        &mut self,
+        pipelines: &PipelineCache,
+        pipelines_built: u32,
+        fold: Option<usize>,
+    ) -> bool {
+        let (pass, count) = (self.pass.as_ref(), self.count);
+        let built: [bool; MAX_EFFECTS] = std::array::from_fn(|place| {
+            pass.and_then(|pass| pass.group_pipeline(place))
+                .is_some_and(|id| place < count && pipelines.built(id, pipelines_built))
+        });
+        self.plan(|place| built[place], fold)
+    }
+
+    fn plan(&mut self, built: impl Fn(usize) -> bool, fold: Option<usize>) -> bool {
+        let mut units = [Unit::default(); MAX_EFFECTS];
+        let count = plan_units(self.count, &self.joins, built, fold, &mut units);
+        let changed = count != self.unit_count || units != self.units || fold != self.folded;
+        if changed {
+            self.units = units;
+            self.unit_count = count;
+            self.folded = fold;
+            self.sources.clear();
+        }
+        changed
+    }
+
+    /// The textures that the units read, where the first reads `input`.
+    pub(crate) fn find(&self, input: &'static str, textures: &Planned<'_>) -> ChainSources {
+        let depth = if self.reads_depth(0) {
+            textures.id(SCENE_DEPTH)
+        } else {
+            0
+        };
+        let mut colors = [0; MAX_EFFECTS];
+        let inputs = std::iter::once(input).chain(TARGETS);
+        for (color, name) in colors.iter_mut().zip(inputs).take(self.unit_count) {
+            *color = textures.id(name);
+        }
+        (colors, depth)
+    }
+
+    /// The textures that the units read as the last compile found them.
+    pub(crate) fn found(&self) -> CompileCache<ChainSources> {
+        self.sources
+    }
+
+    /// Keeps the textures that a compile found.
+    pub(crate) fn keep_sources(&mut self, found: CompileCache<ChainSources>) {
+        self.sources = found;
+    }
+
+    /// The level of bloom's chain that the effect at each place reads, or `None` for none.
+    pub(crate) fn levels(&self) -> [Option<u32>; MAX_EFFECTS] {
+        std::array::from_fn(|place| self.running().get(place).and_then(|effect| effect.bloom))
+    }
+
+    /// Uploads the effects' blocks and binds each unit (see [`EffectPass::prepare`]).
+    pub(crate) fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        (colors, depth): &ChainSources,
+        blooms: &[EffectBloom; MAX_EFFECTS],
+        input: PostInput,
+    ) -> Result<(), RecordError> {
+        let units = self.unit_count;
+        let pass = self.pass.as_mut().expect(RUNS_ON_HDR);
+        pass.prepare(
+            list,
+            arena,
+            &self.effects[..self.count],
+            (&self.units[..units], &colors[..units], *depth),
+            &blooms[..self.count],
+            input.frame,
+            input.clock,
+            input.inverse_projection,
+            input.textures_made,
+        )
+    }
+
+    /// Records pass `index` inside the render pass that the render graph began into its target.
+    pub(crate) fn record(&self, list: &mut DrawList, index: u8) -> Result<(), RecordError> {
+        let unit = self.units[usize::from(index)];
+        let maps = &self.effects[usize::from(unit.first)].maps;
+        let pass = self.pass.as_ref().expect(RUNS_ON_HDR);
+        pass.record_with_maps(list, unit, maps)
+    }
+
+    /// Forgets the GPU objects (see [`EffectPass::reset_gpu`]).
+    pub(crate) fn reset_gpu(&mut self) {
+        if let Some(pass) = self.pass.as_mut() {
+            pass.reset_gpu();
+        }
+    }
+
+    /// Forgets the textures that the bind groups name (see [`EffectPass::forget_sources`]).
+    pub(crate) fn forget_sources(&mut self) {
+        if let Some(pass) = self.pass.as_mut() {
+            pass.forget_sources();
+        }
+    }
+}
+
+const RUNS_ON_HDR: &str = "effects run only on the HDR path";
+
+/// What the sketch's own WGSL reads of the frame: the effects, the full-screen passes and the
+/// compute passes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PostInput {
+    /// The targets' size in pixels, and the render scale.
+    pub(crate) frame: ((u32, u32), RenderScale),
+    /// The sketch time and the seconds since the frame before.
+    pub(crate) clock: [f32; 2],
+    /// The inverse of the camera's projection, or `None` without a camera.
+    pub(crate) inverse_projection: Option<Mat4>,
+    /// True when the frame made the plan's textures again.
+    pub(crate) textures_made: bool,
 }
 
 /// The units of `count` effects joined by `joins`: each group whose pipeline `built` says is

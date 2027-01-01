@@ -44,6 +44,8 @@ pub(crate) struct ViewCopies {
     ids: ViewCopyIds,
     /// The copy's pipeline, for targets of the format and the permutation it was asked for.
     pipeline: Option<(u32, u32, u32)>,
+    /// True once the pipeline is built, so the copies draw.
+    built: bool,
     /// The image that the bind group of each view's copy reads, or 0 before it has a group.
     bound: [u32; MAX_VIEWS],
 }
@@ -54,19 +56,26 @@ impl ViewCopies {
         Self {
             ids,
             pipeline: None,
+            built: false,
             bound: [0; MAX_VIEWS],
         }
     }
 
-    /// Asks `pipelines` for the copy's pipeline into targets of `color_format`, and returns its
-    /// id. The TONE_MAP bit of `permutation` builds the copy that decodes display color.
+    /// Asks `pipelines` for the copy's pipeline into targets of `color_format` while the frame's
+    /// views are `wanted`, and notes whether it is built. The TONE_MAP bit of `permutation` builds
+    /// the copy that decodes display color.
     pub(crate) fn request_pipeline(
         &mut self,
         pipelines: &mut PipelineCache,
-        color_format: u32,
-        permutation: u32,
-    ) -> u32 {
-        match self.pipeline {
+        (color_format, permutation): (u32, u32),
+        pipelines_built: u32,
+        wanted: bool,
+    ) {
+        if !wanted {
+            self.built = false;
+            return;
+        }
+        let id = match self.pipeline {
             Some((id, format, bits)) if format == color_format && bits == permutation => id,
             _ => {
                 let id = pipelines.id(PipelineKey {
@@ -82,7 +91,13 @@ impl ViewCopies {
                 self.pipeline = Some((id, color_format, permutation));
                 id
             }
-        }
+        };
+        self.built = pipelines.built(id, pipelines_built);
+    }
+
+    /// True once the copies draw.
+    pub(crate) fn built(&self) -> bool {
+        self.built
     }
 
     /// Binds the copy of the view at `place` to its image, the draw list's texture `image`, when
