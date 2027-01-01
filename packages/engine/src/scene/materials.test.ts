@@ -2638,11 +2638,11 @@ describe('materials.shader', () => {
 		]);
 	});
 
-	test('starts at template 145, above every template id that the engine keeps for itself', () => {
+	test('starts at template 147, above every template id that the engine keeps for itself', () => {
 		const { sent, materials } = fakeCore();
 		materials.shader({ wgsl: compiledMaterial() });
-		expect(sent.map(([template]) => template)).toEqual([145]);
-		expect(TEMPLATE_CUSTOM_FIRST).toBe(145);
+		expect(sent.map(([template]) => template)).toEqual([147]);
+		expect(TEMPLATE_CUSTOM_FIRST).toBe(147);
 	});
 
 	test('marks the shading of WGSL that reads an instance index or an object id', () => {

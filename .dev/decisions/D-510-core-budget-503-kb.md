@@ -1,8 +1,9 @@
 # D-510: the core WebAssembly budgets after Brotli
 
-Status: decided, the WebGL2 cores' budget raised to 528 KB and the WebGPU cores' to 535 KB at the end of the Creek and Island work, then to working figures of 550 KB and 560 KB, and those to 561 KB and 574 KB for the #935 and #946 work, then to 563 KB and 578 KB for the merged #931 techniques, the WebGL2 cores to 564 KB after the #944 clouds joined, and to 568 KB and 581 KB on the merged Skyway branch. The WebGPU cores' budget was first raised to 510 KB by [D-499](D-499-every-preset-on-every-path.md#the-webgpu-cores-budget). Task: the island scene's memory limit and its ray stalls.
+Status: decided, the WebGL2 cores' budget raised to 528 KB and the WebGPU cores' to 535 KB at the end of the Creek and Island work, then to working figures of 550 KB and 560 KB, and those to 561 KB and 574 KB for the #935 and #946 work, then to 563 KB and 578 KB for the merged #931 techniques, the WebGL2 cores to 564 KB after the #944 clouds joined, to 566 KB and 579 KB for the stored clouds, and to 569 KB and 584 KB on the merged Skyway branch with the stored clouds. The WebGPU cores' budget was first raised to 510 KB by [D-499](D-499-every-preset-on-every-path.md#the-webgpu-cores-budget). Task: the island scene's memory limit and its ray stalls.
 
-Summary: Each WebGL2 core WebAssembly file may take 568 KB after Brotli, 581,632 bytes, and each WebGPU core file 581 KB, 594,944 bytes. The owner first raised the budget from 500 KB to 503 KB in writing, and D-499 raised the WebGPU cores to 510 KB. With the island fix, the scene draws its whole camera route at 320 MB, and no ray stalls a frame. At the end of the Creek and Island work, the owner raised both budgets by the growth measured against main. The owner then raised both again, to working figures for the rendering features in progress.
+Summary: Each WebGL2 core WebAssembly file may take 569 KB after Brotli, 582,656 bytes, and each WebGPU core file 584 KB, 598,016 bytes. The owner first raised the budget from 500 KB to 503 KB in writing, and D-499 raised the WebGPU cores to 510 KB. With the island fix, the scene draws its whole camera route at 320 MB, and no ray stalls a frame. At the end of the Creek and Island work, the owner raised both budgets by the growth measured against main. The owner then raised both again, to working figures for the rendering features in progress.
+
 ## Question
 
 The island fix builds each mesh's ray tree on a job worker, ahead of the camera's ray, so that no frame builds one. Its code puts the WebGPU cores over 500 KB. Should the fix drop that work, or may the budget rise so the fix can land whole?
@@ -116,7 +117,7 @@ No look changes. This is a download-size gate, and the same bytes draw the same 
 
 ## Decision
 
-The budget is 568 KB after Brotli for each WebGL2 core file and 581 KB for each WebGPU core file. The owner's words: "Don't worry about staying under limits, just raise the limits for now." Two pieces of work in progress passed the former figures. The clouds drawn in turns measured 548,502 bytes on WebGPU, 662 over. The joined rendering features measured 542.8 KB on WebGPU and 530.2 KB on WebGL2. So the owner set working figures of 550 KB and 560 KB, which left room for both.
+The budget is 569 KB after Brotli for each WebGL2 core file and 584 KB for each WebGPU core file. The owner's words: "Don't worry about staying under limits, just raise the limits for now." Two pieces of work in progress passed the former figures. The clouds drawn in turns measured 548,502 bytes on WebGPU, 662 over. The joined rendering features measured 542.8 KB on WebGPU and 530.2 KB on WebGL2. So the owner set working figures of 550 KB and 560 KB, which left room for both.
 
 The limits on memory passed those figures. With them, the joined work measured 577,524 bytes on WebGPU and 566,029 on WebGL2 with threads. The shadow and mirror repairs brought that to 579,626 and 567,637 bytes. Each time, each budget went up to the next whole KB, as the owner allowed for download sizes. When the rendering features have landed, the owner sets each figure again from the measured sizes.
 
@@ -162,6 +163,19 @@ The Skyway branch adds the lit particles, joined strips and the lights that part
 
 Each budget is the smallest whole KB over the largest measured figure of its path. WebGPU goes from 578 KB to 581 KB, since 594,247 bytes is 580.32 KB. WebGL2 goes from 564 KB to 568 KB, since 580,613 bytes is 567.005 KB and so 5 bytes over 567 KB. The owner's rule of 29 December allows engine limits to be raised where needed, once measured. The raise makes room for the Skyway branch's lit particles, joined strips, particle lights and HDR output in the core. A scene that uses none of them draws as before, and the lit particles' and strips' shaders load on their first use. The page start download stays at 274.4 KB after Brotli in its largest thread mode, within 300 KB.
 
+The stored clouds ([D-586](D-586-stored-clouds.md)) then add 0.8 to 2.4 KB to each core, measured on main at `f17592ad` before #961. On the merged tree, a Linux build measures 592,021 and 591,328 bytes on WebGPU, with and without threads, and 578,481 and 577,149 on WebGL2. The budgets of 578 KB and 564 KB failed by 149 and 945 bytes. WebGPU rises to 579 KB (592,896 bytes), which leaves 875 bytes. WebGL2 rises to 566 KB (579,584 bytes), which leaves 1,103, since 565 KB would leave 79, close to the 64-byte machine margin. The cores of a MacBook Pro M3 Max ran 391 to 456 bytes larger than those of a Linux build. The owner asked for the stored clouds and told the agent that builds them to go on without waiting for approval. One compare for all the clouds' values in place of one for each saved about 200 bytes and stays. Two more trims, a compare of whole blocks by their bytes and one shared loop for the sky maps' compares, moved bytes from one core to another and were not kept.
+
+With the stored clouds and the Skyway branch's particles and HDR output on the merged tree, main at `1d59825e7f`, `bun run build` on a MacBook Pro M3 Max (36 GB) measured each core from one full build:
+
+| Core | Measured, bytes | Budget | Room |
+| --- | --- | --- | --- |
+| Several threads, WebGPU | 597,329 | 584 KB, 598,016 | 687 |
+| One thread, WebGPU | 595,841 | 584 KB, 598,016 | 2,175 |
+| Several threads, WebGL2 | 581,934 | 569 KB, 582,656 | 722 |
+| One thread, WebGL2 | 581,528 | 569 KB, 582,656 | 1,128 |
+
+Each budget is the smallest whole KB over the largest measured figure of its path. WebGPU goes from 579 KB to 584 KB, since 597,329 bytes is 583.33 KB. WebGL2 goes from 566 KB to 569 KB, since 581,934 bytes is 568.29 KB. The owner's rule of 29 December allows engine limits to be raised where needed, once measured. The raise makes room for both the stored clouds ([D-586](D-586-stored-clouds.md)) and the Skyway branch's lit particles, joined strips, particle lights and HDR output in the core. The page start download stays at 274.6 KB after Brotli in its largest thread mode, within 300 KB.
+
 ## Consequences
 
-The build's budget constants and its messages read 568 KB on WebGL2 and 581 KB on WebGPU. So do the README's download-size line, the benchmark gate's wording, the release checklist and AGENTS.md's budget line. The size-growth rule against main's build is unchanged.
+The build's budget constants and its messages read 569 KB on WebGL2 and 584 KB on WebGPU. So do the README's download-size line, the benchmark gate's wording, the release checklist and AGENTS.md's budget line. The size-growth rule against main's build is unchanged.

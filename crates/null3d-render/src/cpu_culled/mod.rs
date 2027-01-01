@@ -151,6 +151,7 @@ use crate::occlusion::Occluders;
 use crate::output::{Antialias, SceneColor};
 use crate::particles::{LitInputs, ParticleIds, ParticlePass, ParticleViews};
 use crate::physical_sky::{self, PhysicalSkyIds, PhysicalSkyPass};
+use crate::pick::{PickIds, PickState};
 use crate::pipelines::{PassTargets, PipelineCache, Prepass};
 use crate::probe_grid;
 use crate::probes::{self, ProbeTextures};
@@ -386,9 +387,11 @@ mod ids {
         pub CLOUD_SHADOW_VIEW = CLOUD_NOISE + 1, 1;
         /// The texels that the map binds in the place of the noise field and of the sky's tables.
         pub CLOUD_SHADOW_FIELD = CLOUD_SHADOW_VIEW + 1, 2;
+        /// The textures that the layered clouds store their shapes and their light in.
+        pub CLOUD_STORES = CLOUD_SHADOW_FIELD + 2, crate::cloud_stores::TEXTURES;
         /// The automatic exposure's cells, its texel, which the final pass reads, and its stored
         /// texel.
-        pub EXPOSURE_CELLS = CLOUD_SHADOW_FIELD + 2, 1;
+        pub EXPOSURE_CELLS = CLOUD_STORES + crate::cloud_stores::TEXTURES, 1;
         pub EXPOSURE_TEXEL = EXPOSURE_CELLS + 1, 1;
         pub EXPOSURE_STORED = EXPOSURE_TEXEL + 1, 1;
         /// The grid of counts that the bounce light's measure draws.
@@ -861,7 +864,7 @@ pub struct CpuCulledRenderer {
     /// again even when the scene has no probe left.
     probes_listed: bool,
     /// GPU picking's GPU objects, while a page picks.
-    pick: crate::pick::PickState,
+    pick: PickState,
 }
 
 impl CpuCulledRenderer {
@@ -1148,6 +1151,7 @@ impl CpuCulledRenderer {
                 groups: ids::SKY_GROUPS,
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
+                stores: ids::CLOUD_STORES,
             }),
             cloud_shadow: CloudShadowPass::new(
                 CloudShadowIds {
@@ -1177,7 +1181,7 @@ impl CpuCulledRenderer {
             bound_probe_grid: ids::BLANK_PROBE_GRID,
             bound_probes: None,
             probes_listed: false,
-            pick: crate::pick::PickState::default(),
+            pick: PickState::default(),
         }
     }
 
@@ -1349,75 +1353,6 @@ impl CpuCulledRenderer {
     /// The tiles of the shadow atlas in the frame that culled last.
     fn tile_count(&self) -> usize {
         self.tiles.shape().map_or(0, |s| s.layers as usize)
-    }
-
-    /// True when this frame draws the pick that waits: no pipeline of it still builds, neither the
-    /// resolve's nor one of a draw. A frame that gives false records no read, so the request stays.
-    /// A lost pipeline never builds, so the pick does not wait for it: the read lands, and a ray
-    /// answers in its place ([`FrameBuilder::pick_covers_scene`]).
-    fn pick_ready(&self, input: &FrameInput<'_>, requested: bool) -> bool {
-        let Some((resolve, _)) = self.pick.resolve.filter(|_| requested) else {
-            return false;
-        };
-        let picks = self.layout.draws.iter().map(|draw| draw.pick);
-        self.pipelines.all_settled(
-            picks.filter(|&id| id != 0).chain([resolve]),
-            input.pipelines_built,
-        )
-    }
-
-    /// Prepares the frame's pick while it draws one: it creates the ring's read buffers and the
-    /// bind group that the resolve pass reads the id target through, and says which pixel the
-    /// frame copies back.
-    fn begin_pick(
-        &mut self,
-        list: &mut DrawList,
-        input: &FrameInput<'_>,
-        drawing: bool,
-    ) -> Result<Option<crate::pick::PickFrame>, RecordError> {
-        let Some(request) = self.settings.pick().filter(|_| drawing) else {
-            return Ok(None);
-        };
-        let Some(texture) = self.graph.pick_sample_texture() else {
-            return Ok(None);
-        };
-        if !self.pick.buffers_made {
-            for ring in 0..crate::pick::RING as u32 {
-                list.push(
-                    Op::CreateBuffer,
-                    &[
-                        ids::PICK_BUFFERS + ring,
-                        crate::pick::READ_BYTES,
-                        buffer_usage::MAP_READ | buffer_usage::COPY_DST,
-                    ],
-                )?;
-            }
-            self.pick.buffers_made = true;
-        }
-        if self.pick.group == 0 || self.pick.bound != texture {
-            let group = ids::PICK_GROUP;
-            let words = [
-                group,
-                bind_layout::VIEW_COPY,
-                1,
-                0,
-                resource_kind::TEXTURE,
-                texture,
-                0,
-                0,
-            ];
-            list.push(Op::CreateBindGroup, &words)?;
-            self.pick.group = group;
-            self.pick.bound = texture;
-        }
-        let size = self.graph.render_size();
-        let pixel = crate::pick::pixel_of(
-            &request,
-            self.settings.pixel_ratio(),
-            input.render_scale,
-            size,
-        );
-        Ok(Some((request, pixel)))
     }
 
     /// Assigns every source to a data texture and a bucket, then makes room for the new layout:
@@ -2152,7 +2087,7 @@ impl CpuCulledRenderer {
         // frame records its read, and the passes stay declared for a few frames after it, while
         // its copy may still wait.
         let requested = self.settings.picking();
-        let picking = requested || self.pick.keep > 0;
+        let picking = self.pick.declares(requested);
         self.graph.set_picking(picking);
         // A frame whose cull failed for any view culls again, and so fails with its cause.
         if (self.cullings().iter()).any(|culling| culling.culled_frame() != input.frame) {
@@ -2271,15 +2206,11 @@ impl CpuCulledRenderer {
             self.graph.clouds_on(),
         );
         self.physical_sky
-            .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
+            .request_pipeline(&mut self.pipelines, &self.settings);
         self.cloud_shadow
             .request_pipeline(&mut self.pipelines, self.settings.cloud_shadows().is_some());
-        // A pick's resolve pass draws one triangle over the render size, after the id pass.
         if picking {
-            let id = self
-                .pipelines
-                .id(crate::pick::resolve_key(crate::pick::FORMAT));
-            self.pick.resolve = Some((id, crate::pick::FORMAT));
+            self.pick.request_pipeline(&mut self.pipelines);
         }
         let created_pipelines = self.pipelines.create_new(list, input.frame)? > 0;
         if !self.created {
@@ -2312,7 +2243,12 @@ impl CpuCulledRenderer {
         // The pick's passes are switched on before the graph compiles this frame: a change that
         // follows the compile would leave them out of the plan, and the frame would copy a stale
         // target. A frame whose pick pipelines still build keeps the passes off.
-        let pick_drawing = self.pick_ready(input, requested);
+        let pick_drawing = self.pick.ready(
+            &self.pipelines,
+            self.layout.draws.iter().map(|draw| draw.pick),
+            input.pipelines_built,
+            requested,
+        );
         self.graph.set_picking_draws(pick_drawing);
         self.graph.set_frame_draws(input.draws);
         self.graph.prepare(list, input.canvas, input.render_scale)?;
@@ -2325,14 +2261,17 @@ impl CpuCulledRenderer {
         // writes what they read their shape from changes it.
         let written = self.graph.written(self.casters.shapes.views());
         self.settings.follow_written(&self.casters.shapes, written);
-        let pick_frame = self.begin_pick(list, input, pick_drawing)?;
-        self.pick.keep = if pick_frame.is_some() {
-            crate::pick::KEEP_FRAMES
-        } else if requested {
-            self.pick.keep
-        } else {
-            self.pick.keep.saturating_sub(1)
-        };
+        let pick_frame = self.pick.begin(
+            list,
+            PickIds {
+                buffers: ids::PICK_BUFFERS,
+                group: ids::PICK_GROUP,
+            },
+            &self.settings,
+            &self.graph,
+            input,
+            pick_drawing,
+        )?;
         let graph = &self.graph;
         self.settings
             .set_view_targets(|view| graph.view_target(view), graph.textures_made());
@@ -2547,8 +2486,9 @@ impl CpuCulledRenderer {
             .record_light_images(list, array, probe_layers)?;
         self.settings
             .record_land_shadow(list, arena, ids::SHADOWS, camera)?;
+        let bubbles = self.physical_sky.cloud_bubbles();
         self.cloud_shadow
-            .record(list, arena, &self.settings, camera, |id| {
+            .record(list, arena, &self.settings, camera, bubbles, |id| {
                 input.draws && self.pipelines.built(id, input.pipelines_built)
             })?;
         self.graph.set_probe_filter(self.settings.probes().filter());
@@ -2897,8 +2837,7 @@ impl CpuCulledRenderer {
             Role::Clouds(step) => !background.clouds_march(usize::from(step / 2)),
             _ => false,
         };
-        let pick_pipeline = self.pick.resolve.map_or(0, |(id, _)| id);
-        let pick_group = self.pick.group;
+        let (pick_pipeline, pick_group) = self.pick.resolve_draw();
         let pick_pixel = pick_frame.map(|(_, pixel)| pixel);
         let tint_on = self.shadow_tint_on;
         self.graph.record(
@@ -3647,7 +3586,7 @@ impl FrameBuilder for CpuCulledRenderer {
         // pipelines, so the frame draws them with the camera's culling. The passes stay declared
         // for a few frames after a read, while its copy may still wait.
         let requested = settings.picking();
-        let picking = requested || self.pick.keep > 0;
+        let picking = self.pick.declares(requested);
         // A switch of the prepass, of its surface term or of the levels' fades keeps the objects'
         // builds, and the passes that fit them, until the layouts' new pipelines are built.
         let coming = self.layout.coming().iter().copied();
@@ -4009,7 +3948,7 @@ impl FrameBuilder for CpuCulledRenderer {
         let lost = |id| self.pipelines.lacks(id);
         let drawn = |id| id != 0 && !lost(id);
         self.layout.draws.iter().all(|draw| drawn(draw.pick))
-            && !self.pick.resolve.is_some_and(|(id, _)| lost(id))
+            && !self.pick.lost(lost)
             && self.sorted.is_empty()
     }
 

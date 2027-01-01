@@ -73,10 +73,10 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 	},
 	{
 		tests: ['cloud-shadows-valley'],
-		atMost: 36,
+		atMost: 40,
 		blockAtMost: 260,
 		reason:
-			'SwiftShader draws the flat cloud layer in place of the marched clouds (cloudSteps=0), so the cumulus shapes in the sky and their reflection differ; the valley, shore and water agree.',
+			'SwiftShader draws the flat cloud layer in place of the marched clouds (cloudSteps=0). The shapes in the sky and their reflection differ, and the flat clouds shade other parts of the slopes. Together that is 39.34% of the picture, while the shapes of the valley, the shore and the water agree.',
 	},
 	{
 		tests: ['ktx2-background'],
@@ -121,12 +121,6 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		blockAtMost: 256,
 		reason:
 			'The lake mirrors the flat cloud layer on SwiftShader (cloudSteps=0) and the marched clouds on the real GPU, and SwiftShader\u2019s WebGL2 rounds the thin leaf cards and their light differently. Together that is 5.46% of the picture, while the leaves, their motion and the ground agree.',
-	},
-	{
-		tests: ['mirror-clouds-turn'],
-		atMost: 0.6,
-		reason:
-			'The clouds and their mirror image have hard edges thinner than a pixel, and SwiftShader\u2019s tiers round them apart in 0.56 points more of the picture than the real GPU\u2019s do (5.87% against 5.31%). The clouds, their places and their colors agree.',
 	},
 	{
 		tests: ['grass-backlight'],

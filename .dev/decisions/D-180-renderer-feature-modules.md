@@ -200,7 +200,7 @@ The ids stay numbers that the compiler works out. Nothing allocates at run time,
 
 ### 4. One template descriptor for both GPU paths
 
-The Rust template numbers move into one macro in `drawlist.rs`, one template per line. The macro writes the constants and the TypeScript constant list together, so `typescript_constants()` does not repeat every name.
+The Rust template numbers move into the `named!` macro of `drawlist.rs`, one template per line. The macro writes the constants and the list that gives the TypeScript constants together, as it does for the formats, the layouts and the flags, so no list repeats a name.
 
 A new file, `packages/engine/src/gpu/templates.ts`, holds one row per engine template:
 
