@@ -223,7 +223,7 @@ const mist = await createParticles(ctx, {
 
 The colors then say how much light a particle scatters, as a material's color does. Keep them below white. These lights reach a lit particle:
 
-- the main directional light, with its shadows and the shade of the clouds
+- the main directional light, with its shadows, the shade of the clouds and the far hills' shadow where the scene sets a height map
 - the other directional lights, the ambient and hemisphere lights, and the environment
 - the light probe grid, so mist under a roof stays dark
 - the strongest point and spot lights that reach the system, up to eight
@@ -240,7 +240,7 @@ Limits of the light on particles:
 <details>
 <summary>Technical details: where the light is worked out</summary>
 
-The vertex shader works out the light at each corner of a particle's quad, and the GPU blends it across the quad. A pixel of a lit particle therefore costs what a pixel of a plain one costs. Each corner takes one read of the shadow map and one of the clouds' shade. The probe grid takes four reads for each of two directions.
+The vertex shader works out the light at each corner of a particle's quad, and the GPU blends it across the quad. A pixel of a lit particle therefore costs what a pixel of a plain one costs. Each corner takes one read of the shadow map, the clouds' shade through the surfaces' cubic blend, and the far hills' trace past the last cascade. The probe grid takes four reads for each of two directions.
 
 The engine's core weighs the lamps of each view for each system. A lamp counts by its light at the nearest edge of the system's bounding sphere, and by its size on the screen. When more than eight reach the system, a lamp that enters or leaves the list fades over a few frames. The first lit system downloads the shaders. The library module is [particle_light.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/particle_light.wgsl).
 

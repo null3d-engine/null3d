@@ -2346,6 +2346,58 @@ fn the_particle_vertex_stages_reach_no_fragment_only_call() {
     assert!(checked >= names.len(), "checked {checked} particle builds");
 }
 
+/// The lit particle stages take the sun's shade the way the surfaces do: through `sun_soft_sky`,
+/// which brings the clouds' cubic blend and the far hills' height-map trace. A build that keeps
+/// only the cascades and the old four-texel cloud blend loses the hills' shade and the surfaces'
+/// cloud edge, so the shader build checks that every lit particle stage reaches them.
+#[test]
+fn the_lit_particle_stages_take_the_surfaces_sun_shade_and_far_hills() {
+    let names = ["particle_lit", "particle_lit_map", "particle_strip_lit"];
+    let output = null3d_shaders::build(&subset::repository_subset(&names)).unwrap();
+    let mut checked = 0;
+    for (shader, variants) in &output.shaders {
+        for (variant, built) in variants {
+            let wgsl_vertex = built
+                .wgsl
+                .as_ref()
+                .map(|wgsl| functions_reached_from(&wgsl.source, "@vertex"));
+            let glsl_vertices: Vec<&str> = built
+                .glsl
+                .iter()
+                .flat_map(|programs| programs.values())
+                .map(|program| &*program.vertex.source)
+                .collect();
+            assert!(
+                wgsl_vertex.is_some() || !glsl_vertices.is_empty(),
+                "{shader} ({variant}) built no stage"
+            );
+            for call in [
+                "sun_soft_sky(",
+                "land_shadow_visible(",
+                "sun_soft_cloud_layers(",
+            ] {
+                if let Some(vertex) = &wgsl_vertex {
+                    assert!(
+                        vertex.contains(call),
+                        "the WGSL vertex stage of {shader} ({variant}) does not reach {call}"
+                    );
+                }
+                for glsl in &glsl_vertices {
+                    assert!(
+                        glsl.contains(call),
+                        "a GLSL vertex stage of {shader} ({variant}) does not reach {call}"
+                    );
+                }
+            }
+            checked += 1;
+        }
+    }
+    assert!(
+        checked >= names.len(),
+        "checked {checked} lit particle builds"
+    );
+}
+
 /// A leaf's cut parts lie in front of what shows through them, and the camera's depth prepass leaves
 /// them out, so each layer of them runs the lit shader. It must drop them before the light that they
 /// would pay for, and after every derivative, which a dropped fragment still helps its neighbors
