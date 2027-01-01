@@ -1,8 +1,8 @@
 # D-180: One module per renderer feature
 
-Status: decided by the owner, and deferred by the owner until after 1.0 ([D-199](D-199-m4-features-and-study-tasks-in-m3.md)). Built: the shared helpers of step 2 (one per-compile cache, one built-state update and one clamp sampler). Not built: the other eleven steps, the fingerprint test of step 1 among them. When the plan restarts, it starts after the open feature branches EX22, EX25, EX32, EX36, F11 and J4 have landed. Task: code review findings M-9, R-16, R-17 and GPU-8.
+Status: decided by the owner, and under way before 1.0. Built: the recorded frames of step 1, the shared helpers of step 2 (one per-compile cache, one built-state update and one clamp sampler), and the part of step 3 that names every id in one table per builder, with a test that no two ranges overlap. Task: code review findings M-9, R-16, R-17 and GPU-8.
 
-Summary: Each frame-graph step gets one module behind one internal trait, with GPU ids from one table and one template descriptor for both GPU paths. A feature touches 20 to 30 places in `frame_graph.rs` and four hand-kept tables, where 200 of 305 renderer conflict hunks (66%) fell. The twelve landings take about 14 helper-days and wait until after 1.0.
+Summary: Each frame-graph step gets one module behind one internal trait, with GPU ids from one table and one template descriptor for both GPU paths. A feature touches 20 to 30 places in `frame_graph.rs` and four hand-kept tables, where 200 of 305 renderer conflict hunks (66%) fell. The twelve landings take about 14 helper-days.
 
 ## Question
 
@@ -234,7 +234,9 @@ A unit test compares the two paths. Every `TEMPLATE_` constant, apart from the c
 
 ### 6. A safety net first
 
-The migration moves code without changing behavior, so it needs a check that sees any change. A new integration test in `null3d-render` records frames through the mock GPU for both builders. It runs a set of scenes with each step on and off, on the HDR and 8-bit paths, at the whole scale and below it. It renames GPU ids in order of first use and keeps a hash of each draw list in a small fixture file. Each later step must keep every hash. Pipeline ids come from the order of requests, so the renaming covers them too.
+The migration moves code without changing behavior, so it needs a check that sees any change. `crates/null3d-render/tests/frame_record.rs` records frames for both builders. It plays each feature on and off in one scene, over a new canvas size, on the HDR path with and without MSAA and on the 8-bit path. It renames GPU ids in order of first use, and keeps one line for each case in `tests/snapshots/frames-webgpu.txt` and `frames-webgl2.txt`: the count of its commands and their hash. Each later step must keep every line.
+
+The record holds the commands and the sizes of the uploads, and not the uploaded bytes, because the last bit of a sine can differ from one computer to the next. A step that moves an upload compares the bytes on one computer, before and after.
 
 ## Options rejected
 
@@ -251,7 +253,7 @@ Each step lands alone, through its own pull request, after the branch passes the
 
 | Step | Change | Main files | Effort (helper-days) | What it removes |
 | --- | --- | --- | --- | --- |
-| 1 | The frame fingerprint test (section 6), and the overlap test over today's hand tables | `null3d-render/tests`, both builders' tests | 1 | nothing yet; it guards the rest |
+| 1 | The recorded frames (section 6), and the overlap test over the id tables | `null3d-render/tests`, both builders' tests | 1 | nothing yet; it guards the rest |
 | 2 | `CompileCache<T>`, `StepState`, `linear_clamp_sampler` | `frame_graph.rs`, seven pass modules | 0.5 | R-17's copies |
 | 3 | `IdNeeds`, the `const fn` layout, one table per builder, shared `graph_ids`, the fixture from the layout | both builders, `frame_graph.rs`, a new `id_layout.rs` | 1.5 | the hand-chained ids, 77 hunks |
 | 4 | The template macro, `templates.ts`, both backends read it, the parity test, `hdr` in the manifest | `drawlist.rs`, both backends, `device-shaders.ts`, `shaders.toml` | 1.5 | GPU-8, 28 hunks and the regenerate-only ones |
@@ -266,7 +268,7 @@ Each step lands alone, through its own pull request, after the branch passes the
 
 Total: about 14 helper-days. With steps 2 and 4 run by a second helper beside the chain, about 12 working days.
 
-The fingerprint test comes first, because every later step relies on it. The id layout comes before the trait, because it removes the largest class of conflicts and the trait's `IdRange` needs it. The fog moves first because it is the newest and most self-contained step. The final pass moves last because it holds the two-step pass, where R-02 and R-04 come from.
+The recorded frames come first, because every later step relies on it. The id layout comes before the trait, because it removes the largest class of conflicts and the trait's `IdRange` needs it. The fog moves first because it is the newest and most self-contained step. The final pass moves last because it holds the two-step pass, where R-02 and R-04 come from.
 
 ## Expected merge-clash reduction
 
@@ -287,22 +289,12 @@ Over the measured merges, that would remove 55% to 60% of the renderer's conflic
 
 The owner approved the design: the step trait and one module per feature. Ids come from one table with an overlap test, and both GPU paths read one template descriptor with a parity test. The owner also approved the plan of twelve landings in the order above, each with unchanged draw lists and image references.
 
-The owner deferred the plan until after 1.0 ([D-199](D-199-m4-features-and-study-tasks-in-m3.md)). The renderer is in a good place, and the owner does not want a change that would drastically alter how the engine works. The twelve landings move every step behind one trait. They replace both builders' hand-chained id tables, give both backends one template descriptor, and move the frame graph's tests into the step modules. That is such a change, so none of it starts before 1.0. The plan stays here as the record of the debt and of the work it needs.
+The plan does not wait for 1.0. The engine goes into production use long before 1.0, so the cost of the repeated code would grow for all of that time.
 
-## Why the plan can wait
+## What keeps the landings safe
 
-- The figures in this record measure merge cost, not correctness. 200 of 305 conflict hunks fell in
-  places that the plan removes, but the engine draws correctly. A maintainer pays for a conflict
-  once. A regression in the step trait or in the id layout would reach every step at once. Both
-  builders and the graph's tests would change with it, and only the image tests would see it.
-- The plan starts after the open feature branches land. Several branches contest the renderer's
-  file. That is the state the plan is meant to end, and it is also what makes a large landing
-  risky.
-- Each landing must keep the draw lists unchanged, which the fingerprint test of step 1 would guard.
-  That test is not built, so only the image tests would check a landing.
+- A regression in the step trait or in the id layout would reach every step at once. The recorded frames see a changed command in any feature, and the image tests see a changed picture.
 - No page depends on the plan. The renderer has no public shape that depends on its internal step
   structure.
-
-Two things would make it worth revisiting. Renderer conflicts could rise again across parallel
-work. Or a feature might again need 20 to 30 places in `frame_graph.rs` and both id tables. Until
-then the debt stays recorded here and in review findings M-9, R-16 and R-17.
+- A branch that changes the same hub files meets a landing as a merge conflict. So each landing
+  stays small, and lands while few such branches are open.
