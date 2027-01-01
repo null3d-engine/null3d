@@ -23,6 +23,11 @@ export interface Scans {
 	readonly detail: Texture;
 	/** The garden's ground from above, which the foot of each rock and lantern wears. */
 	readonly ground: GroundPicture;
+	/**
+	 * True when the lowest quality tier applies as the page starts. The tier's weak GPUs draw the
+	 * rocks and the ground with the engine's plain lit material instead of the scan shaders.
+	 */
+	readonly plain: boolean;
 }
 
 /** The samples along each side of the ground's picture. */
@@ -32,7 +37,8 @@ const GROUND_SAMPLES = 192;
 export async function loadScans({
 	assets,
 	textures,
-}: Pick<SketchContext, 'assets' | 'textures'>): Promise<Scans> {
+	quality,
+}: Pick<SketchContext, 'assets' | 'textures' | 'quality'>): Promise<Scans> {
 	const tiled = {
 		wrap: 'repeat',
 		anisotropy: 8,
@@ -54,7 +60,7 @@ export async function loadScans({
 			tint: groundTint,
 		},
 	);
-	return { color, detail, ground };
+	return { color, detail, ground, plain: quality.governor.lowest };
 }
 
 /**
@@ -424,8 +430,16 @@ export const mossyRock = (
 		ledges = 0,
 		tone,
 	}: MossyRock = {},
-): Material<ShaderValues> =>
-	materials.shader({
+): Material<ShaderValues> => {
+	// The tier's surface keeps each rock's own tones and its shadow side, without the scan layers.
+	if (scans.plain)
+		return materials.standard({
+			vertexColors: true,
+			roughness: 0.92,
+			shadowSide,
+			...(tone !== undefined && { color: tone }),
+		});
+	return materials.shader({
 		wgsl: mossyRockWgsl,
 		vertexColors: true,
 		shadowSide,
@@ -455,6 +469,7 @@ export const mossyRock = (
 		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail, ...scans.ground.textures },
 	});
+};
 
 /**
  * A mesh with its colors and no texture coordinates. The rock and the ground take their scans from

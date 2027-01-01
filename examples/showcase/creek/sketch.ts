@@ -973,13 +973,13 @@ export default defineSketch(async (ctx) => {
 		disc.angularSize = cuts.angularSize;
 		sun.setShadow(disc);
 		stage.setAerialPerspective(cuts.aerialPerspective);
-		// The tier draws no depth prepass: D-550 measured no gain from it in this garden, and each
-		// pixel saves its write. Above the tier, WebGL2 keeps its prepass and WebGPU draws none.
+		// The tier's own choice adds no prepass draw of the opaque geometry: D-550 measured no gain
+		// from it in this garden. Above the tier, WebGL2 keeps its prepass and WebGPU draws none.
 		void quality.set({ depthPrepass: tier ? false : ctx.engine.capabilities.tier === 'webgl2' });
-		if (bounce) {
-			if (cuts.bounce) bounce.update();
-			else scene.setLightProbeGrid(null);
-		}
+		if (cuts.bounce) {
+			bounce ??= makeBounce();
+			bounce?.update();
+		} else bounce?.clear();
 		plants?.setLitter(cuts.litter);
 		if (tier) wishes.enter();
 		else wishes.leave();
@@ -1046,27 +1046,29 @@ export default defineSketch(async (ctx) => {
 	const crowns = params.has('bake-grid')
 		? (await import('./crowns')).standCrowns(ctx, placeValley())
 		: undefined;
+	/** Makes the garden's baked bounce light: no grid is made in the tier, and one loads when it ends. */
+	function makeBounce(): BounceGrid | undefined {
+		if (!PARTS.bounce) return undefined;
+		return bounceGrid(ctx, params, {
+			file: new URL('./bounce-light.json', import.meta.url),
+			box: { min: BOUNCE.min, max: BOUNCE.max },
+			spacing: BOUNCE.spacing,
+			samples: BOUNCE.samples,
+			layers: 1,
+			albedo: (object, instance, normal, fromSky) => {
+				const up = normal[1] as number;
+				if (crowns && object === crowns.body) return crowns.colorOf(instance, up, fromSky);
+				if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
+				return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
+			},
+			light: lanternFire.light,
+			lamps: () => lanternFire.burn,
+			lampClearance: LANTERN_STONE,
+			emissive: (_, _instance, material) => lanternFire.glow(material),
+		});
+	}
 	// The lowest tier draws without the probe grid: no bake file, no grid samples in each pixel.
-	bounce =
-		!PARTS.bounce || !creekTierCuts(tier).bounce
-			? undefined
-			: bounceGrid(ctx, params, {
-					file: new URL('./bounce-light.json', import.meta.url),
-					box: { min: BOUNCE.min, max: BOUNCE.max },
-					spacing: BOUNCE.spacing,
-					samples: BOUNCE.samples,
-					layers: 1,
-					albedo: (object, instance, normal, fromSky) => {
-						const up = normal[1] as number;
-						if (crowns && object === crowns.body) return crowns.colorOf(instance, up, fromSky);
-						if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
-						return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
-					},
-					light: lanternFire.light,
-					lamps: () => lanternFire.burn,
-					lampClearance: LANTERN_STONE,
-					emissive: (_, _instance, material) => lanternFire.glow(material),
-				});
+	bounce = tier ? undefined : makeBounce();
 	if (grownFirst) {
 		await bounce?.ready;
 		bounce?.update();

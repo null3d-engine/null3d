@@ -578,10 +578,14 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - The `small-tablet` plan checks that Creek, the Island and Skyway stay playable on a tablet with
   4 GB of memory. It opens each demo on WebGPU and on WebGL2 as a visitor does, so the engine picks
   the preset and the [lowest quality tier](../docs/concepts/quality-presets.md#the-lowest-quality-tier)
-  itself. The page draws for 20 seconds, so the governor has settled, then measures 10.
+  itself. The page waits up to 120 seconds after its first frame for the scene to settle, so the
+  measure covers the scene a visitor sees rather than its loading card, then draws for 20 seconds,
+  so the governor has settled, then measures 10. The page reports how long settling took, or the
+  last growth mark of a scene that had not settled, and it reports its drawing buffer's pixels.
 - A demo fails when it draws fewer frames a second or holds more GPU memory than its row of
-  `SMALL_TABLET_LIMITS` in `tests/lib/plans.ts` allows, loses the GPU, or reports an engine failure.
-  [D-550](decisions/D-550-small-tablets.md) gives the figures behind the limits.
+  `SMALL_TABLET_LIMITS` in `tests/lib/plans.ts` allows, loses the GPU, reports an engine failure, or
+  has not settled when its measure begins. [D-550](decisions/D-550-small-tablets.md) gives the
+  figures behind the limits.
 - Run it before a showcase gets heavier content, and after a change to the tier: `bun run
   devices:cloud --only bsgalaxytaba9plus-chrome --plan small-tablet`.
 

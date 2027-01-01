@@ -955,6 +955,9 @@ export default defineSketch(
 		let cloth: { update(): void } | undefined;
 		/** The light that sunlit walls and paving send into the town's shade, once its grid is here. */
 		let bounce: BounceGrid | undefined;
+		/** The town's baked bounce light: no grid is made in the tier, and one loads when it ends. */
+		const makeBounce = (): BounceGrid | undefined =>
+			params.get('bounce') === 'off' ? undefined : createBounce(ctx, params, () => night);
 		/**
 		 * The downloads that a live page starts once its first frame has drawn: the forest's species
 		 * and lawns, the town's models and the people and vehicles. Started with the setup, they would
@@ -962,7 +965,10 @@ export default defineSketch(
 		 * shader files would wait behind them. Each appears as it lands, and the page's growth bar
 		 * counts the three.
 		 */
-		const batches = 3;
+		// The tier draws no moving people or vehicles: their models, skills and shaders cost the
+		// weakest GPUs more than the life they add.
+		const skipTraffic = tier && !grownFirst;
+		const batches = skipTraffic ? 2 : 3;
 		let stood = 0;
 		// The page's loading card waits for the three, for the light that the stage's maps give and for
 		// the bounce light. The cloth stands before any of the three can end. A
@@ -999,9 +1005,9 @@ export default defineSketch(
 					},
 				);
 			void settleTown().then(landed, landed);
-			if (params.get('bounce') !== 'off' && islandTierCuts(tier).bounce)
-				bounce = createBounce(ctx, params, () => night);
-			void settleTraffic().then(() => landed(), landed);
+			if (!tier) bounce = makeBounce();
+			if (skipTraffic) landed();
+			else void settleTraffic().then(() => landed(), landed);
 		};
 		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater).catch(end);
@@ -1015,9 +1021,10 @@ export default defineSketch(
 			// never shows the plainer town that a live page falls back to.
 			const missing = (await townSettled) ?? grown.failure;
 			if (missing !== undefined) throw missing;
-			if (params.get('bounce') !== 'off' && islandTierCuts(tier).bounce)
-				bounce = createBounce(ctx, params, () => night);
-			await bounce?.ready;
+			if (!tier) {
+				bounce = makeBounce();
+				await bounce?.ready;
+			}
 			// The stage writes the light its maps give before the first frame draws.
 			await stage.ready();
 		}
@@ -1053,10 +1060,10 @@ export default defineSketch(
 			const next = islandTierCuts(tier);
 			stage.setAerialPerspective(next.aerialPerspective);
 			sun.setShadow({ angularSize: next.angularSize });
-			if (bounce) {
-				if (next.bounce) bounce.update();
-				else scene.setLightProbeGrid(null);
-			}
+			if (next.bounce) {
+				bounce ??= makeBounce();
+				bounce?.update();
+			} else bounce?.clear();
 			if (tier) {
 				wishes.enter();
 				if (cloudShadeAsked) scene.setCloudShadows(null);

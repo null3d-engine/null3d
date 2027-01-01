@@ -2960,6 +2960,16 @@ function wetStone(
 	lowest: number,
 	scans: TownScans,
 ) {
+	// The tier's coast stones draw with the engine's plain lit material over their own maps and
+	// colors, without the sea's wet band and weed shader.
+	if (scans.plain)
+		return materials.standard({
+			vertexColors: true,
+			roughness: 1,
+			alphaMode: 'mask',
+			alphaCutoff: 0.5,
+			...(part.maps.map !== undefined && { map: part.maps.map }),
+		});
 	const white = () => textures.fromData({ width: 1, height: 1, data: new Uint8Array(4).fill(255) });
 	return materials.shader({
 		wgsl: WET_STONE,

@@ -109,9 +109,23 @@ fn surface(input: SurfaceInput) -> Surface {
 
 /** Loads the shared arrays, and returns the material of each layered part. */
 async function loadLayers(
-	{ assets, materials }: SketchContext,
+	{ assets, materials, quality }: SketchContext,
 	load?: LoadGltfOptions,
 ): Promise<(part: string) => Material | undefined> {
+	const plain = quality.governor.lowest;
+	const made = new Map<string, Material>();
+	if (plain) {
+		for (const part of OBJECT_LAYERS)
+			made.set(
+				part,
+				materials.standard({
+					vertexColors: true,
+					roughness: 1,
+					...(CUT_OUT.has(part) && { alphaMode: 'mask' as const, doubleSided: true }),
+				}),
+			);
+		return (part) => made.get(part);
+	}
 	// An array of layers arrives whole, so it takes the load's group and not its reduced first map.
 	const tiled = { group: load?.group, wrap: 'repeat' } as const;
 	const [layerColor, layerNormal, layerRough] = await Promise.all([
@@ -119,8 +133,8 @@ async function loadLayers(
 		assets.loadTexture(OBJECT_ARRAYS[1], tiled),
 		assets.loadTexture(OBJECT_ARRAYS[2], tiled),
 	]);
-	const made = new Map<string, Material>(
-		OBJECT_LAYERS.map((part, layer) => [
+	for (const [layer, part] of OBJECT_LAYERS.entries())
+		made.set(
 			part,
 			materials.shader({
 				wgsl: LAYERED_SURFACE,
@@ -130,8 +144,7 @@ async function loadLayers(
 				uniforms: { layer, metal: METAL.has(part) ? 1 : 0 },
 				textures: { layerColor, layerNormal, layerRough },
 			}),
-		]),
-	);
+		);
 	return (part) => made.get(part);
 }
 

@@ -3093,16 +3093,21 @@ export function smallTabletPlan(): PlanItem<Check>[] {
 	];
 }
 
-/** What a run of a showcase on a small tablet found wrong, from the page's figures. */
+/**
+ * What a run of a showcase on a small tablet found wrong, from the page's figures. A page whose
+ * scene had not settled when the measure began fails: its frames draw a loading scene.
+ */
 export function playableProblems(demo: SmallTabletDemo, result: ItemResult): string[] {
 	const limits = SMALL_TABLET_LIMITS[demo];
 	const page = result as ItemResult & {
 		failures?: string[];
 		presentedFps?: number;
+		sceneSettled?: boolean;
 		gpuLosses?: number;
 		gpuMemory?: { textureBytes: number; bufferBytes: number } | null;
 	};
 	const problems = (page.failures ?? []).map((failure) => `the engine failed with ${failure}`);
+	if (page.sceneSettled !== true) problems.push(`${demo} had not settled when its measure began`);
 	const fps = page.presentedFps ?? 0;
 	if (fps < limits.fps)
 		problems.push(`${demo} drew ${fps.toFixed(1)} frames a second, under ${limits.fps}`);

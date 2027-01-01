@@ -19,6 +19,11 @@ export interface TownScans {
 	readonly deep: boolean;
 	/** The ground that the walls stand in, for the surfaces whose foot blends into it. */
 	readonly ground?: GroundPicture;
+	/**
+	 * True when the lowest quality tier applies as the page starts: the tier's weak GPUs draw the
+	 * town's surfaces with the engine's plain lit material instead of the scan shader.
+	 */
+	readonly plain: boolean;
 }
 
 /** The files of the arrays. */
@@ -49,7 +54,7 @@ export async function loadTownScans(
 		assets.loadTexture(SCAN_FILES[1], tiled),
 		assets.loadTexture(SCAN_FILES[2], tiled),
 	]);
-	return { color, normal, rough, deep: quality.settings.parallax };
+	return { color, normal, rough, deep: quality.settings.parallax, plain: quality.governor.lowest };
 }
 
 /**
@@ -772,6 +777,15 @@ export function townSurface(
 		climb = 0,
 	}: TownSurface = {},
 ): Material {
+	// The tier's surface keeps the mesh's colors and tint, the cut-out edge and its roughness,
+	// without the scan layers and their relief.
+	if (scans.plain)
+		return materials.standard({
+			vertexColors: true,
+			roughness,
+			...(color !== undefined && { color }),
+			...(crumble > 0 && { alphaMode: 'mask' as const }),
+		});
 	const ground = climb > 0 ? scans.ground : undefined;
 	return materials.shader({
 		wgsl: TOWN_SURFACE,

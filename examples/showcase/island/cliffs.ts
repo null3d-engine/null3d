@@ -128,17 +128,19 @@ export function loadCliffs({ assets }: SketchContext, load?: LoadGltfOptions): P
  */
 export function standCliffs(ctx: SketchContext, model: Prefab, scans: TownScans): Mesh[] {
 	const part = partsOf(model);
-	const material = ctx.materials.shader({
-		wgsl: CLIFF,
-		vertexColors: true,
-		roughness: 0.93,
-		uniforms: {
-			layer: SCANS.cliff.layer,
-			repeats: 1 / SCANS.cliff.tile,
-			mean: SCANS.cliff.mean,
-		},
-		textures: { scanColor: scans.color, scanNormal: scans.normal, scanRough: scans.rough },
-	});
+	const material = scans.plain
+		? ctx.materials.standard({ vertexColors: true, roughness: 0.93 })
+		: ctx.materials.shader({
+				wgsl: CLIFF,
+				vertexColors: true,
+				roughness: 0.93,
+				uniforms: {
+					layer: SCANS.cliff.layer,
+					repeats: 1 / SCANS.cliff.tile,
+					mean: SCANS.cliff.mean,
+				},
+				textures: { scanColor: scans.color, scanNormal: scans.normal, scanRough: scans.rough },
+			});
 	const tiles: Mesh[] = [];
 	for (let name = 'cliff-0'; model.find(name); name = `cliff-${tiles.length}`) {
 		const { mesh, position, rotation, scale } = part(name);

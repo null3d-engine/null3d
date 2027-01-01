@@ -655,6 +655,7 @@ describe('the small tablet plan', () => {
 	const { fps, gpuMiB } = SMALL_TABLET_LIMITS.creek;
 	const plays = {
 		presentedFps: fps,
+		sceneSettled: true,
 		gpuLosses: 0,
 		gpuMemory: { textureBytes: (gpuMiB - 1) * 2 ** 20, bufferBytes: 2 ** 20 },
 		failures: [],
@@ -684,5 +685,7 @@ describe('the small tablet plan', () => {
 		expect(problemsOf({ ...plays, gpuLosses: 1 })).toHaveLength(1);
 		expect(problemsOf({ ...plays, gpuMemory: null })).toHaveLength(1);
 		expect(problemsOf({ ...plays, failures: ['E1302: the GPU is gone'] })).toHaveLength(1);
+		expect(problemsOf({ ...plays, sceneSettled: false })).toHaveLength(1);
+		expect(problemsOf({ ...plays, sceneSettled: undefined })).toHaveLength(1);
 	});
 });

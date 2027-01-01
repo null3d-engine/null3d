@@ -108,6 +108,12 @@ export interface StartOptions {
 	 */
 	hud?: HTMLElement;
 	/**
+	 * Hears each message that the sketch posts to its page, by its type and data, before the
+	 * overlay and the page's own handlers see it. A measurement page uses it to note the scene's
+	 * growth and loading marks.
+	 */
+	onMessage?: (type: string, data: unknown) => void;
+	/**
 	 * False shows the scene alone, for a screen recording: the page's `?ui=off`. The demo's stage
 	 * element, the canvas's parent, takes `data-ui="off"`, and the page's styles hide the controls
 	 * under it: the title chip and its help, the choices, the controls HUD, the drive pad, the sound
@@ -170,6 +176,7 @@ export async function startDemo({
 	ui = true,
 	signal,
 	onRefused,
+	onMessage,
 }: StartOptions): Promise<Engine> {
 	const started = startingPicks(demo, picks);
 	/** True for a page that draws one held frame. */
@@ -274,6 +281,7 @@ export async function startDemo({
 	};
 	const laterTextures = new LaterTextures();
 	const handleMessage = (type: string, data: unknown): void => {
+		onMessage?.(type, data);
 		if (type === 'loading') {
 			loader.note(data);
 			return;

@@ -106,6 +106,19 @@ async function settledScale(engine: Engine): Promise<string | null> {
  * shadow maps among them, as the thread that draws published them during the last measure. Null
  * before it has published any.
  */
+/**
+ * The drawing buffer's pixels that the thread that draws published during the measure, or null
+ * before it has published any. The canvas element's own width and height are those of the page's
+ * placeholder and do not follow the drawing buffer that the worker owns.
+ */
+function canvasPixels(): number | null {
+	const buffer = (globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics;
+	if (!buffer) return null;
+	const figures = memoryFigures(buffer);
+	const pixels = figures[MemoryFigure.Pixels] as number | undefined;
+	return pixels !== undefined && pixels > 0 ? pixels : null;
+}
+
 function gpuMemory(): { textureBytes: number; bufferBytes: number } | null {
 	const buffer = (globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics;
 	if (!buffer) return null;
@@ -145,14 +158,22 @@ run('demo-frames', async () => {
 	const runDemo = { ...demo, sketch };
 	const failures: string[] = [];
 	// No stats overlay: its sampling would take frames that this page measures.
+	/** The last growth mark that the scene posted, with the moment it arrived. */
+	let growth: { done?: unknown; total?: unknown; at: number } | undefined;
 	const engine = await startDemo({
 		canvas,
 		demo: runDemo,
 		stats: false,
 		settings: SHADOW_SETTINGS,
+		onMessage(type, data) {
+			if (type !== 'growing') return;
+			const mark = data as { done?: unknown; total?: unknown } | undefined;
+			growth = { done: mark?.done, total: mark?.total, at: performance.now() };
+		},
 	});
 	engine.onFailure((error) => failures.push(`${error.code}: ${error.message}`));
 	await engine.firstFrame;
+	const firstFrameAt = performance.now();
 	const bytesBeforeFirstFrame = downloadedBytes();
 	progress('the first frame drew');
 	// The calibration switches the preset, which rebuilds the scene's settings. Wait for it to end,
@@ -163,10 +184,15 @@ run('demo-frames', async () => {
 		new Promise((resolve) => setTimeout(resolve, CHECK_WAIT_MS)),
 	]);
 	// The loading overlay covers the scene, and a showcase's route stands still, until the scene has
-	// settled. Wait for that, so the measure covers the scene that a viewer sees.
+	// settled. Wait for that, so the measure covers the scene that a viewer sees. `settleMs` is how
+	// long after the first frame that took, or null when the wait ended first.
+	let settleMs: number | null = null;
 	const sceneSettled = await Promise.race([
 		engine.settled.then(
-			() => true,
+			() => {
+				settleMs = Math.round(performance.now() - firstFrameAt);
+				return true;
+			},
 			() => false,
 		),
 		new Promise<false>((resolve) => setTimeout(() => resolve(false), SETTLED_WAIT_MS)),
@@ -192,6 +218,8 @@ run('demo-frames', async () => {
 	countingPageFrames = false;
 	const pageSeconds = (performance.now() - startedAt) / 1000;
 	const memory = gpuMemory();
+	const pixels = canvasPixels();
+	const canvasSize = { width: canvas.width, height: canvas.height };
 	const { preset, lowestTier, pixelRatio } = engine.quality;
 	const renderScale = await settledScale(engine).catch(() => null);
 	const bytesTotal = downloadedBytes();
@@ -210,6 +238,15 @@ run('demo-frames', async () => {
 		demo: demo.name,
 		// False when the measure began before the scene had loaded, so the route may have stood still.
 		sceneSettled,
+		// The milliseconds from the first frame until the scene settled, or null when the wait ended.
+		settleMs,
+		// The scene's last growth mark and how long after the first frame it arrived, for a page
+		// whose scene had not settled: it names the batch that was still landing.
+		growth: growth && {
+			done: growth.done,
+			total: growth.total,
+			afterFirstFrameMs: Math.round(growth.at - firstFrameAt),
+		},
 		seconds: metrics.seconds,
 		frames: metrics.frames,
 		presentedFps: metrics.presentedFps,
@@ -245,10 +282,12 @@ run('demo-frames', async () => {
 		pageFps: pageSeconds > 0 ? pageFrames / pageSeconds : null,
 		// The render scale at the end of the measure, after the governor's steps.
 		renderScale,
-		// The preset and the tier that the measure ended in, and the canvas that it drew.
+		// The preset and the tier that the measure ended in, and the canvas that it drew. The
+		// drawing buffer's pixel count is the figure that counts; the placeholder's sides are read
+		// before the engine is destroyed, and may not follow the worker's buffer.
 		preset,
 		lowestTier,
-		canvas: { width: canvas.width, height: canvas.height, pixelRatio },
+		canvas: { ...canvasSize, pixelRatio, pixels },
 		// What the GPU holds for the scene, and how often the browser took the GPU away.
 		gpuMemory: memory,
 		gpuLosses: metrics.gpuLosses,
