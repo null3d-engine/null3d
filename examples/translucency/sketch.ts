@@ -3,9 +3,8 @@
 // glTF's diffuse transmission does: the sun shows through it in yellow green, its veins let less
 // through, and the shadows of the leaves in front fall on it. The petals glow coral the same way.
 // The shadows that the leaves, the petals and the lantern cast take the color of the light that
-// passes them, so `shadowTransmission` tints an orange shade under each petal and green under the
-// leaves. A paper lantern with a lamp inside drifts between the plants and glows from within, and
-// the leaves near it light up from behind. The pointer moves the lantern.
+// passes them: `shadowTransmission` tints them green, coral and warm. A paper lantern with a lamp
+// inside drifts between the plants and glows from within. The pointer moves the lantern.
 import { defineSketch, math, timeOfDay, vec3 } from '@null3d/engine';
 import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
@@ -105,6 +104,7 @@ export default defineSketch(async (ctx) => {
 		material: paper,
 		scale: [1, 1.25, 1],
 		dynamic: true,
+		castShadows: true,
 	});
 	const cap = scene.createMesh({
 		mesh: geometry.cylinder({ radiusTop: 0.06, radiusBottom: 0.09, height: 0.06 }),
