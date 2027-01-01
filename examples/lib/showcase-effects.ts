@@ -91,8 +91,9 @@ export interface ShowcaseEffects {
 	/**
 	 * Fits the sun's shadow range to where the camera stands now. `update` does it every frame; a
 	 * scene calls it once its camera takes its opening pose, so a held frame has the right range.
+	 * `seconds` is the time of the frame, which tells the speed the camera moves at.
 	 */
-	fitShadows(): void;
+	fitShadows(seconds?: number): void;
 	/**
 	 * Fits the shadow range, and sends the controls to the page while Auto moves the hour, so its
 	 * slider follows. Call each frame.
@@ -108,15 +109,15 @@ export function createShowcaseEffects(
 	ctx: SketchContext,
 	options: ShowcaseEffectsOptions,
 ): ShowcaseEffects {
-	const { page, post, quality } = ctx;
+	const { page, post, quality, time } = ctx;
 	const { camera, sun, stage, start, supported, apply, mood, hour, film, fov, focalLength, focus } =
 		options;
 	// The shadow range, fitted to how far the camera looks past the far side of the scene's core.
 	const shadows = options.shadowReach
 		? createShadowRange(sun, camera, options.shadowReach)
 		: undefined;
-	const fitShadows = (): void => {
-		shadows?.fit();
+	const fitShadows = (seconds: number = time.now): void => {
+		shadows?.fit(seconds);
 	};
 	const on: Record<string, boolean> = { ...start };
 	// The level of detail starts on, at the preset's own threshold, so every showcase draws its
@@ -321,7 +322,7 @@ export function createShowcaseEffects(
 		lens: () => (on.dof ? settings : null),
 		fitShadows,
 		update(t) {
-			fitShadows();
+			fitShadows(t);
 			// Auto moves the hour, so the page's slider follows it; a fixed hour posts nothing.
 			if (!stage.auto || t - postedAt < 0.15) return;
 			postedAt = t;
