@@ -80,11 +80,17 @@ canopy cover, would add more divergence, not a new step.
   formula in the grid's compute shader and in its WebGL2 fragment form. The mirror serves the
   tests and a page's reads outside a frame. `crates/null3d-wind-wasm` holds the same formula, and
   the add-on's task runs it on the job workers for a frame's asks. A test compares the mirror and
-  the module, and another holds the two shader copies equal.
-- **Why two shader copies:** the shader build resolves the engine's `null3d::` library and the modules
-  that a project lists (D-492). An add-on's `.wgsl` files compile in the project that installs it,
-  which lists no module of the add-on, so one shader cannot import another of the same add-on. The copies exist for that alone. A test holds
-  them byte for byte equal, and a build that received an add-on's own modules would remove them.
+  the module, and another holds the solver equal in the two shaders.
+- **The steady air is in the engine's library.** The shader build resolves the engine's `null3d::`
+  library and the modules that a project lists (D-492). An add-on's `.wgsl` files compile in the
+  project that installs it, which lists no module of the add-on, so one shader cannot import another
+  of the same add-on. `null3d::air` therefore holds the steady field, which the two grid shaders and
+  every reader import. The module is not named `wind`, because a reader's texture is, and the
+  texture check reads that word in an import as a use of the texture. The library's GPU test holds
+  each function to a reference in TypeScript.
+- **What still has copies:** the solver, which each grid shader gives its own way of reading the
+  state, and the sampling function, which reads the reader's own texture. Tests hold the copies byte
+  for byte equal.
 - **What the field does:** a gust travels from where a page sends it, and a wake lasts after the
   body that made it, because the advection carries both.
 - **A device that cannot hold the field:** a WebGL2 device whose float targets fail the engine's own
@@ -171,7 +177,7 @@ two above, which waits on M3-V13; V13 landed and the add-on builds on it.
   rather than only read.
 - **The sampling file ships.** `shaders/field.wgsl` is in the package's `files` and in the pack
   check's required list, so a reader copies it from the installed package. The page's material and
-  the docs page carry copies, and one test keeps every copy equal.
+  the docs page carry copies of its sampling function, and one test keeps every copy equal.
 - **The noise hash made objects.** The wind's allocation run showed the hash that the field's noise
   reads at 196 bytes a frame, against a budget of 4. Read as an unsigned 32-bit number, about half
   of its values pass 2147483647. That is the largest whole number that Chrome keeps in the value
