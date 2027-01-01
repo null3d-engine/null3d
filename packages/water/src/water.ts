@@ -7,7 +7,6 @@
 // until a page asks for it, rings the surface where its drops land.
 import {
 	type Camera,
-	declareAddonNamespace,
 	defineFeature,
 	FeatureHost,
 	type MeshArrays,
@@ -22,8 +21,16 @@ import { absorption } from './absorption';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
 import { type Junctions, junctions } from './junction';
 import { startWaterMath, waterMath } from './math-wasm';
-import { bodyMesh, type MeshDetail } from './mesh';
+import { bodyMesh, type MeshDetail, meshArrayBytes } from './mesh';
+import { NAMESPACE } from './namespace';
 import { type SampledBody, type WaterBody, type WaterShape, waterBody } from './shape';
+import {
+	createWaterState,
+	isWaterState,
+	type WaterState,
+	type WaterStateFlow,
+	type WaterStateOptions,
+} from './state';
 import waterShader from './water.wgsl';
 
 /**
@@ -35,12 +42,7 @@ import waterShader from './water.wgsl';
  */
 export const WATER_ORDER = -0.5;
 
-/** The add-on's names, claimed once as the sketch's module loads. */
-export const NAMESPACE = declareAddonNamespace({
-	name: 'water',
-	package: '@null3d/water',
-	errorCodes: [2200, 2299],
-});
+export { NAMESPACE };
 
 /** The ripple strength that the water takes when the caller gives none. */
 const RIPPLE = 1;
@@ -48,6 +50,67 @@ const RIPPLE = 1;
 const WAVE_AMPLITUDE = 1;
 /** The meters of the gap to the bed over which the water fades to nothing at a shore. */
 const SOFTNESS = 0.12;
+
+/** Scratch views for packing two numbers as half floats in one 32-bit value. */
+const floatBits = new Float32Array(1);
+const floatInts = new Int32Array(floatBits.buffer);
+const halfBuffer = new ArrayBuffer(4);
+const halfData = new DataView(halfBuffer);
+const halfFloat = new Float32Array(halfBuffer);
+
+/** A number as a half float's 16 bits, rounded to the nearest. */
+function halfBits(value: number): number {
+	floatBits[0] = value;
+	const bits = floatInts[0] as number;
+	const sign = (bits >>> 16) & 0x8000;
+	let exponent = ((bits >>> 23) & 0xff) - 112;
+	let mantissa = bits & 0x7fffff;
+	if (exponent <= 0) {
+		if (exponent < -10) return sign;
+		mantissa = (mantissa | 0x800000) >> (1 - exponent);
+		return sign | ((mantissa + 0x1000) >> 13);
+	}
+	if (exponent >= 31) return sign | 0x7c00;
+	mantissa += 0x1000;
+	if (mantissa > 0x7fffff) {
+		mantissa = 0;
+		if (++exponent >= 31) return sign | 0x7c00;
+	}
+	return sign | (exponent << 10) | (mantissa >> 13);
+}
+
+/** Two numbers as two half floats in one value, the first in the low half. */
+function packHalves(first: number, second: number): number {
+	halfData.setUint16(0, halfBits(first), true);
+	halfData.setUint16(2, halfBits(second), true);
+	return halfFloat[0] as number;
+}
+
+/**
+ * The packed uniform flags: the wind field's texture layer in the low 8 bits, then 1 for a foam
+ * map that marks white water, then 1 for a bed that the shapes describe, then the state grid's
+ * texture layer in the next 8 bits, then 1 for a surface that has a wind field.
+ */
+function packedFlags(
+	windLayer: number,
+	foamSolid: boolean,
+	bedFromShape: boolean,
+	stateLayer: number,
+	windField: boolean,
+): number {
+	return (
+		(windLayer & 255) +
+		(foamSolid ? 256 : 0) +
+		(bedFromShape ? 512 : 0) +
+		(stateLayer & 255) * 1024 +
+		(windField ? 1 << 18 : 0)
+	);
+}
+
+/** A short wind ripple's slope and the rain amount as whole numbers in one value. */
+function packedWindRain(windRipple: number, rain: number): number {
+	return Math.round(windRipple * 1024) + 4096 * Math.round(rain * 2048);
+}
 
 /** The height, in meters, by which the waves of a storm may lift or sink the surface at base height. */
 const WAVE_ROOM = 1.5;
@@ -173,7 +236,7 @@ export interface WaterOptions {
 	/** The meters of the gap to the bed over which the water fades at a shore. It is 0.12 by default. */
 	readonly softness?: number;
 	/**
-	 * The slope that the wind raises in short crests of its own, from 0, at a feature of a few tenths
+	 * The slope that the wind raises in short crests of its own, from 0 to 3.99, at a feature of a few tenths
 	 * of a meter. It is 0 by default: the water's waves then run with their clocks alone. A surface
 	 * that asks for it moves with the field's air as the scene's trees do, which suits a body small
 	 * enough that a long swell would read as one flat tilt.
@@ -240,6 +303,12 @@ export interface WaterOptions {
 	 * pays nothing for the rings.
 	 */
 	readonly rain?: number;
+	/**
+	 * A state grid that keeps short ripples, wakes and drifting foam between frames. Give its options
+	 * to make one for this water, or a grid that `createWaterState` made to share it. Its current
+	 * defaults to the water bodies' own. Without a grid the surface has none and pays nothing.
+	 */
+	readonly state?: WaterState | WaterStateOptions;
 }
 
 /**
@@ -264,6 +333,8 @@ export interface Water {
 	readonly windLift: number;
 	/** The bodies of water that the surface draws, in the order that the shapes give. */
 	readonly bodies: readonly WaterBody[];
+	/** The state grid that the surface reads, when it has one. */
+	readonly state?: WaterState;
 	/** The frames between two draws of the reflection now. */
 	readonly reflectionEvery: number;
 	/**
@@ -300,6 +371,18 @@ export interface Water {
 	destroy(): void;
 }
 
+/** The most wind ripple that the surface takes. */
+const MOST_WIND_RIPPLE = 3.99;
+
+/** A wind ripple's slope, or an error that says what it must be. */
+function rippleSlope(slope: number): number {
+	if (!(slope >= 0 && slope <= MOST_WIND_RIPPLE))
+		throw new Error(
+			`@null3d/water: windRipple must be from 0 to ${MOST_WIND_RIPPLE}, and it is ${slope}`,
+		);
+	return slope;
+}
+
 /** A rain amount, or an error that says what it must be. */
 function rainAmount(amount: number): number {
 	if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 1)
@@ -322,6 +405,32 @@ function bodyList(shapes: WaterShape | readonly WaterShape[]): SampledBody[] {
 	if (list.length === 0) throw new Error('@null3d/water: createWater needs at least one shape');
 	// A resolved body offers the list-based queries that the frame path uses beside the public ones.
 	return list.map((shape) => waterBody(shape) as SampledBody);
+}
+
+/**
+ * The current of the water bodies at a point, as a flow map reads it: a lake owns the water inside
+ * its shore, and a river owns the rest, as the surface sorts them.
+ */
+function bodiesFlow(bodies: readonly SampledBody[]): WaterStateFlow {
+	return {
+		currentAt(x, z, out) {
+			let river: SampledBody | undefined;
+			for (let index = 0; index < bodies.length; index++) {
+				const body = bodies[index] as SampledBody;
+				if (!body.contains(x, z)) continue;
+				if (body.kind === 'lake') {
+					body.currentAt(x, z, out);
+					return;
+				}
+				river ??= body;
+			}
+			if (river) river.currentAt(x, z, out);
+			else {
+				out[0] = 0;
+				out[1] = 0;
+			}
+		},
+	};
 }
 
 /** The seconds over which a pattern rides the current before it fades into a fresh copy. */
@@ -432,25 +541,6 @@ export function waveHeight(
 	HEIGHT_SETTINGS[2] = waveAmplitude;
 	waveHeightAt(HEIGHT_PLACE, current, HEIGHT_SETTINGS, HEIGHT_OUT);
 	return HEIGHT_OUT[0] as number;
-}
-
-/** The bytes of one array that a water mesh was made from: a typed array's bytes, or four a number. */
-function arrayBytes(values: unknown): number {
-	if (values === undefined) return 0;
-	const array = values as { readonly byteLength?: number; readonly length?: number };
-	return array.byteLength ?? (array.length ?? 0) * 4;
-}
-
-/** The bytes of the arrays of one water mesh that the add-on made. */
-function meshArrayBytes(arrays: MeshArrays): number {
-	return (
-		arrayBytes(arrays.positions) +
-		arrayBytes(arrays.normals) +
-		arrayBytes(arrays.uvs) +
-		arrayBytes(arrays.uvs1) +
-		arrayBytes(arrays.colors) +
-		arrayBytes(arrays.indices)
-	);
 }
 
 /** The most boxes that a water names for its surfaces, which the engine takes for one reflection. */
@@ -620,6 +710,20 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const waveSettings = new Float64Array([level, ripple, waveAmplitude]);
 	let rain = rainAmount(options.rain ?? 0);
 	const bodies = bodyList(options.shapes);
+	// The state grid, when the water has one: its options make one that this water owns, or a page
+	// shares the grid that it made.
+	let state: WaterState | undefined;
+	let ownState = false;
+	if (options.state) {
+		if (isWaterState(options.state)) state = options.state;
+		else {
+			ownState = true;
+			state = createWaterState(ctx, {
+				...options.state,
+				flow: options.state.flow ?? bodiesFlow(bodies),
+			});
+		}
+	}
 	const foam = options.foam;
 	const foamOrigin = foam?.origin ?? [0, 0];
 	const foamSize = foam?.size ?? [1, 1];
@@ -667,6 +771,22 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	if (wind) writeReading(wind.air, held);
 	const airSettings = wind ? readingTexture(ctx.textures, held) : calm.airSettings;
 	const { attenuationColor = '#93b59a', attenuationDistance = 0.9 } = options.material ?? {};
+	const windRipple = rippleSlope(options.windRipple ?? 0);
+	const softness = options.softness ?? SOFTNESS;
+	let stateLayer = state?.texture.layer ?? 0;
+	let stateTexture = state?.texture ?? calm.wind;
+	/** The packed flags for the layers that the surface reads now. */
+	const currentFlags = (): number =>
+		packedFlags(
+			wind ? windTexture.layer : 0,
+			foam?.solid === true,
+			bedFromShape,
+			stateLayer,
+			wind !== undefined,
+		);
+	const stateBox: readonly [number, number, number, number] = state
+		? [state.origin[0], state.origin[1], state.size[0], state.size[1]]
+		: [0, 0, 0, 0];
 	const material = materials.shader({
 		color: '#ffffff',
 		roughness: 0.03,
@@ -685,26 +805,29 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		wgsl: waterShader,
 		// The water's depth comes from the scene's own bed behind each pixel, or from the shapes.
 		sceneInputs: ['sceneDepth'],
-		textures: { mirror, foamMap, junctionMap, wind: windTexture, airSettings },
+		textures: {
+			mirror,
+			foamMap,
+			junctionMap,
+			wind: windTexture,
+			airSettings,
+			surfaceState: stateTexture,
+		},
 		uniforms: {
+			stateBox,
+			caustics: [0, 0, 0],
+			flags: currentFlags(),
+			absorption: absorption(attenuationColor, attenuationDistance),
 			ripple,
 			waveAmplitude,
-			softness: options.softness ?? SOFTNESS,
-			viewPath: options.colorAlongView ?? 0,
-			caustics: [0, 0, 0],
+			softBox: packHalves(softness, wind?.size ?? 0),
+			viewFoam: packHalves(options.colorAlongView ?? 0, foamOpacity),
+			windRain: packedWindRain(windRipple, rain),
 			foamOrigin: [foamOrigin[0], foamOrigin[1]],
 			foamSize: [foamSize[0], foamSize[1]],
-			foamOpacity,
-			foamSolid: foam?.solid ? 1 : 0,
 			junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
 			junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
-			bedFromShape: bedFromShape ? 1 : 0,
 			windOrigin: wind?.origin ?? [0, 0],
-			windBox: wind?.size ?? 0,
-			windLayer: wind ? 0 : -1,
-			windRipple: options.windRipple ?? 0,
-			rain,
-			absorption: absorption(attenuationColor, attenuationDistance),
 		},
 	});
 	let meshBytes = 0;
@@ -859,19 +982,44 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		ripple,
 		windLift: wind ? LIFT.height * waveAmplitude : 0,
 		bodies,
+		state,
 		get reflectionEvery() {
 			return every;
 		},
 		update() {
+			// A grid that changed its size has a texture of its own now, so the surface takes it.
+			if (state && state.texture !== stateTexture) {
+				stateTexture = state.texture;
+				stateLayer = stateTexture.layer;
+				material.setMaps({ surfaceState: stateTexture });
+				// A new grid's texture starts on its first layer, which the shader reads in the
+				// frame that runs it.
+				material.setUniform('flags', currentFlags());
+				material.setUniform('stateBox', [
+					state.origin[0],
+					state.origin[1],
+					state.size[0],
+					state.size[1],
+				]);
+			}
+			// The state grid packs this frame's pushes before the surface reads its newest state.
+			if (state) {
+				state.update();
+				if (state.texture.layer !== stateLayer) {
+					stateLayer = state.texture.layer;
+					material.setUniform('flags', currentFlags());
+				}
+			}
 			// The field keeps two states, so the surface reads the one that this frame's run wrote.
 			if (wind) {
 				// A preset change may make the field's grid again, with a new texture, or keep no grid.
 				if (wind.texture !== windTexture) {
 					windTexture = wind.texture;
 					material.setMaps({ wind: windTexture });
-					material.setUniform('windBox', wind.size);
+					material.setUniform('softBox', packHalves(softness, wind.size));
 				}
-				material.setUniform('windLayer', windTexture.layer);
+				// The layer of the field's texture holds the newest state, and the flags carry it.
+				material.setUniform('flags', currentFlags());
 				// The box stands about the field's camera, which need not be the one that draws.
 				material.setUniform('windOrigin', wind.origin);
 				// The base wind, the long gusts and a sent gust reach the surface through the settings.
@@ -927,7 +1075,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			// A storm may set the rain every frame, so an unchanged amount costs nothing.
 			if (amount === rain) return;
 			rain = rainAmount(amount);
-			material.set({ rain });
+			material.set({ windRain: packedWindRain(windRipple, rain) });
 		},
 		destroy() {
 			host.destroy();
@@ -938,6 +1086,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			render.removePass(pass);
 			material.destroy();
 			junctionMap.destroy();
+			if (ownState) state?.destroy();
 			if (ownFoam) foamMap.destroy();
 			// The settings of still air belong to every water that no wind moves.
 			if (wind) airSettings.destroy();

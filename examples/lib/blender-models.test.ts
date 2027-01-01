@@ -3,7 +3,7 @@
 // without tangents gets must all reach the material, or the part loses its relief and its contact
 // shading.
 import { describe, expect, test } from 'bun:test';
-import { type Part, tintedPart } from './blender-models';
+import { maskedPart, type Part, tintedPart } from './blender-models';
 
 describe('a tinted part', () => {
 	test('keeps the file maps and normal scale and overrides only the colour and roughness', () => {
@@ -32,5 +32,26 @@ describe('a tinted part', () => {
 		expect(seen?.normalScale).toEqual([1, -1]);
 		expect(seen?.color).toBe('#ff0000');
 		expect(seen?.roughness).toBe(0.9);
+	});
+});
+
+describe('a masked part', () => {
+	test('keeps its tint, its roughness and its maps where the masks are left out', () => {
+		const seen: Record<string, unknown>[] = [];
+		const materials = {
+			standard: (values: Record<string, unknown>) => {
+				seen.push(values);
+				return {};
+			},
+		} as unknown as Parameters<typeof maskedPart>[0];
+		const part = { maps: { map: { name: 'color' }, aoMap: { name: 'ao' } } } as unknown as Part;
+		const surfaceMasks = { texture: {}, moss: 0.5 } as unknown as Parameters<typeof maskedPart>[4];
+
+		maskedPart(materials, part, '#ead8c2', 0.85, surfaceMasks);
+		maskedPart(materials, part, '#ead8c2', 0.85);
+
+		expect(seen[0]?.surfaceMasks).toBe(surfaceMasks);
+		expect(seen[0]).toEqual({ ...seen[1], surfaceMasks });
+		expect(seen[1]).toMatchObject({ color: '#ead8c2', roughness: 0.85 });
 	});
 });

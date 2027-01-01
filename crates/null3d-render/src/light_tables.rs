@@ -13,6 +13,9 @@
 //!   arrive both layers hold zeros, and the core lists no area light
 //!   ([`null3d_core::lights::LightTable::set_area_ready`]). Past the corner, they hold the highest
 //!   casters of the sun's cascades ([`crate::sun_reach`]) while its shadows have soft edges.
+//! - Layer 3 ([`HEIGHT_LAYER`]) holds the height map of the terrain's far sun shadow
+//!   ([`crate::land_shadow`]) in its corner, one texel per sample, with the height in the red
+//!   channel. It is uploaded when the map changes, and stays empty until a scene sets one.
 //! - The reflection probes' maps take the layers from [`FIRST_IMAGE_LAYER`] on, one each.
 //! - Each layer after the probes holds a light's image in linear light, in its corner: the
 //!   picture that a rectangle light shows over its area, the map that a spot light projects
@@ -54,8 +57,13 @@ pub const MAX_IMAGE_SIZE: u32 = 512;
 pub const IMAGE_LEVELS: u32 = 8;
 /// Half floats of an image at [`IMAGE_SIZE`] with every level: four per texel.
 pub const IMAGE_HALVES: usize = halves(IMAGE_SIZE);
+/// The layer that holds the height map of the terrain's far sun shadow.
+pub const HEIGHT_LAYER: u32 = 3;
+/// The most samples along each side of that height map, and the side of the layer's corner that it
+/// uses: the width of the clouds' map, so either feature keeps the shared array wide enough.
+pub const HEIGHT_SIZE: u32 = 256;
 /// The first layer of the probes' maps, and so of the images that follow them.
-pub const FIRST_IMAGE_LAYER: u32 = 3;
+pub const FIRST_IMAGE_LAYER: u32 = 4;
 /// The most images at once. Lights that share an image count once.
 pub const MAX_IMAGES: usize = 32;
 
@@ -172,6 +180,16 @@ pub struct LightTables {
     /// True once the frame draws a map of its own into the first layers: the clouds' shadows, or the
     /// sun's highest casters.
     maps: bool,
+    /// The height map's half floats: four per sample, the height in red. Empty until a scene sets
+    /// one.
+    height: Vec<u16>,
+    /// The samples along each side of `height`, or 0 for none.
+    height_resolution: u32,
+    /// True while the array lacks the height map's texels.
+    height_pending: bool,
+    /// True once a scene set a height map, so the array keeps `HEIGHT_SIZE` texels a side after it
+    /// goes.
+    height_kept: bool,
 }
 
 impl LightTables {
@@ -181,6 +199,35 @@ impl LightTables {
     /// again.
     pub(crate) fn keep_maps(&mut self) {
         self.maps = true;
+    }
+
+    /// Sets the height map of the terrain's far sun shadow from `heights`, row by row, or clears it
+    /// with `resolution` 0. It holds half floats with the height in the red channel. Returns false
+    /// for a resolution outside 2 to [`HEIGHT_SIZE`] or a count that does not match it.
+    #[optimize(size)]
+    pub(crate) fn set_height(&mut self, resolution: u32, heights: &[f32]) -> bool {
+        if resolution == 0 {
+            self.height.clear();
+            self.height_resolution = 0;
+            self.height_pending = false;
+            return true;
+        }
+        let side = resolution as usize;
+        if !(2..=HEIGHT_SIZE as usize).contains(&side)
+            || heights.len() != side * side
+            || heights.iter().any(|height| !height.is_finite())
+        {
+            return false;
+        }
+        self.height.clear();
+        self.height.resize(side * side * 4, 0);
+        for (texel, &value) in heights.iter().enumerate() {
+            self.height[texel * 4] = crate::morph::half(value.clamp(-65504.0, 65504.0));
+        }
+        self.height_resolution = resolution;
+        self.height_pending = true;
+        self.height_kept = true;
+        true
     }
 
     /// The half floats of the two area tables, for the sketch thread to fill. The first call makes
@@ -422,6 +469,11 @@ impl LightTables {
         } else {
             TABLE_SIZE
         };
+        let size = if self.height_kept {
+            size.max(HEIGHT_SIZE)
+        } else {
+            size
+        };
         Shape {
             size: if self.maps {
                 size.max(crate::cloud_shadow::MAP_SIZE)
@@ -436,6 +488,7 @@ impl LightTables {
     /// Forgets the array, after the GPU is lost: the next frame uploads everything again.
     pub fn reset_gpu(&mut self) {
         self.area_pending = self.ready;
+        self.height_pending = self.height_resolution > 0 && !self.height.is_empty();
         for image in &mut self.images {
             image.pending = image.users != 0;
             image.shown = false;
@@ -470,6 +523,26 @@ impl LightTables {
                 .iter()
                 .any(|image| image.pending && image.users != 0);
         self.probe_layers = probe_layers;
+        if self.height_pending && self.height_resolution > 0 && !self.height.is_empty() {
+            let bytes = halves_as_bytes(&self.height);
+            let side = self.height_resolution;
+            list.push(
+                Op::WriteTexture,
+                &[
+                    array,
+                    0,
+                    0,
+                    0,
+                    HEIGHT_LAYER,
+                    side,
+                    side,
+                    1,
+                    address(bytes),
+                    bytes.len() as u32,
+                ],
+            )?;
+            self.height_pending = false;
+        }
         if self.area_pending {
             let bytes = halves_as_bytes(&self.area);
             list.push(
@@ -565,6 +638,58 @@ fn halves_as_bytes(halves: &[u16]) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_height_map_takes_layer_three_and_keeps_its_width() {
+        let mut tables = LightTables::default();
+        assert_eq!(HEIGHT_LAYER, 3);
+        assert_eq!(FIRST_IMAGE_LAYER, 4);
+        assert!(!tables.set_height(1, &[0.0]), "a side of 1");
+        assert!(!tables.set_height(2, &[0.0, 0.0, 0.0]), "too few samples");
+        assert!(
+            !tables.set_height(2, &[0.0, 0.0, f32::NAN, 0.0]),
+            "a sample that is not finite"
+        );
+        assert!(tables.set_height(2, &[1.0, -2.0, 3.0, 4.0]));
+        assert_eq!(tables.shape(64, 0).size, HEIGHT_SIZE);
+        assert_eq!(tables.shape(64, 0).layers, FIRST_IMAGE_LAYER);
+
+        let writes = |list: &DrawList| {
+            null3d_gpu::drawlist::decode(list.words())
+                .filter_map(|command| command.ok())
+                .filter(|command| command.op == Op::WriteTexture)
+                .map(|command| command.operands.to_vec())
+                .collect::<Vec<_>>()
+        };
+        let mut list = DrawList::with_capacity(64);
+        tables.record(&mut list, 7, 0, |_| None).unwrap();
+        let first = writes(&list);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0][..8], [7, 0, 0, 0, HEIGHT_LAYER, 2, 2, 1]);
+        assert_eq!(first[0][9], 2 * 2 * 4 * 2);
+        // Row by row, four half floats a sample, with the height in red. The upload reads the map's
+        // own memory, so the list names its non-zero address rather than a copy.
+        assert_ne!(first[0][8], 0);
+        assert_eq!(tables.height.len(), 16);
+        assert_eq!(tables.height[0], crate::morph::half(1.0));
+        assert_eq!(tables.height[4], crate::morph::half(-2.0));
+        assert_eq!(tables.height[8], crate::morph::half(3.0));
+        assert_eq!(tables.height[12], crate::morph::half(4.0));
+
+        // The map uploads once, and again after a lost GPU.
+        let mut later = DrawList::with_capacity(64);
+        tables.record(&mut later, 7, 0, |_| None).unwrap();
+        assert!(writes(&later).is_empty());
+        tables.reset_gpu();
+        let mut again = DrawList::with_capacity(64);
+        tables.record(&mut again, 7, 0, |_| None).unwrap();
+        assert_eq!(writes(&again).len(), 1);
+        assert!(tables.set_height(0, &[]));
+        assert_eq!(tables.shape(64, 0).size, HEIGHT_SIZE);
+        let mut cleared = DrawList::with_capacity(64);
+        tables.record(&mut cleared, 7, 0, |_| None).unwrap();
+        assert!(writes(&cleared).is_empty());
+    }
 
     #[test]
     fn the_area_tables_finish_only_once_they_have_room_and_upload_again_after_a_loss() {

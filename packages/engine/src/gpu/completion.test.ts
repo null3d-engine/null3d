@@ -894,4 +894,38 @@ describe('the report delay', () => {
 		);
 		expect(await none.measureReport(next, pause)).toBeUndefined();
 	});
+
+	it('ends the measure of the report delay at once when the context is lost', async () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const gl = timedFences([2]);
+		const over = new AbortController();
+		let fences = 0;
+		const sync = gl.fenceSync.bind(gl);
+		gl.fenceSync = (...args) => {
+			fences++;
+			return sync(...args);
+		};
+		const completions = new FenceCompletion(gl, metrics, over.signal);
+		let pauses = 0;
+		// The first measure counts. The loss comes while the wait for the next attempt is under way,
+		// and that wait never ends by itself.
+		const measured = completions.measureReport(
+			async () => {
+				now += 0.25;
+			},
+			() => {
+				pauses++;
+				over.abort();
+				return new Promise<void>(() => {});
+			},
+		);
+		const waiting = Symbol('waiting');
+		expect(
+			await Promise.race([
+				measured,
+				new Promise<typeof waiting>((resolve) => setImmediate(() => resolve(waiting))),
+			]),
+		).toBe(2);
+		expect([pauses, fences]).toEqual([1, 1]);
+	});
 });

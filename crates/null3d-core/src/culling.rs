@@ -28,7 +28,7 @@ use crate::cells::CELL_SHIFT;
 use crate::instances::{BatchTable, InstanceBatch};
 use crate::jobs::JobSystem;
 use crate::layers::shares_layer;
-use crate::levels::{DrawRange, LevelLink, LevelRule, Picked};
+use crate::levels::{CARD_GROW, DrawRange, LevelLink, LevelRule, Picked};
 use crate::memory::{MemoryUse, vec_bytes};
 use crate::occlusion::OcclusionBuffer;
 use crate::shared::SharedMut;
@@ -704,6 +704,7 @@ pub(crate) fn keep_unoccluded(
     entries: &mut [u32],
     spheres: SphereArrays<'_>,
     offset: &dyn Fn(u32) -> [f32; 4],
+    grow: &dyn Fn(u32) -> f32,
 ) -> usize {
     let (n, mut kept, mut i) = (entries.len(), 0, 0);
     while i < n {
@@ -715,7 +716,7 @@ pub(crate) fn keep_unoccluded(
             let k = entry as usize;
             let [ox, oy, oz, _] = offset(entry);
             (x[l], y[l], z[l]) = (spheres.xs[k] + ox, spheres.ys[k] + oy, spheres.zs[k] + oz);
-            r[l] = spheres.radii[k];
+            r[l] = spheres.radii[k] * grow(entry);
         }
         let [x, y, z, r] = [x, y, z, r].map(f32x4::from_array);
         let hidden = buffer.hidden4(x, y, z, r);
@@ -753,14 +754,17 @@ fn cull_run(
     view: &CullView<'_>,
     set: CullSet<'_>,
     run: &CullRun,
+    bounds: Option<CardBounds<'_>>,
     dst: &mut [u32],
 ) -> (usize, usize) {
     let (frustum, offsets) = (view.frustum, view.offsets);
     let range = run.start..run.end;
     let (spheres, cells) = (set.spheres, set.cells);
     let by_row = |row: u32| offsets[cells[row as usize] as usize];
-    let unoccluded = |dst: &mut [u32], offset: &dyn Fn(u32) -> [f32; 4]| match view.occlusion {
-        Some(buffer) => keep_unoccluded(buffer, dst, spheres, offset),
+    let unoccluded = |dst: &mut [u32],
+                      offset: &dyn Fn(u32) -> [f32; 4],
+                      grow: &dyn Fn(u32) -> f32| match view.occlusion {
+        Some(buffer) => keep_unoccluded(buffer, dst, spheres, offset, grow),
         None => dst.len(),
     };
     match set.order {
@@ -768,10 +772,14 @@ fn cull_run(
             let offset = offsets[run.cell as usize];
             let [x, y, z, _] = offset;
             check_range(shortest(&spheres), &range, dst);
-            let inside =
-                cull_positions(&frustum.moved_by([x, y, z]), range, dst, &InOrder(spheres));
+            let moved = frustum.moved_by([x, y, z]);
+            let inside = match bounds {
+                Some(b) => cull_grown(&moved, range, dst, &InOrder(spheres), b),
+                None => cull_positions(&moved, range, dst, &InOrder(spheres)),
+            };
             // The entries index the spheres until the copies turn into the rows they stand for.
-            let visible = unoccluded(&mut dst[..inside], &|_| offset);
+            let grow = |entry: u32| bounds.map_or(1.0, |b| b.grow_position(entry));
+            let visible = unoccluded(&mut dst[..inside], &|_| offset, &grow);
             if let SetOrder::Copied(rows) = set.order {
                 for entry in &mut dst[..visible] {
                     *entry = rows[*entry as usize];
@@ -780,8 +788,19 @@ fn cull_run(
             (visible, inside - visible)
         }
         SetOrder::Rows => {
-            let inside = cull_spheres_in_cells(frustum, spheres, cells, offsets, range, dst);
-            let visible = unoccluded(&mut dst[..inside], &by_row);
+            let inside = match bounds {
+                Some(b) => {
+                    let positions = InCells {
+                        positions: InOrder(spheres),
+                        cells,
+                        offsets,
+                    };
+                    cull_grown(frustum, range, dst, &positions, b)
+                }
+                None => cull_spheres_in_cells(frustum, spheres, cells, offsets, range, dst),
+            };
+            let grow = |row: u32| bounds.map_or(1.0, |b| b.grow_row(row));
+            let visible = unoccluded(&mut dst[..inside], &by_row, &grow);
             (visible, inside - visible)
         }
         SetOrder::Copied(_) => panic!("a run of copied spheres lies in one cell"),
@@ -792,8 +811,12 @@ fn cull_run(
                 cells,
                 offsets,
             };
-            let inside = cull_positions(frustum, range, dst, &positions);
-            let visible = unoccluded(&mut dst[..inside], &by_row);
+            let inside = match bounds {
+                Some(b) => cull_grown(frustum, range, dst, &positions, b),
+                None => cull_positions(frustum, range, dst, &positions),
+            };
+            let grow = |row: u32| bounds.map_or(1.0, |b| b.grow_row(row));
+            let visible = unoccluded(&mut dst[..inside], &by_row, &grow);
             (visible, inside - visible)
         }
     }
@@ -894,6 +917,149 @@ pub enum RowBiases<'a> {
     One(f32),
     /// Row `i` has the bias at `i`.
     Rows(&'a [f32]),
+}
+
+/// The factor by which row `row`'s stored bounding sphere grows in the culling tests when a far
+/// map or a mirror keeps fewer cards than the mesh's fixed floor, as `cull.wgsl` grows `out.bound`.
+/// 1 for a view that keeps the camera's floor, or a row without leaf cards.
+#[inline]
+fn card_bound_grow(
+    rule: &LevelRule,
+    links: &[LevelLink],
+    rows: &LevelRows<'_>,
+    offsets: &[[f32; 4]],
+    row: u32,
+    home: u32,
+) -> f32 {
+    if !rule.lower_cards {
+        return 1.0;
+    }
+    let Some(link) = links.get(home as usize) else {
+        return 1.0;
+    };
+    let card = &link.card;
+    if !card.on() || rule.cards <= 0.0 {
+        return 1.0;
+    }
+    let r = row as usize;
+    let radius = rows.spheres.radii[r];
+    let local = match rows.radii {
+        RowRadii::One(radius) => radius,
+        RowRadii::Rows(radii) => radii[r],
+    };
+    if !(local > 0.0 && radius < UNBOUNDED_RADIUS) {
+        return 1.0;
+    }
+    let cell = match rows.cells {
+        RowCells::One(cell) => cell,
+        RowCells::Rows(cells) => cells[r],
+    };
+    let center = row_center(&rows.spheres, cell, offsets, r);
+    let bias = match rows.biases {
+        RowBiases::One(bias) => bias,
+        RowBiases::Rows(biases) => biases[r],
+    };
+    let distance = rule.distances(center, radius);
+    let scale = radius / local;
+    let keep = rule
+        .keep_share(card, scale, distance, bias)
+        .min(link.card_share());
+    (CARD_GROW * (card.floor / keep.max(1e-4)).sqrt()).max(1.0)
+}
+
+/// The rule and rows for growing a row's culling sphere in a view that may keep fewer cards than
+/// the mesh's floor: a far shadow cascade or a mirror. Its growth matches the GPU culling shader's
+/// bound (`cull.wgsl`, `out.bound`), so both paths cull by the same grown cards.
+#[derive(Clone, Copy)]
+struct CardBounds<'a> {
+    /// The view's rule and the buckets' links.
+    rule: LevelRule,
+    links: &'a [LevelLink],
+    /// The rows of the run's set, by row.
+    rows: LevelRows<'a>,
+    /// Each row's base bucket, by row, for a run that looks its rows up.
+    row_buckets: &'a [u32],
+    /// The run's bucket, or [`BY_ROW`] when each row has its own.
+    bucket: u32,
+    /// How the run reaches its rows, for the row at each position.
+    order: SetOrder<'a>,
+    /// Each cell's offset from the view's camera.
+    offsets: &'a [[f32; 4]],
+}
+
+impl CardBounds<'_> {
+    /// The row that position `position` of the run lists.
+    #[inline]
+    fn row_at(&self, position: u32) -> u32 {
+        match self.order {
+            SetOrder::Rows => position,
+            SetOrder::Copied(rows) | SetOrder::Gathered(rows) => rows[position as usize],
+        }
+    }
+
+    /// The factor that grows position `position`'s sphere for this view's lower card share.
+    #[inline]
+    fn grow_position(&self, position: u32) -> f32 {
+        self.grow_row(self.row_at(position))
+    }
+
+    /// The factor that grows logical row `row`'s sphere for this view's lower card share.
+    #[inline(never)]
+    fn grow_row(&self, row: u32) -> f32 {
+        let home = if self.bucket == BY_ROW {
+            self.row_buckets
+                .get(row as usize)
+                .copied()
+                .unwrap_or(NO_BUCKET)
+        } else {
+            self.bucket
+        };
+        card_bound_grow(&self.rule, self.links, &self.rows, self.offsets, row, home)
+    }
+}
+
+/// Positions whose radii are scaled by the card bound growth of the row they list.
+struct GrownPositions<'a> {
+    positions: &'a dyn Positions,
+    bounds: CardBounds<'a>,
+}
+
+impl Positions for GrownPositions<'_> {
+    #[inline(always)]
+    fn spheres4(&self, i: usize) -> [f32x4; 4] {
+        let [x, y, z, r] = self.positions.spheres4(i);
+        let growth = [0, 1, 2, 3].map(|k| self.bounds.grow_position((i + k) as u32));
+        [x, y, z, r * f32x4::from_array(growth)]
+    }
+
+    #[inline(always)]
+    fn sphere(&self, i: usize) -> [f32; 4] {
+        let [x, y, z, r] = self.positions.sphere(i);
+        [x, y, z, r * self.bounds.grow_position(i as u32)]
+    }
+
+    #[inline(always)]
+    fn rows4(&self, i: usize) -> u32x4 {
+        self.positions.rows4(i)
+    }
+
+    #[inline(always)]
+    fn row(&self, i: usize) -> u32 {
+        self.positions.row(i)
+    }
+}
+
+/// [`cull_positions`] with each sphere grown by `bounds`. One copy of the loop serves every order of
+/// a set: few views grow their cards, and the growth of a row costs more than a call.
+#[inline(never)]
+fn cull_grown(
+    frustum: &Frustum,
+    range: Range<u32>,
+    out: &mut [u32],
+    positions: &dyn Positions,
+    bounds: CardBounds<'_>,
+) -> usize {
+    cull_positions(frustum, range, out, &GrownPositions { positions, bounds })
 }
 
 /// What [`cull_into_buckets`] reads to pick levels of detail: the view's rule, each bucket's link,
@@ -1011,9 +1177,9 @@ impl LevelChoice<'_> {
         let picked = self
             .rule
             .pick(self.links, home, scale, radius, distance, bias, range);
-        let keep =
-            self.rule
-                .keep_share(&self.links[home as usize].card, scale, distance.level, bias);
+        let keep = self
+            .rule
+            .keep_share(&self.links[home as usize].card, scale, distance, bias);
         (picked, keep)
     }
 }
@@ -1339,12 +1505,24 @@ pub fn cull_into_buckets<'a>(
     let cull = |index: usize| {
         let run = runs[index];
         let set = sets(run.set);
+        let bounds = match levels {
+            Some(choice) if choice.rule.lower_cards => Some(CardBounds {
+                rule: choice.rule,
+                links: choice.links,
+                rows: (choice.rows)(run.set),
+                row_buckets,
+                bucket: run.bucket,
+                order: set.order,
+                offsets: view.offsets,
+            }),
+            _ => None,
+        };
         // SAFETY: each run writes only its own part of the scratch list, its own counts and its
         // own histogram; the parts of different runs do not overlap.
         let dst = unsafe { scratch.slice(run_offsets[index] as usize, run.len()) };
         let (visible, occluded) = match set.layers {
             SetLayers::All(mask) if !shares_layer(mask, layers) => (0, 0),
-            _ => cull_run(&view, set, &run, dst),
+            _ => cull_run(&view, set, &run, bounds, dst),
         };
         // SAFETY: as above.
         unsafe { hidden.write(index, occluded as u32) };

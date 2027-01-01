@@ -64,7 +64,9 @@ import {
 	TEMPLATE_FOG_LIGHT,
 	TEMPLATE_FOG_SUM,
 	TEMPLATE_INSTANCED_LIT,
+	TEMPLATE_INSTANCED_LIT_LOOKUP,
 	TEMPLATE_INSTANCED_STANDARD_MAPS,
+	TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP,
 	TEMPLATE_INSTANCED_TEXCOORDS,
 	TEMPLATE_INSTANCED_UNLIT,
 	TEMPLATE_INSTANCED_UNLIT_MAP,
@@ -103,6 +105,9 @@ import {
 	TEMPLATE_SHADOW_CUTOUT,
 	TEMPLATE_SHADOW_CUTOUT_MAP,
 	TEMPLATE_SHADOW_DEPTH,
+	TEMPLATE_SHADOW_TINT,
+	TEMPLATE_SHADOW_TINT_CUTOUT,
+	TEMPLATE_SHADOW_TINT_CUTOUT_MAP,
 	TEMPLATE_SINGLE_COMPOSITE,
 	TEMPLATE_SINGLE_DEPTH,
 	TEMPLATE_SKY_TABLE,
@@ -133,9 +138,9 @@ import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildTimes } from '../build-times';
 import { CAPSULE_RECORDS } from '../capsule-records';
 import { debugShader } from '../debug-shaders';
+import type { LateCode } from '../late-code';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
-import type { SunJoin } from '../sun-join';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
 import type { DepthSetup } from './depth';
 import { leaveOutGlsl } from './leave-out';
@@ -251,6 +256,8 @@ export interface GlslTemplate {
 	 *   neither.
 	 */
 	readonly early?: 'start' | 'play';
+	/** True for a template whose shaders take the `scatter` part (`gpu/part-joiner.ts`). */
+	readonly scatters?: boolean;
 }
 
 /**
@@ -280,6 +287,8 @@ export interface Program {
 	program: WebGLProgram;
 	/** The sources that it compiles, which may change while it waits for its turn. */
 	source: GlslProgram;
+	/** The template's sources that `source` was made from, before it took code on first use. */
+	readonly picked: GlslProgram;
 	/** The template that gave the sources. An edit gives a custom material's later programs another. */
 	readonly defined?: GlslTemplate;
 	shaders: readonly WebGLShader[];
@@ -391,10 +400,15 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		skipsRefused: true,
 	});
 	templates[TEMPLATE_INSTANCED_LIT] = mesh(shaders.lit);
+	templates[TEMPLATE_INSTANCED_LIT_LOOKUP] = { ...mesh(shaders.lit), scatters: true };
 	templates[TEMPLATE_INSTANCED_UNLIT] = mesh(shaders.unlit);
 	templates[TEMPLATE_INSTANCED_TEXCOORDS] = mesh(shaders.texcoords);
 	templates[TEMPLATE_INSTANCED_UNLIT_MAP] = mesh(shaders.unlit_map);
 	templates[TEMPLATE_INSTANCED_STANDARD_MAPS] = mesh(shaders.standard_maps);
+	templates[TEMPLATE_INSTANCED_STANDARD_MAPS_LOOKUP] = {
+		...mesh(shaders.standard_maps),
+		scatters: true,
+	};
 	templates[TEMPLATE_SUBSURFACE] = mesh(shaders.subsurface);
 	templates[TEMPLATE_SUBSURFACE_MAPS] = mesh(shaders.subsurface_maps);
 	templates[TEMPLATE_FINAL] = { shader: shaders.final, pipeline: 'main' };
@@ -414,6 +428,24 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	};
 	templates[TEMPLATE_SHADOW_CUTOUT_MAP] = {
 		shader: shaders.shadow_cutout_map,
+		pipeline: 'main',
+		objects: true,
+		skipsRefused: true,
+	};
+	templates[TEMPLATE_SHADOW_TINT] = {
+		shader: shaders.shadow_tint,
+		pipeline: 'main',
+		objects: true,
+		skipsRefused: true,
+	};
+	templates[TEMPLATE_SHADOW_TINT_CUTOUT] = {
+		shader: shaders.shadow_tint_cutout,
+		pipeline: 'main',
+		objects: true,
+		skipsRefused: true,
+	};
+	templates[TEMPLATE_SHADOW_TINT_CUTOUT_MAP] = {
+		shader: shaders.shadow_tint_cutout_map,
 		pipeline: 'main',
 		objects: true,
 		skipsRefused: true,
@@ -750,7 +782,7 @@ function link(
  * of a pair that drops fragments always takes the mask build, whose fragment drops the fragments
  * that the shading drops, with or without the surface term; its vertex shader is the shading
  * program's, so the two find the same depth. With `waits`, the program compiles once `startProgram`
- * runs. `sunJoin` gives a shader that reads the sun's shadow its soft edges.
+ * runs. `late` gives a shader the code that it takes on first use.
  */
 export function createProgram(
 	gl: WebGL2RenderingContext,
@@ -758,10 +790,10 @@ export function createProgram(
 	permutation: number,
 	role?: ProgramRole,
 	waits = false,
-	sunJoin?: SunJoin,
+	late?: LateCode,
 ): Program {
 	const clouds = role === 'clouds';
-	const shaded = sunJoin?.buildOf(permutation, clouds) ?? permutation;
+	const shaded = late?.buildOf(permutation, clouds) ?? permutation;
 	const build = buildPermutation(template, shaded);
 	const variant = variantFor(template.shader, build, 'glsl');
 	const cutout =
@@ -770,12 +802,13 @@ export function createProgram(
 		throw new Error(`a mesh template without a mask build draws the cut-out prepass of ${build}`);
 	const maskPipeline = (role === 'mask' || cutout) && variant?.glsl?.mask !== undefined;
 	const picked = variant?.glsl?.[maskPipeline ? 'mask' : template.pipeline];
-	const shading = picked && (sunJoin?.glsl(picked, clouds) ?? picked);
+	const { scatters } = template;
+	const shading = picked && (late?.glsl(picked, { clouds, scatters }) ?? picked);
 	const source =
 		shading && build !== shaded && !maskPipeline
 			? { ...shading, fragment: PREPASS_FRAGMENT }
 			: shading;
-	if (!source)
+	if (!picked || !source)
 		throw new MissingVariantError(
 			listedWord(build),
 			`a render pipeline template: ${missingVariant(build)}`,
@@ -784,6 +817,7 @@ export function createProgram(
 	return {
 		program,
 		source,
+		picked,
 		defined: template,
 		shaders,
 		...(waits && { waiting: true }),
@@ -987,12 +1021,12 @@ export function refusedProgram(
 ): Program {
 	const program = gl.createProgram();
 	if (!program) throw new Error('WebGL2 could not create a program');
+	const stage: GlslStage = { source: '', uniformBlocks: [], textures: [] };
+	const source: GlslProgram = { vertex: stage, fragment: stage };
 	return {
 		program,
-		source: {
-			vertex: { source: '', uniformBlocks: [], textures: [] },
-			fragment: { source: '', uniformBlocks: [], textures: [] },
-		} as unknown as GlslProgram,
+		source,
+		picked: source,
 		shaders: [],
 		firstInstance: null,
 		firstInstanceValue: 0,

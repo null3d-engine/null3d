@@ -60,14 +60,23 @@ pub struct Fog {
     /// How much of the fog the background takes, from 0 to 1: 1 gives the sky and a cube map the
     /// same fog as a surface at the camera's far plane, 0 leaves them unfogged.
     pub background: f32,
+    /// True for a fog whose scene gave it no color: it takes the color of the sky, by direction
+    /// while the physical sky draws, and one color of the scene's background otherwise. `color` is
+    /// then unused.
+    pub from_sky: bool,
 }
+
+/// The linear color of a fog that takes the sky's color over a background that gives it none, such
+/// as an image or the analytic sky: a pale daylight haze.
+pub const PLAIN_HAZE: [f32; 3] = [0.55, 0.63, 0.72];
 
 impl Fog {
     /// The fog of a curve code (`curve::*`) with its values: the density of exponential and
     /// exponential squared fog, the near and far distances of linear fog, then the height, the
-    /// height falloff, the sun glow, its exponent and the background's share of the fog. A code
-    /// that names no curve gives no fog.
-    pub fn from_code(code: u32, color: [f32; 3], values: [f32; 8]) -> Option<Self> {
+    /// height falloff, the sun glow, its exponent, the background's share of the fog and 1
+    /// when the fog takes the sky's color in place of `color`. A code that names no curve gives no
+    /// fog.
+    pub fn from_code(code: u32, color: [f32; 3], values: [f32; 9]) -> Option<Self> {
         let [
             density,
             near,
@@ -77,6 +86,7 @@ impl Fog {
             sun_glow,
             sun_exponent,
             background,
+            from_sky,
         ] = values;
         let curve = match code {
             curve::EXPONENTIAL => Curve::Exponential { density },
@@ -92,6 +102,7 @@ impl Fog {
             sun_glow,
             sun_exponent,
             background: background.clamp(0.0, 1.0),
+            from_sky: from_sky != 0.0,
         })
     }
 
@@ -174,7 +185,7 @@ mod tests {
     use super::*;
 
     const GREY: [f32; 3] = [0.5, 0.5, 0.5];
-    const VALUES: [f32; 8] = [0.1, 1.0, 2.0, 3.0, 0.5, 0.25, 8.0, 0.0];
+    const VALUES: [f32; 9] = [0.1, 1.0, 2.0, 3.0, 0.5, 0.25, 8.0, 0.0, 0.0];
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() <= 1e-6 * b.abs().max(1.0)

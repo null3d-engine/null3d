@@ -167,6 +167,11 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		untilBuilt: 'The surfaces draw sorted until the layer and its anti-aliasing are built',
 	},
 	area_lights: { group: 'Lights and shadows', downloads: 'with the first rectangle or tube light' },
+	shadow_tint: {
+		group: 'Lights and shadows',
+		downloads: 'with the first material that sets `shadowTransmission`',
+		untilBuilt: 'It casts a gray shadow until its shaders are built',
+	},
 	background: {
 		group: 'Sky and background',
 		downloads: 'with the first texture, environment or cube map background',

@@ -514,6 +514,7 @@ impl Animations {
     /// A table for up to `instances` animated instances with `joints` joints between them, whose
     /// frame step runs on `jobs`. The capacities fix the arrays that other threads view until the
     /// table grows.
+    #[optimize(size)]
     pub fn new(jobs: &JobSystem, instances: u32, joints: u32) -> Result<Self, AnimationError> {
         let n = instances as usize;
         let slots = n * MAX_BLEND;
@@ -1056,14 +1057,18 @@ impl Animations {
         {
             return Err(AnimationError::Events { event: bad as u32 });
         }
-        let mut order = filled(times.len(), 0usize)?;
-        order.iter_mut().enumerate().for_each(|(k, o)| *o = k);
-        order.sort_by(|&a, &b| times[a].total_cmp(&times[b]));
+        // The bits of a time of 0 or more grow with the time, and the sum turns -0 into 0. Events at
+        // one time keep the order that they came in.
+        let mut order = filled(times.len(), (0u32, 0u32))?;
+        for (k, (slot, time)) in order.iter_mut().zip(times).enumerate() {
+            *slot = ((time + 0.0).to_bits(), k as u32);
+        }
+        order.sort_unstable();
         let mut sorted_times = filled(times.len(), 0.0f32)?;
         let mut sorted_ids = filled(times.len(), 0u32)?;
-        for (k, &from) in order.iter().enumerate() {
-            sorted_times[k] = times[from];
-            sorted_ids[k] = ids[from];
+        for (k, &(_, from)) in order.iter().enumerate() {
+            sorted_times[k] = times[from as usize];
+            sorted_ids[k] = ids[from as usize];
         }
         self.clip_events[source as usize] = ClipEvents {
             times: sorted_times.into_boxed_slice(),

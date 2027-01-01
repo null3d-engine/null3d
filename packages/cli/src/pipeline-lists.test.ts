@@ -68,6 +68,39 @@ describe('the pipeline list file', () => {
 		});
 	});
 
+	it('keeps the late-code bits that the starts asked for, and refuses a value out of range', () => {
+		const file = join(fixture({ 'package.json': '{}' }), 'pipeline-lists.json');
+		writePipelineLists(file, [
+			{ sketch: SKETCH, conditions: CONDITIONS, list: { commands: [COMMAND], lateCode: 1 } },
+		]);
+		expect(
+			writePipelineLists(file, [
+				{
+					sketch: SKETCH,
+					conditions: CONDITIONS,
+					list: { commands: [COMMAND], lateCode: 96 },
+				},
+			]),
+		).toEqual({ lists: 1, commands: 1, added: 0 });
+		const read = parsePipelineListFile(readFileSync(file, 'utf8'), file);
+		expect(read.lists[0]?.list).toEqual({ commands: [COMMAND], lateCode: 97 });
+		writePipelineLists(
+			file,
+			[{ sketch: SKETCH, conditions: CONDITIONS, list: { commands: [COMMAND] } }],
+			{ replace: true },
+		);
+		expect(parsePipelineListFile(readFileSync(file, 'utf8'), file).lists[0]?.list).toEqual({
+			commands: [COMMAND],
+		});
+		for (const lateCode of [-1, 1.5, 0x100, 'one']) {
+			const bad = JSON.stringify({
+				version: 1,
+				lists: [{ sketch: SKETCH, conditions: CONDITIONS, list: { commands: [], lateCode } }],
+			});
+			expect(() => parsePipelineListFile(bad, 'bad.json')).toThrow(/is not a pipeline list/);
+		}
+	});
+
 	it('keeps the lists of two sketches apart under the same conditions', () => {
 		const file = join(fixture({ 'package.json': '{}' }), 'pipeline-lists.json');
 		const other = { ...COMMAND, template: 9 };

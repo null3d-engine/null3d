@@ -12,6 +12,7 @@
 #import null3d::ibl::{roughness_level}
 #import null3d::backdrop::{Backdrop, box_corner}
 #import null3d::fog
+#import null3d::sky_scattering::fogged_background_sky
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> backdrop: Backdrop;
@@ -40,13 +41,14 @@ fn vs(@builtin(vertex_index) vertex: u32) -> CubeOut {
 fn fs(in: CubeOut) -> @location(0) vec4f {
     let d = in.direction;
     if backdrop.color.w > 0.0 {
-        let plain = null3d::fog::fogged_background(
+        let plain = fogged_background_sky(
             frame.fog,
             backdrop.color.rgb,
             d,
             frame.camera_range.y,
             frame.sun_direction.xyz,
             frame.sun_color.xyz,
+            frame.aerial,
         );
         return null3d::tonemap::finish(
             plain,
@@ -67,13 +69,14 @@ fn fs(in: CubeOut) -> @location(0) vec4f {
     let scale = backdrop.params.x * frame.output.exposure;
     // The background takes the same fog as a surface at the camera's far plane.
     let exposed = light * scale;
-    let fogged = null3d::fog::fogged_background(
+    let fogged = fogged_background_sky(
         frame.fog,
         exposed,
         d,
         frame.camera_range.y,
         frame.sun_direction.xyz,
         frame.sun_color.xyz,
+        frame.aerial,
     );
     return null3d::tonemap::finish(
         fogged,

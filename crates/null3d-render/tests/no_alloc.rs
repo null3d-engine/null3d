@@ -1773,7 +1773,7 @@ fn volumetric_fog_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     settings.set_fog(Fog::from_code(
         curve::EXPONENTIAL,
         [0.5, 0.5, 0.5],
-        [0.02, 0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.02, 0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     ));
     feature_allocations(
         &mut world,
@@ -1784,7 +1784,7 @@ fn volumetric_fog_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
             world.renderer.settings_mut().set_fog(Fog::from_code(
                 curve::EXPONENTIAL,
                 [0.5, 0.5, 0.5],
-                [density, 0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                [density, 0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
             ));
         },
     )
@@ -1918,6 +1918,8 @@ fn probe_grid_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         intensity: 1.0,
         environment_weight: 1.0,
         live_bounce: true,
+        lamp_intensity: 1.0,
+        later_bounces: false,
         sees_sky: true,
     };
     world.renderer.settings_mut().set_probe_grid(Some(grid));

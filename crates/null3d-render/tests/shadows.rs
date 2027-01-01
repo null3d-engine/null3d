@@ -21,9 +21,11 @@ use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
-use null3d_render::materials::{CustomShading, MapSlot, Shading, SwaySpeed, feature};
+use null3d_render::materials::{CustomShading, MapSlot, Shading, SwaySpeed, feature, param};
+use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::pipelines::{DepthBias, DrawKey};
 use null3d_render::shadows::ShadowQuality;
+use null3d_render::ssr::Ssr;
 use null3d_render::view::ViewId;
 
 /// The camera's dispatches in a frame: its culling, its order pass, and the two passes that place
@@ -49,7 +51,7 @@ const SUN: SunShadow = SunShadow {
 /// The common world with the sun casting `shadow`. The lit box and the lit ball cast shadows and
 /// receive them, and the unlit box receives them. The batch does neither.
 fn shadowed(shadow: SunShadow) -> World {
-    let mut world = World::new();
+    let mut world = World::drawing_all();
     let [lit_box, unlit_box, ball, _] = world.objects[..] else {
         panic!("four objects")
     };
@@ -614,6 +616,67 @@ fn a_material_that_casts_both_faces_moves_them_away_from_the_light() {
     );
     // WebGPU takes no depth bias in a pipeline that draws lines.
     assert_eq!(caster(0, lines).bias, DepthBias::NONE);
+}
+
+/// The templates of the pipelines that a frame draws with, where `made` holds the template of each
+/// pipeline that an earlier frame made.
+fn templates_drawn<B: FrameBuilder>(
+    world: &mut World<B>,
+    mock: &mut MockBackend,
+    made: &mut HashMap<u32, u32>,
+) -> HashSet<u32> {
+    let commands = world.step(mock, true);
+    made.extend(
+        operands(&commands, Op::CreateRenderPipeline)
+            .iter()
+            .map(|o| (o[0], o[1])),
+    );
+    operands(&commands, Op::SetPipeline)
+        .iter()
+        .map(|o| made[&o[0]])
+        .collect()
+}
+
+/// A shadow with a color draws its casters into the tint map, which stands where the reflections
+/// read the opaque scene. So the reflections stop in those frames, and come back after.
+fn check_tint_and_reflections<B: FrameBuilder>(mut world: World<B>, name: &str) {
+    world.cast_sun_shadows(1);
+    world.renderer.set_canvas_output(
+        SceneColor::from_format(format::RGBA16_FLOAT),
+        Antialias::Fxaa,
+    );
+    let settings = world.renderer.settings_mut();
+    settings.set_ssr(Some(Ssr::default()));
+    settings.set_ssr_scale(0.5);
+    let commands: Vec<Command> = (world.objects.iter())
+        .map(|&object| Command::set_flags(object, flags::CAST_SHADOWS, flags::CAST_SHADOWS))
+        .collect();
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+    let mut mock = MockBackend::default();
+    let mut made = HashMap::new();
+    for (color, tinted) in [
+        ([0.0; 3], false),
+        ([0.8, 0.1, 0.1], true),
+        ([0.0; 3], false),
+    ] {
+        let materials = world.renderer.settings_mut().materials_mut();
+        materials
+            .set(1, param::SHADOW_TRANSMISSION, &color)
+            .unwrap();
+        // The trace reads the frame before, so the first frame after a change may do without it.
+        templates_drawn(&mut world, &mut mock, &mut made);
+        let drawn = templates_drawn(&mut world, &mut mock, &mut made);
+        let when = format!("{name}, a shadow of the color {color:?}");
+        assert_eq!(drawn.contains(&template::SHADOW_TINT), tinted, "{when}");
+        assert_eq!(drawn.contains(&template::SSR_TRACE), !tinted, "{when}");
+    }
+}
+
+#[test]
+fn a_frame_with_a_tinted_shadow_draws_no_reflections_on_both_paths() {
+    check_tint_and_reflections(World::new(), "GPU-driven");
+    let config = CpuCulledConfig::default();
+    check_tint_and_reflections(World::build(CpuCulledRenderer::new(config)), "CPU-culled");
 }
 
 /// A masked material with a base color map casts with the cutout template that reads the map's

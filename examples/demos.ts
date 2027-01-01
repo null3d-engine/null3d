@@ -479,6 +479,10 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			'A river winds down a grassy valley into a lake, drawn by @null3d/water from one description of both bodies. Waves and ripples follow the current, caustics play over the bed, boulders trail foam, the banks and the sky mirror in the surface, and the shore fades where the bed rises to meet it. The camera drifts down the river, dives under the lake, where the add-on tints, bends and lights the view from below, and circles the valley back to its start.',
 		hold: 1,
+		// The software GPU draws the valley's water, sky and shadows past Chrome's GPU time limit
+		// in full: its WebGL2 context was lost at High (run 53030001239). Low draws the analytic sky
+		// and FXAA, as the ocean demo draws on SwiftShader (D-587).
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 180,
 	},
 	{
@@ -1016,6 +1020,10 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			'A still lake in a 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks. Grass, gravel, rock and snow each carry a normal, a roughness and an occlusion beside their color, all made in code, and blend by a splat map filled from the height and the slope. The cliff maps its rock from the sides, wide patches vary the slopes, and the shore is dark and shines where the water has soaked it.',
 		hold: 1,
+		// The software GPU draws the valley's terrain, sky and shadows past Chrome's GPU time limit
+		// in full: its WebGL2 context was lost at High (run 53030001239). Low draws the analytic
+		// sky and FXAA, as the ocean demo draws on SwiftShader (D-587).
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 180,
 	},
 	{
@@ -1114,6 +1122,13 @@ export const DEMOS: readonly Demo[] = [
 		hold: 2,
 		// The 56,000 trees and the understory need more than 300 s to draw and capture on CI's
 		// software GPU, so the wait takes the 600 s ceiling that the other large scenes use.
+		// At High with MSAA the software GPU took 492 s in CI run 53083181915, too long for a shard
+		// beside the other heavy tests. There it draws Medium without MSAA, as the ocean demo takes
+		// Low: FXAA in place of four samples, no bounce light, WebGPU's GPU occlusion culling off,
+		// contact shadows off on WebGPU and four steps on WebGL2, half the fog slices and half the
+		// anisotropy, with the same 56,000 trees, their levels, the understory, the wind and the
+		// sky (D-588).
+		swiftShaderSwitches: ['preset=medium', 'antialias=preset'],
 		timeoutSeconds: 600,
 	},
 	{

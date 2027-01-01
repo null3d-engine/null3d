@@ -17,6 +17,7 @@ const PLAIN: DeviceOptions = {
 	freshShaders: false,
 	compression: undefined,
 	cells: true,
+	unseen: true,
 	join: true,
 	skinning: 'vertex',
 	indexInstances: false,

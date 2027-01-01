@@ -22,6 +22,7 @@ use null3d_render::feature_instances;
 use null3d_render::frame::{NO_MATERIAL, NO_MESH, pair_light};
 use null3d_render::geometry::Shape;
 use null3d_render::gpu_driven::{MAX_USEFUL_BINDING_BYTES, PORTABLE_MAX_SOURCES};
+use null3d_render::light_tables;
 use null3d_render::materials::{feature, flag, param};
 use null3d_render::meshes::MAX_BUFFER_BYTES;
 use null3d_render::output::{Antialias, ToneMapping};
@@ -317,7 +318,20 @@ pub mod post_value {
 /// in every frame takes its numbers this way, and only whole numbers as arguments.
 pub mod call_value {
     /// The numbers in the block: as many as the setter with the most numbers takes.
-    pub const COUNT: u32 = 11;
+    pub const COUNT: u32 = 12;
+}
+
+/// The places of the local fog volumes' values in the block that `fogVolumeValues` gives:
+/// 32-bit floats that TypeScript writes before it calls `setFogVolumes`. The first float is the
+/// count, then sixteen floats for each volume: center xyz, density, half extents xyz, softness,
+/// linear color rgb, noise amount, noise scale, drift xyz.
+pub mod fog_volume_value {
+    /// The most volumes a scene may set.
+    pub const MAX: u32 = 8;
+    /// The floats of one volume.
+    pub const STRIDE: u32 = 16;
+    /// The floats in the block.
+    pub const COUNT: u32 = 1 + MAX * STRIDE;
 }
 
 /// The places of the environment's values in the block that `environmentValues` gives: 32-bit
@@ -353,8 +367,12 @@ pub mod light_probe_value {
     /// 1 where the probes see some of the sky, so the environment lights what lies past the grid's
     /// box, and 0 where they see none and the edge probes light it.
     pub const SEES_SKY: u32 = 12;
+    /// The factor of the light that a live grid's bake took from lamps and glowing surfaces.
+    pub const LAMP_INTENSITY: u32 = 13;
+    /// 1 where the probes hold the light of more than one bounce, and 0 where they hold one.
+    pub const LATER_BOUNCES: u32 = 14;
     /// The values in the block.
-    pub const COUNT: u32 = 13;
+    pub const COUNT: u32 = 15;
 }
 
 /// The places of the background's values in the block that `backgroundValues` gives: 32-bit floats
@@ -968,6 +986,11 @@ pub fn typescript() -> String {
             ],
         ),
         ("LAYERS", &[("DEFAULT", DEFAULT_LAYERS)]),
+        // The layer of the light tables that holds the first reflection probe's map.
+        (
+            "PROBE_MAP",
+            &[("FIRST_LAYER", light_tables::FIRST_IMAGE_LAYER)],
+        ),
         (
             "CAPSULE",
             &[
@@ -1448,6 +1471,9 @@ pub fn typescript() -> String {
                 ("NORMAL_SCALE", param::NORMAL_SCALE as u32),
                 ("OCCLUSION_STRENGTH", param::OCCLUSION_STRENGTH as u32),
                 ("OCCLUSION_DIRECT", param::OCCLUSION_DIRECT as u32),
+                ("HEX_TILING_STRENGTH", param::HEX_TILING_STRENGTH as u32),
+                ("HEX_TILING_SCALE", param::HEX_TILING_SCALE as u32),
+                ("SURFACE_MASKS", param::SURFACE_MASKS as u32),
                 ("LIGHT_MAP_INTENSITY", param::LIGHT_MAP_INTENSITY as u32),
                 (
                     "LIGHT_MAP_MIN_RADIANCE",
@@ -1473,6 +1499,7 @@ pub fn typescript() -> String {
                     param::DIFFUSE_TRANSMISSION_COLOR as u32,
                 ),
                 ("DIFFUSE_TRANSMISSION", param::DIFFUSE_TRANSMISSION as u32),
+                ("SHADOW_TRANSMISSION", param::SHADOW_TRANSMISSION as u32),
                 ("SUBSURFACE_COLOR", param::SUBSURFACE_COLOR as u32),
                 ("SUBSURFACE_RADIUS", param::SUBSURFACE_RADIUS as u32),
                 ("CLEARCOAT", param::CLEARCOAT as u32),
@@ -1501,6 +1528,9 @@ pub fn typescript() -> String {
                 ("DECAL_FADE_START", param::DECAL_FADE_START as u32),
                 ("DECAL_FADE_END", param::DECAL_FADE_END as u32),
                 ("DECAL_EDGE_FADE", param::DECAL_EDGE_FADE as u32),
+                ("DECAL_MODE", param::DECAL_MODE as u32),
+                ("WETNESS", param::WETNESS as u32),
+                ("WETNESS_PACKED", param::WETNESS_PACKED as u32),
             ],
         ),
         // The custom effects that `setEffect` takes, and the floats of each one's uniforms, which
@@ -1619,6 +1649,14 @@ pub fn typescript() -> String {
         ),
         ("CALL_VALUE", &[("COUNT", call_value::COUNT)]),
         (
+            "FOG_VOLUME_VALUE",
+            &[
+                ("MAX", fog_volume_value::MAX),
+                ("STRIDE", fog_volume_value::STRIDE),
+                ("COUNT", fog_volume_value::COUNT),
+            ],
+        ),
+        (
             "ENVIRONMENT_VALUE",
             &[
                 ("INTENSITY", environment_value::INTENSITY),
@@ -1637,6 +1675,8 @@ pub fn typescript() -> String {
                 ("ENVIRONMENT_WEIGHT", light_probe_value::ENVIRONMENT_WEIGHT),
                 ("LIVE_BOUNCE", light_probe_value::LIVE_BOUNCE),
                 ("SEES_SKY", light_probe_value::SEES_SKY),
+                ("LAMP_INTENSITY", light_probe_value::LAMP_INTENSITY),
+                ("LATER_BOUNCES", light_probe_value::LATER_BOUNCES),
                 ("COUNT", light_probe_value::COUNT),
             ],
         ),

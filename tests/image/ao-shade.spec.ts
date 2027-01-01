@@ -26,7 +26,14 @@
 //   lens, one dark tap must not spread over the blades around it.
 // - In narrow gaps between tiles. The floor of a gap a texel or two wide has no neighbor on its own
 //   surface either, but it lies behind its neighbors, and the tiles do hide the sky from it.
+// - Beside thin posts before a wall, at several distances from it. Each depth sample stands for a
+//   slab, so a post hides the sky only as far behind it as a slab is deep: the wall far behind a
+//   post keeps its light, where a search that treats the post as solid far back draws a dark halo.
+// - On a wall just above a floor at a low camera angle. The search samples the depth copy along
+//   lines on the screen, and the floor seen almost along its length shows as a thin band of
+//   texels. Slabs leave gaps of sky between the samples there, which joined samples must fill.
 import { expect, type Page, test } from '@playwright/test';
+import { SOFTWARE_GPU } from '../lib/matrix.ts';
 import { testInOwnBrowser } from '../lib/own-browser.ts';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -34,6 +41,11 @@ import { IMAGE_RUNS } from './manifest.ts';
 test.describe.configure({ mode: 'parallel' });
 
 const TIERS = ['webgpu', 'compat', 'webgl2'];
+/**
+ * The paths that draw a scene whose fault lies in the shader's text alone. Compatibility mode runs
+ * WebGPU's text, so the software GPU leaves it out.
+ */
+const TEXT_TIERS = SOFTWARE_GPU ? ['webgpu', 'webgl2'] : TIERS;
 
 /**
  * How much more occlusion may darken an edge pixel than the pixel one in from the edge, as the
@@ -70,13 +82,12 @@ const OPEN_MOST = 0.002;
 
 /**
  * The bounds of the large sphere's contact shade, as a share of the light there, for each of the
- * scene's settings. three.js's GTAOPass darkens the same area by 8.6% and 14.3%, and the shipped
- * denoise keeps about two thirds of that, so the bounds follow the shipped look rather than
- * three.js's.
+ * scene's settings. three.js's GTAOPass darkens the same area by 8.6% and 14.3%, and the bounds
+ * follow the engine's shipped look: the search's slabs and its denoise keep about 5% and 13% there.
  */
 const CONTACT: Record<string, [number, number]> = {
-	'ao-default': [0.05, 0.08],
-	'ao-wide': [0.08, 0.12],
+	'ao-default': [0.035, 0.065],
+	'ao-wide': [0.11, 0.155],
 };
 
 /** The low pictures' sizes, one or two pixels wide or high, and the most that occlusion may darken any pixel of them. */
@@ -94,19 +105,56 @@ const PAGE_MS = 55_000;
 const LOW_PAGE_MS = 50_000;
 /** The first row below which the field fills the picture. */
 const FIELD_TOP = 180;
-/** How much darker than the plain ground a pixel is a dot, in levels of the mean of its channels. */
+/**
+ * How much darker than the plain ground a pixel is a dot, and darker than the ground around it by
+ * as much, in levels of the mean of its channels.
+ */
 const BLADE_DOT = 5;
 /**
- * The most pixels of the field that may be dots: a tenth of those that show where each blade hides
- * itself.
+ * The most pixels of the field that may be dots. A blade narrower than a texel leaves a dot where
+ * its false normal makes it hide itself, a few pixels darker than the ground two away around it;
+ * the blades' own shade changes over several texels, so a dot is darker than its own ground around
+ * it by more than `BLADE_DOT`.
  */
 const MOST_BLADE_DOTS = 150;
-/** The share of its light that occlusion takes from the thick field, and how far it may stray. */
-const THICK_SHADE = 0.347;
+/**
+ * The share of its light that occlusion takes from the thick field, and how far it may stray. The
+ * slab search of D-518 darkens a thick field less than the old three.js search whose bound is 0.347:
+ * the merged look tree measures 0.2729, 0.2734 and 0.2733 on WebGPU, compatibility mode and WebGL2.
+ */
+const THICK_SHADE = 0.273;
 const THICK_STRAY = 0.04;
 /** How much darker a pixel is where a dark tap spread over blades, in levels, and the most of them. */
 const BLOT = 60;
 const MOST_BLOTS = 8;
+/** Thin posts before a wall at three distances, and a wall just above a floor at a low camera angle. */
+const POSTS = 'tests/pages/sketches/ao-posts-sketch.ts';
+const FLAT = 'tests/pages/sketches/ao-flat-sketch.ts';
+/**
+ * The least share of its light that the wall keeps 2 cm beside each post, by the post's front's
+ * distance before the wall, in meters: 0.1, 0.2 and 0.3.
+ */
+const POST_LEAST: readonly (readonly [number, number])[] = [
+	[0.1, 0.7],
+	[0.2, 0.84],
+	[0.3, 0.93],
+];
+/** The least and the most shade on the wall, by the height above the floor of the point it reads. */
+const FLAT_SHADE: Record<string, readonly [number, number]> = {
+	'0.03': [0.35, 0.46],
+	'0.1': [0.11, 0.24],
+};
+/** The seven pixels across the middle of the low wall's picture. */
+const FLAT_MIDDLE = ({ width, height }: Image): Area => ({
+	x0: width / 2 - 3,
+	y0: height / 2 - 3,
+	x1: width / 2 + 3,
+	y1: height / 2 + 3,
+});
+/** The size of the posts' and the low wall's pictures, which their bounds were measured at. */
+const SHAPE_SIZE = [1600, 900] as const;
+/** The wait for one page of the posts or the low wall. */
+const SHAPE_PAGE_MS = 60_000;
 
 /** Tiles with narrow gaps between them, and the width of each gap in pixels, from the left. */
 const GAPS = 'tests/pages/sketches/ao-gaps-sketch.ts';
@@ -187,6 +235,60 @@ function edgeDots(plain: Image, occluded: Image): string[] {
 		if (darkening(width - 1, y) - darkening(width - 2, y) > JUMP) dots.push(`${width - 1},${y}`);
 	}
 	return dots;
+}
+
+/**
+ * The pixels of `area` that are dots: darker than the plain ground by more than `levels`, and that
+ * much darker again than the pixels two away in each of the four directions.
+ */
+function dotsIn(plain: Image, occluded: Image, area: Area, levels: number): number {
+	const darkening = (x: number, y: number) => light(plain, x, y) - light(occluded, x, y);
+	let count = 0;
+	for (let y = area.y0 + 2; y <= area.y1 - 2; y++)
+		for (let x = area.x0 + 2; x <= area.x1 - 2; x++) {
+			const here = darkening(x, y);
+			if (here <= levels) continue;
+			const around = Math.max(
+				darkening(x + 2, y),
+				darkening(x - 2, y),
+				darkening(x, y + 2),
+				darkening(x, y - 2),
+			);
+			if (here - around > levels) count++;
+		}
+	return count;
+}
+
+/** The mean share of its light that each pixel of `area` keeps where occlusion draws. */
+function keptShare(plain: Image, occluded: Image, area: Area): number {
+	let sum = 0;
+	let count = 0;
+	for (let y = area.y0; y <= area.y1; y++)
+		for (let x = area.x0; x <= area.x1; x++) {
+			sum += linearLight(occluded, x, y) / Math.max(linearLight(plain, x, y), 1e-6);
+			count++;
+		}
+	return sum / count;
+}
+
+/**
+ * The share of its light that the wall keeps 2 cm beside the screen edge of post `k`, counted from
+ * the left. The posts sketch stands three posts' fronts 0.1, 0.2 and 0.3 m before the wall, seen by
+ * a perspective camera 3 m from the wall with a 50 degree field of view.
+ */
+function postKept(plain: Image, occluded: Image, k: number): number {
+	const fronts = [0.1, 0.2, 0.3];
+	const front = fronts[k] ?? 0.25;
+	const side = k === 0 ? -1 : 1;
+	const perPixel = (2 * 3 * Math.tan((25 * Math.PI) / 180)) / plain.height;
+	const edge = ((k - 1) * 0.9 + side * 0.02) * (3 / (3 - front));
+	const x = Math.round((edge + side * 0.02) / perPixel + plain.width / 2);
+	return keptShare(plain, occluded, {
+		x0: x - 1,
+		y0: plain.height / 2 - 20,
+		x1: x + 2,
+		y1: plain.height / 2 + 20,
+	});
 }
 
 /** The mean share of its light that occlusion takes from each pixel of `area`. */
@@ -321,8 +423,13 @@ function meanShade(plain: Image, occluded: Image, area: Area): number {
 	return sum / ((area.x1 - area.x0 + 1) * (area.y1 - area.y0 + 1));
 }
 
-const sketchPath = (sketch: string, tier: string, query: string): string =>
-	`/tests/pages/image.html?gpu=${tier}&hold=0&preset=high&size=${BLADES_SIZE.join('x')}&sketch=${encodeURIComponent(`/${sketch}?${query}`)}`;
+const sketchPath = (
+	sketch: string,
+	tier: string,
+	query: string,
+	size: readonly [number, number] = BLADES_SIZE,
+): string =>
+	`/tests/pages/image.html?gpu=${tier}&hold=0&preset=high&size=${size.join('x')}&sketch=${encodeURIComponent(`/${sketch}?${query}`)}`;
 
 for (const tier of TIERS) {
 	const bladesField: Area = {
@@ -337,7 +444,7 @@ for (const tier of TIERS) {
 			test.setTimeout(2 * BLADES_PAGE_MS);
 			const plain = await imageOf(page, sketchPath(BLADES, tier, ''), BLADES_PAGE_MS);
 			const occluded = await imageOf(page, sketchPath(BLADES, tier, 'ao'), BLADES_PAGE_MS);
-			const dots = darkened(plain, occluded, bladesField, BLADE_DOT);
+			const dots = dotsIn(plain, occluded, bladesField, BLADE_DOT);
 			console.log(`BLADES dots ${tier}: ${dots} dots`);
 			expect.soft(dots, 'dark dots on open ground').toBeLessThanOrEqual(MOST_BLADE_DOTS);
 		},
@@ -472,4 +579,45 @@ for (const tier of TIERS) {
 			}
 		},
 	);
+}
+
+for (const tier of TEXT_TIERS) {
+	testInOwnBrowser(
+		`ambient occlusion keeps the wall behind thin posts light on ${tier}`,
+		async ({ page }) => {
+			test.setTimeout(2 * SHAPE_PAGE_MS);
+			const plain = await imageOf(page, sketchPath(POSTS, tier, '', SHAPE_SIZE), SHAPE_PAGE_MS);
+			const occluded = await imageOf(
+				page,
+				sketchPath(POSTS, tier, 'ao', SHAPE_SIZE),
+				SHAPE_PAGE_MS,
+			);
+			for (const [k, [front, least]] of POST_LEAST.entries())
+				expect
+					.soft(
+						Number(postKept(plain, occluded, k).toFixed(4)),
+						`the wall 2 cm beside the post ${front} m before it`,
+					)
+					.toBeGreaterThanOrEqual(least);
+		},
+	);
+
+	for (const [gap, [least, most]] of Object.entries(FLAT_SHADE))
+		testInOwnBrowser(
+			`ambient occlusion shades a wall ${gap} m above a floor at a low camera angle on ${tier}`,
+			async ({ page }) => {
+				test.setTimeout(2 * SHAPE_PAGE_MS);
+				const [plain, occluded] = [
+					await imageOf(page, sketchPath(FLAT, tier, `gap=${gap}`, SHAPE_SIZE), SHAPE_PAGE_MS),
+					await imageOf(page, sketchPath(FLAT, tier, `ao&gap=${gap}`, SHAPE_SIZE), SHAPE_PAGE_MS),
+				];
+				const taken = Number((1 - keptShare(plain, occluded, FLAT_MIDDLE(plain))).toFixed(4));
+				expect
+					.soft(taken, `the shade of the wall ${gap} m above the floor`)
+					.toBeGreaterThanOrEqual(least);
+				expect
+					.soft(taken, `the shade of the wall ${gap} m above the floor`)
+					.toBeLessThanOrEqual(most);
+			},
+		);
 }

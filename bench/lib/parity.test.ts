@@ -377,8 +377,6 @@ describe('feature scenes', () => {
 			'shadows',
 			'bloom-soft',
 			'bloom-strong',
-			'ao-default',
-			'ao-wide',
 			'lut-vignette',
 			'outline-plain',
 			'outline-hidden',

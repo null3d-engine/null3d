@@ -171,6 +171,12 @@ export interface CoreDevice extends SceneOutput {
 	 */
 	directDraws: boolean;
 	/**
+	 * False when ?unseen=off restores the earlier WebGPU draw lists: every bucket in each view's
+	 * bundles, and the direct path's level-only skip of count 0. Pages compare what leaving the
+	 * unseen buckets out saves.
+	 */
+	leaveOutUnseen: boolean;
+	/**
 	 * True when the device's reported names say that the browser draws on the CPU, which keeps the
 	 * whole render scale once a step below it failed (D-237).
 	 */
@@ -304,6 +310,7 @@ export type DeviceOptions = Pick<
 	| 'freshShaders'
 	| 'compression'
 	| 'cells'
+	| 'unseen'
 	| 'join'
 	| 'prepassColor'
 	| 'mirrorPrepass'
@@ -552,7 +559,9 @@ export function readsVertexTextures(tier: Tier, report: DeviceReport): boolean {
  * the 8-bit path, so tests reach every route. `freshShaders` makes the browser compile every
  * shader again, as on a first visit. `compression` limits the compressed texture families,
  * as on a device with fewer. `cells` off makes the core cull without grid cells, for benchmarks.
- * `derivedCache` off makes every load make its data again, to time the cache against it.
+ * `unseen` off keeps a draw of every bucket in each view's bundles, seen or not, for pages that
+ * compare what leaving the unseen buckets out saves. `derivedCache` off makes every load make its
+ * data again, to time the cache against it.
  */
 export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOptions): CoreDevice {
 	const outputs = {
@@ -573,6 +582,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		motionTargets: motionTargets(tier, report),
 		transparent: options.transparent,
 		cellCulling: options.cells,
+		leaveOutUnseen: options.unseen,
 		joinEffects: options.join,
 		depthPrepass: options.depthPrepass,
 		prepassColor: PREPASS_COLOR_CODES[options.prepassColor ?? 'none'],

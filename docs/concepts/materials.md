@@ -53,7 +53,7 @@ paint.set({ roughness: 0.2, emissive: '#ff4000', emissiveIntensity: 0.5 });
 
 A feature that changes what a shader costs is a variant of the shader, which the engine compiles only for the materials that need it. Other options change the pipeline's state. Either way, the option is fixed when you create the material. The [`shaders.toml`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) manifest lists the variants, and the [`variants.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/variants.ts) and [`pipelines.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pipelines.rs) modules turn the options into a pipeline key.
 
-Texture maps are the exception: [`setMaps`](../api/materials.md#changing-the-maps) changes them in place, and the next frame picks the variant again.
+Texture maps are the exception: [`setMaps`](../api/materials.md#changing-the-maps) changes them in place, and the next frame picks the variant again. Hex tiling is a value too: [`hexTiling`](../api/materials.md#hiding-a-repeating-map) needs no variant, and a material with it off pays no extra map reads. A scene can turn it on and off at run time.
 
 | Option | Where it goes |
 | --- | --- |
@@ -65,7 +65,7 @@ Texture maps are the exception: [`setMaps`](../api/materials.md#changing-the-map
 | `alphaMode: 'blend'`, `blending` | The pipeline's blend state, and the transparent pass |
 | `transmission` | A shader variant that samples a copy of the opaque objects' colors, and the transparent pass |
 | `diffuseTransmission` | A shader variant that lights the surface's back too, and lets that light through to its front |
-| `subsurfaceRadius` | The skin pass, which draws the object again with shaders of its own, and the subsurface blur after the scene |
+| `subsurfaceRadius` | On High and Ultra, the skin pass, which draws the object again with shaders of its own, and the subsurface blur after the scene. Where that blur is off, a pre-integrated lookup in the standard material's shader |
 | A clear coat, a sheen, iridescence or anisotropy | A shader variant that lights the layers above the surface, whose shaders load with the first such material |
 | `bumpMap`, `displacementMap`, `parallax` | A shader variant for each, which bends the normal, moves the vertices or shifts the map reads. The displacement's caster builds draw its shadows. They load on first use |
 | `wireframe` | A line pipeline, and a list of the mesh's edges for each mesh, which takes twice the memory of its triangle indices |

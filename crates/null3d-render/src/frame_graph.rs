@@ -648,6 +648,12 @@ impl PrepassColor {
 /// The shadow atlas of point and spot lights: a depth texture array with one layer per tile,
 /// kept between frames.
 const SHADOW_ATLAS: &str = "shadowAtlas";
+/// The shadow tint map: a color texture array with one layer per cascade and per shadow tile,
+/// kept between frames. Its layers hold the color that each shadow caster lets through.
+const SHADOW_TINT: &str = "shadowTint";
+/// The most texels on a side of a layer of the shadow tint map, whichever shadow maps the preset
+/// gives.
+const SHADOW_TINT_MAX: u32 = 1024;
 /// Ids after the first texture's that the views of layers take: the plan's textures take the ones
 /// below. It is also the most textures of a plan, and the most layers that its passes draw into. It
 /// covers every view of a scene, each of a size of its own and with every texture that a view can
@@ -748,6 +754,9 @@ pub(crate) enum Role {
     LateCull(ViewId),
     /// Draws the depth of a shadow cascade's or a shadow tile's casters, by its view.
     Shadow(ViewId),
+    /// Draws the color that a shadow cascade's or a shadow tile's casters let through, by its
+    /// view.
+    ShadowTint(ViewId),
     /// Keeps the highest casters of the shadow cascades that drew, a bit for each. The graph declares
     /// no pass of it: the builder records it once the frame's last cascade has drawn, in render
     /// passes of its own.
@@ -1531,6 +1540,8 @@ pub(crate) struct FrameGraph {
     shadows: Option<ShadowPasses>,
     /// Each cascade's shadow pass, once the passes are declared.
     shadow_passes: Vec<PassId>,
+    /// True when the frame keeps the shadow tint map and declares its passes.
+    shadow_tint: bool,
     /// The shadow atlas's tile passes, or `None` while no light casts shadows into it.
     tiles: Option<TilePasses>,
     /// True once the passes are declared for the views, the shadows and the shadow map.
@@ -1811,6 +1822,7 @@ impl FrameGraph {
             cascade_format: CascadeDepth::default().format(),
             shadows: None,
             shadow_passes: Vec::new(),
+            shadow_tint: false,
             tiles: None,
             declared: false,
             final_pass: FinalPass::new(ids.final_pass, scene_color, antialias)
@@ -2285,6 +2297,37 @@ impl FrameGraph {
             }
         }
         self.shadows = shadows;
+    }
+
+    /// Turns the shadow tint map and its passes on while some material casts a tinted shadow, for
+    /// the next frames. The passes are declared again only when it changes.
+    pub(crate) fn set_shadow_tint(&mut self, on: bool) {
+        let on = on && self.shadow_map;
+        if on != self.shadow_tint {
+            self.shadow_tint = on;
+            self.declared = false;
+        }
+    }
+
+    /// The shape of the shadow tint map: its layers, the cascades then the tiles, and the texels
+    /// on each side of a layer, while the map is on and some light casts shadows.
+    fn tint_shape(&self) -> Option<(u32, u32)> {
+        if !self.shadow_map || !self.shadow_tint {
+            return None;
+        }
+        let cascades = self.shadows.map_or(0, |s| s.cascades);
+        let tiles = self.tiles.map_or(0, |t| t.tiles);
+        if cascades + tiles == 0 {
+            return None;
+        }
+        let mut size = 1u32;
+        if let Some(s) = self.shadows {
+            size = size.max(s.map_size.min(SHADOW_TINT_MAX));
+        }
+        if let Some(t) = self.tiles {
+            size = size.max(t.size.min(SHADOW_TINT_MAX));
+        }
+        Some(((cascades + tiles).max(1), size.max(1)))
     }
 
     /// Sets the shadow atlas's tile passes for the next frames, or none. A new tile count or size
@@ -3987,6 +4030,14 @@ impl FrameGraph {
                 height: size,
             };
             self.graph.keep(SHADOW_ATLAS, atlas, size);
+            if let Some((layers, size)) = self.tint_shape() {
+                let tint = Target::color(format::RGBA8_UNORM).layers(layers).array();
+                let size = Size::Fixed {
+                    width: size,
+                    height: size,
+                };
+                self.graph.keep(SHADOW_TINT, tint, size);
+            }
         }
         if (self.ssr_draws() || self.bounce_draws()) && !views.is_empty() {
             // Screen-space reflections and bounce light read the color copy that the frame before
@@ -4255,6 +4306,9 @@ impl FrameGraph {
             }
             if self.shadow_map {
                 pass = pass.reads(SHADOW_MAP).reads(SHADOW_ATLAS);
+            }
+            if self.tint_shape().is_some() {
+                pass = pass.reads(SHADOW_TINT);
             }
             let history = (self.cloud_views().iter()).position(|&kept| kept == Some(id));
             if let Some(place) = history.filter(|_| self.clouds_declared) {
@@ -5671,6 +5725,27 @@ impl FrameGraph {
             }
             let pass = self.add(pass, Role::Shadow(view));
             self.shadow_passes.push(pass);
+            if let Some((_, tint_size)) = self.tint_shape() {
+                let mut tint = Pass::new(numbered("ShadowTint", cascade), PassKind::Shadow)
+                    .size(Size::Fixed {
+                        width: tint_size,
+                        height: tint_size,
+                    })
+                    .layers(shadows.layers)
+                    .creates(
+                        numbered("ShadowTintDepth", cascade),
+                        Target::depth(format::DEPTH32_FLOAT),
+                    )
+                    .writes_layer(SHADOW_TINT, cascade as u32);
+                if self.gpu_culling {
+                    tint = tint.reads(SHADOW_VISIBLE[cascade]);
+                }
+                if self.skins() {
+                    tint = tint.reads(SKINNED);
+                }
+                tint = self.reads_views(tint, self.drawn_views.casters & self.material_views);
+                self.add(tint, Role::ShadowTint(view));
+            }
         }
     }
 
@@ -5699,6 +5774,27 @@ impl FrameGraph {
             }
             pass = self.reads_views(pass, self.drawn_views.casters & self.material_views);
             self.add(pass, Role::Shadow(view));
+            if let Some((_, tint_size)) = self.tint_shape() {
+                let first = self.shadows.map_or(0, |s| s.cascades);
+                let mut tint = Pass::new(numbered("ShadowTintTile", tile), PassKind::Shadow)
+                    .size(Size::Fixed {
+                        width: tint_size,
+                        height: tint_size,
+                    })
+                    .creates(
+                        numbered("ShadowTintDepthTile", tile),
+                        Target::depth(format::DEPTH32_FLOAT),
+                    )
+                    .writes_layer(SHADOW_TINT, first + tile as u32);
+                if self.gpu_culling {
+                    tint = tint.reads(numbered("tileVisible", tile));
+                }
+                if self.skins() {
+                    tint = tint.reads(SKINNED);
+                }
+                tint = self.reads_views(tint, self.drawn_views.casters & self.material_views);
+                self.add(tint, Role::ShadowTint(view));
+            }
         }
     }
 
@@ -7216,6 +7312,7 @@ impl FrameGraph {
     /// to the moment store and the colour sum, the depth copy to the scene depth, and the
     /// anti-aliasing's three steps to their images. It makes the two lookup tables at the layer's
     /// first use.
+    #[optimize(size)]
     fn bind_moment(
         &mut self,
         list: &mut DrawList,
@@ -7881,7 +7978,7 @@ impl FrameGraph {
                 match self.roles[pass.index()] {
                     // The still casters of the next cascade draw between two cascades.
                     Role::StillShadow(_) => true,
-                    Role::Shadow(view) => view.cascade_index().is_some(),
+                    Role::Shadow(view) | Role::ShadowTint(view) => view.cascade_index().is_some(),
                     _ => false,
                 }
             });
@@ -8061,6 +8158,7 @@ impl FrameGraph {
                                 | Role::Moment
                                 | Role::MomentColour
                                 | Role::Pick
+                                | Role::ShadowTint(_)
                         )
                     });
                     let clear = if masks {
@@ -8337,7 +8435,7 @@ impl FrameGraph {
             Role::Occluders(view_id) => (P::Occluders, view(view_id)),
             Role::Pyramid(view_id) => (P::Pyramid, view(view_id)),
             Role::LateCull(view_id) => (P::LateCull, view(view_id)),
-            Role::Shadow(view_id) => match view_id.cascade_index() {
+            Role::Shadow(view_id) | Role::ShadowTint(view_id) => match view_id.cascade_index() {
                 Some(cascade) => (P::ShadowCascade, cascade as u32),
                 None => {
                     let tile = view_id.tile_index().unwrap_or_default() as u32;
@@ -8654,6 +8752,15 @@ impl FrameGraph {
         self.made_id(SHADOW_ATLAS)
     }
 
+    /// The draw list's id of the shadow tint map, which frame groups bind, or `None` while no
+    /// material casts a tinted shadow. Valid once the frame's prepare made the plan's textures.
+    pub(crate) fn shadow_tint_map(&self) -> Option<u32> {
+        self.tint_shape()?;
+        let plan = self.graph.plan()?;
+        let surface = plan.texture_of(self.graph.find_resource(SHADOW_TINT)?)?;
+        Some(self.texture_id(surface))
+    }
+
     /// Binds the copy of each view whose copy runs to the texture of the view's image.
     fn bind_view_copies(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         if self.view_copies.is_none() {
@@ -8894,6 +9001,7 @@ fn role_view_of(role: Role) -> Option<ViewId> {
         | Role::Pyramid(view)
         | Role::LateCull(view)
         | Role::Shadow(view)
+        | Role::ShadowTint(view)
         | Role::StillShadow(view)
         | Role::Transparent(view)
         | Role::ViewCopy(view)
@@ -8925,7 +9033,7 @@ fn role_scope(role: Role) -> u32 {
         Role::Occluders(view) => scope::of(scope::OCCLUDERS, view.index() as u32),
         Role::Pyramid(view) => scope::of(scope::PYRAMID, view.index() as u32),
         Role::LateCull(view) => scope::of(scope::LATE_CULL, view.index() as u32),
-        Role::Shadow(view) | Role::StillShadow(view) => {
+        Role::Shadow(view) | Role::ShadowTint(view) | Role::StillShadow(view) => {
             scope::of(scope::SHADOW, view.index() as u32)
         }
         Role::SunReach(cascades) => {

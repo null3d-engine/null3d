@@ -100,6 +100,11 @@ export const SETTING_DOCS: {
 		page: 'concepts/shadows.md#soft-edges-that-follow-the-distance',
 		print: (value) => (value === 0 ? 'off' : String(value)),
 	},
+	landShadowSteps: {
+		label: 'Height-map shadow steps',
+		page: 'concepts/shadows.md#shadows-from-a-height-map',
+		print: (value) => (value === 0 ? 'off' : String(value)),
+	},
 	farCascadeInterval: {
 		label: 'Far cascade updates',
 		page: 'concepts/shadows.md#update-rates',
@@ -178,9 +183,9 @@ export const SETTING_DOCS: {
 		print: (value) => (Number(value) > 0 ? `${value} taps` : 'off'),
 	},
 	subsurfaceSamples: {
-		label: 'Subsurface blur of skin',
+		label: 'Subsurface light under the surface',
 		page: 'api/material-layers.md#light-under-the-surface',
-		print: (value) => (Number(value) > 0 ? `${value} taps each way` : 'off'),
+		print: (value) => (Number(value) > 0 ? `${value} taps each way` : 'lookup form'),
 	},
 	ssrScale: {
 		label: 'Screen-space reflections',

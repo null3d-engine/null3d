@@ -3,7 +3,13 @@
 // and the retaining walls stand free of soil, trees and roads. Loose stones and the rock of the
 // banks reach into the ground, and scrub grows on the rock's ledges. The harbour stays deep at its quay.
 import { describe, expect, it } from 'bun:test';
-import { type Vec3, vec3 } from '@null3d/engine';
+import {
+	type Material,
+	type SketchContext,
+	type StandardValues,
+	type Vec3,
+	vec3,
+} from '@null3d/engine';
 import { hewnBlock, isCap, mortarBed, STONE_FORMS, wallStones } from './capstones';
 import { cliffPatch, ledgeScrub } from './cliff-shape';
 import { QUAY_FROM, QUAY_TO, quayWallZ, SEA_LEVEL } from './island';
@@ -28,6 +34,7 @@ import {
 	cutStones,
 	gardenFootScrub,
 	harbourStone,
+	hexByQuality,
 	knobPlan,
 	lowestOver,
 	onRetainingWall,
@@ -268,5 +275,35 @@ describe('the stones and the rock of the banks', () => {
 		const spots = ledgeScrub(onRetainingWall());
 		expect(spots.length).toBeGreaterThan(100);
 		for (const { x, y, z } of spots) expect(y).toBeGreaterThan(groundHeight(x, z) - 0.2);
+	});
+});
+
+describe('the tiled surfaces’ hex tiling', () => {
+	it('turns it off at Low and the governor’s lowest tier, and on otherwise', () => {
+		const changes: unknown[] = [];
+		const material = {
+			set: (options: unknown) => changes.push(options),
+		} as unknown as Material<StandardValues>;
+		let report: ((quality: { preset: string; governor: { lowest: boolean } }) => void) | undefined;
+		const quality = {
+			preset: 'high',
+			governor: { lowest: false },
+			onChange: (handler: typeof report) => {
+				report = handler;
+				return () => {};
+			},
+		};
+		hexByQuality({ quality } as unknown as Pick<SketchContext, 'quality'>, material);
+		expect(changes).toEqual([{ hexTiling: true }]);
+		report?.({ preset: 'low', governor: { lowest: false } });
+		expect(changes.at(-1)).toEqual({ hexTiling: false });
+		report?.({ preset: 'high', governor: { lowest: true } });
+		expect(changes.at(-1)).toEqual({ hexTiling: false });
+		report?.({ preset: 'medium', governor: { lowest: false } });
+		expect(changes.at(-1)).toEqual({ hexTiling: true });
+		// A cost run leaves it out on every preset.
+		hexByQuality({ quality } as unknown as Pick<SketchContext, 'quality'>, material, false);
+		report?.({ preset: 'ultra', governor: { lowest: false } });
+		expect(changes.at(-1)).toEqual({ hexTiling: false });
 	});
 });

@@ -691,6 +691,12 @@ impl Culling {
                 detail.cards.to_bits(),
                 detail.bounds.to_bits(),
             ],
+            card_extra: [
+                detail.camera_cards.to_bits(),
+                u32::from(detail.card_texels),
+                u32::from(detail.lower_cards),
+                detail.card_pixels.to_bits(),
+            ],
             order_list: order_list_word(orders, drawn, buffers.occlusion),
             _pad: [0; 3],
         };

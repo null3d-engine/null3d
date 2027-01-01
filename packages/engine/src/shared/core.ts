@@ -51,6 +51,7 @@ export interface CoreGlue extends CoreErrors {
 		gpuOcclusion: boolean,
 		directDraws: boolean,
 		shadowDepthBits: number,
+		leaveOutUnseen: boolean,
 	): number;
 	/**
 	 * Counts the frame chunk that job worker `index` held when its loop failed as done and as
@@ -822,6 +823,15 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setCloudShadows(own: boolean): number;
 	/**
+	 * Sets the terrain height map that casts the far sun shadow past the last cascade: `size`
+	 * meters along each side centered on the origin, `resolution` samples along each side, the
+	 * share `intensity` of the shadow that the sun draws, and `heights` row by row from the ground's
+	 * low z corner. Returns 0 when it takes the map.
+	 */
+	setHeightMap(size: number, resolution: number, intensity: number, heights: Float32Array): number;
+	/** Clears the terrain height map that casts the far sun shadow. */
+	clearHeightMap(): number;
+	/**
 	 * 1 while a reflection probe waits for its first capture or for one that a recapture asked
 	 * for, and 0 otherwise.
 	 */
@@ -1196,7 +1206,7 @@ export interface CoreGlue extends CoreErrors {
 	 * that a later plan replaced, so the thread that draws skips it.
 	 */
 	planEpoch(): number;
-	/** The taps of each step of the subsurface blur, from the next frame on: 0 draws none. */
+	/** The taps of each step of the subsurface blur, from the next frame on: 0 draws no blur and lets the lookup draw. */
 	setSubsurfaceTaps(taps: number): number;
 	/**
 	 * Temporal anti-aliasing, a prototype: the history's share in thousandths, 0 for off, whether
@@ -1471,10 +1481,11 @@ export interface CoreGlue extends CoreErrors {
 	 * The shadow filter's texels on each side, 3 or 5, the frames between two draws of a far
 	 * shadow cascade, from 1 to 8, whether a far cascade draws out of turn to follow a moving
 	 * caster, the taps of the disc that blends the soft edges of a light with an angular size, or
-	 * 0 for none, and whether the cascades keep their still casters in a map of their own, from the
-	 * next frame on. The call values give the share of each cascade's length over which it blends
-	 * into the next, from 0 to 0.5, and the MiB that the shadow maps may take together before the
-	 * cascades keep no still casters, or `Infinity` for no limit.
+	 * 0 for none, whether the cascades keep their still casters in a map of their own, and the
+	 * trace steps of each height-map far shadow ray, from the next frame on. The call values give
+	 * the share of each cascade's length over which it blends into the next, from 0 to 0.5, and the
+	 * MiB that the shadow maps may take together before the cascades keep no still casters, or
+	 * `Infinity` for no limit.
 	 */
 	setShadowQuality(
 		filter: number,
@@ -1482,6 +1493,7 @@ export interface CoreGlue extends CoreErrors {
 		followMovers: boolean,
 		softTaps: number,
 		keepStill: boolean,
+		landSteps: number,
 	): number;
 	/**
 	 * How objects and batches pick their meshes' levels of detail, from the next frame on. The call
@@ -1539,6 +1551,10 @@ export interface CoreGlue extends CoreErrors {
 	 * density.
 	 */
 	setFogVolume(on: boolean): number;
+	/** The address of the local fog volumes' block, which a sketch's `setFog` writes. */
+	fogVolumeValues(): number;
+	/** Sets the scene's first `count` local fog volumes from that block, from the next frame on. */
+	setFogVolumes(count: number): number;
 	/** The slices of the volumetric fog's grid, from the next frame on: 0 draws none. */
 	setFogSlices(slices: number): number;
 	/** The governor's halvings of the slices that each frame draws of the volumetric fog's grid. */
@@ -1825,6 +1841,8 @@ export const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'captureReflectionProbe',
 	'setProbeSize',
 	'setCloudShadows',
+	'setHeightMap',
+	'clearHeightMap',
 	'probesWaiting',
 	'lightImagesWaiting',
 	'probeGenerator',
@@ -1982,6 +2000,8 @@ export const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setSkyLayer',
 	'setFog',
 	'setFogVolume',
+	'fogVolumeValues',
+	'setFogVolumes',
 	'setFogSlices',
 	'setFogHalvings',
 	'setDebugView',

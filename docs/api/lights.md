@@ -130,6 +130,7 @@ export default defineSketch(({ scene, materials, geometry }) => {
 ```
 
 - The intensity is the brightness of the light's surface, in nits. A larger light of the same intensity gives more light.
+- On a rough surface, a rectangle or tube light uses the sun's rough diffuse rule, averaged over the light ([Rough surfaces](materials.md#rough-surfaces)). Its diffuse light leaves out the share that the surface's shine reflects.
 - A rectangle light's light leaves the side that its -Z axis points to. Surfaces behind it get none. `width` runs along its X axis and `height` along its Y axis, and both default to 1 meter.
 - A tube light shines all around. `length` runs along its -Z axis, and defaults to 1 meter. `radius` defaults to 0.025 meters, a thin neon tube. The ends of the tube add no light, which a thin tube does not show.
 - Area lights need a `range`, as point and spot lights do. The light fades to nothing at the range from the light's middle. Pick the distance where the light no longer matters.
@@ -238,7 +239,7 @@ The `distance` default is `'auto'`. The engine follows the farthest surface that
 
 Pass a number to fix it, as a port of a scene with its own shadow distance does. See [Shadows](../concepts/shadows.md#settings).
 
-Spot and point lights cast shadows with `castShadows` too. Their `shadow` option and `setShadow` take the biases and `intensity` alone:
+Spot and point lights cast shadows with `castShadows` too. Their `shadow` option and `setShadow` take the biases, `intensity` and `angularSize`:
 
 ```ts
 const lamp = scene.createSpotLight({
@@ -247,9 +248,11 @@ const lamp = scene.createSpotLight({
   range: 15,
   intensity: 80,
   castShadows: true,
-  shadow: { bias: 0.02 },
+  shadow: { bias: 0.02, angularSize: 0.06 },
 });
 ```
+
+`angularSize` on a spot or point light is the angle in radians across its glowing part, from 0 to 0.2, as seen from a surface it lights; 0, the default, keeps the fixed filter. A 0.2 m globe 3 m away is about 0.067 rad. Above 0 each shadow edge widens with the gap to the caster, and the quality setting `softShadowSamples` sets the taps, with 0 on Low keeping the fixed filter. [Shadows](../concepts/shadows.md#soft-edges-that-follow-the-distance) gives the limits and the look.
 
 Point lights cast them where the quality preset's `pointLightShadows` is on, as on High and Ultra.
 

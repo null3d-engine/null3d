@@ -8,6 +8,8 @@
 import { expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { leafCrown } from '../../../../tests/lib/level-meshes.ts';
+import { CARD_BAND, CARD_FLOOR, CARD_MARGIN, planCards } from '../../levels/cards.js';
 import { EngineError } from '../errors/engine-error';
 import { TEXTURE_OPTION_MAX_ANISOTROPY, TEXTURE_STAT_MAX_SIZE } from '../generated/core';
 import { presetValue, type QualitySettings } from '../quality/presets';
@@ -40,7 +42,7 @@ import { readKtx2Header, transcodedBytes } from './ktx2-file';
 import { CoreMemory } from './memory';
 import type { PrefabMaterialValues } from './prefab';
 import { ResidencyGroups, TextureLoad } from './residency';
-import type { Material, MeshGeometry } from './resources';
+import type { Geometry, Material, MeshGeometry } from './resources';
 import { TextureLoadProgress } from './texture-progress';
 import { type Texture, TextureShare, Textures } from './textures';
 
@@ -1303,7 +1305,7 @@ test("a file's mesh of leaf cards keeps each level's share of its cards, and its
 		materials,
 		base,
 		undefined,
-		[0.7, 0.5],
+		{ size: 1, floor: 0.0625, shares: [0.7, 0.5] },
 	);
 	expect(given).toEqual([
 		[
@@ -1311,6 +1313,106 @@ test("a file's mesh of leaf cards keeps each level's share of its cards, and its
 			{ mesh: cardLevels[1], cards: 0.5, fade: false },
 		],
 	]);
+});
+
+test("a file's card mesh gains the lower levels that a far map or mirror can pick under the floor", () => {
+	const { data, materials } = assetSceneMaterials();
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const crown = leafCrown(160, [4, 3, 4], 0.8, 2);
+	const plan = planCards(crown.positions, crown.indices);
+	if (!plan) throw new Error('the crown did not plan');
+	const oldShares = plan.levels
+		.filter((level) => ((1 - CARD_BAND) * level.share) / CARD_MARGIN ** 2 >= CARD_FLOOR)
+		.map((level) => level.share);
+	expect(plan.widthFloor).toBeLessThan(CARD_FLOOR);
+	expect(oldShares.length).toBeLessThan(plan.levels.length);
+	// Move the fixed pieces far outside the crown's box: the loader's width floor must still come
+	// from the card vertices alone.
+	const filePositions = crown.positions.slice();
+	for (let v = 0; v < plan.record.length / 4; v++)
+		if (plan.record[v * 4 + 3] === 0) filePositions.set([20, 20, 0], v * 3);
+	const min = [0, 1, 2].map((k) =>
+		Math.min(
+			...Array.from(
+				{ length: filePositions.length / 3 },
+				(_, i) => filePositions[i * 3 + k] as number,
+			),
+		),
+	);
+	const max = [0, 1, 2].map((k) =>
+		Math.max(
+			...Array.from(
+				{ length: filePositions.length / 3 },
+				(_, i) => filePositions[i * 3 + k] as number,
+			),
+		),
+	);
+	const card = primitive(ACCESSORS, {
+		material: painted,
+		positions: { array: filePositions, normalized: false },
+		cards: { array: plan.record, normalized: false },
+		indices: crown.indices,
+		min: min as [number, number, number],
+		max: max as [number, number, number],
+	});
+	const base = [card];
+	const levelMeshes = oldShares.map((_, k) => data.meshes.length + k);
+	data.meshes.push(...levelMeshes.map(() => ({ name: 'level', primitives: base }) as MeshData));
+	let given: { mesh: MeshGeometry; cards?: number; fade?: boolean }[] = [];
+	const mesh = {
+		thinsCards: true,
+		setLevels: (set: typeof given) => {
+			given = set;
+		},
+	} as unknown as MeshGeometry;
+	const oldLevels = oldShares.map(() => ({}) as MeshGeometry);
+	const created: Uint32Array[] = [];
+	const geometry = {
+		fromLevel: (_mesh: MeshGeometry, indices: Uint32Array) => {
+			created.push(Uint32Array.from(indices));
+			return { id: created.length } as unknown as MeshGeometry;
+		},
+	} as unknown as Geometry;
+	setFileLevels(
+		[mesh],
+		{ meshes: levelMeshes, errors: oldShares.map((_, k) => 0.1 * (k + 1)) },
+		data,
+		(k) => [oldLevels[k - (levelMeshes[0] as number)] as MeshGeometry],
+		materials,
+		base,
+		undefined,
+		{ size: plan.size, floor: plan.floor, shares: oldShares },
+		geometry,
+	);
+	const extra = given.slice(oldLevels.length);
+	expect(extra.length).toBe(created.length);
+	expect(extra.length).toBeGreaterThan(0);
+	// The loader's lower levels match the planner's own plan for the same crown.
+	for (const [k, item] of extra.entries()) {
+		const planned = plan.levels[oldShares.length + k];
+		expect(planned).toBeDefined();
+		expect(item.cards).toBeCloseTo(planned?.share as number, 5);
+		expect((created[k] as Uint32Array).length).toBe(planned?.indexCount as number);
+	}
+	// The added levels are coarser than the file's last, reach under the fixed floor, and stop at
+	// the crown's width floor.
+	const last = oldShares[oldShares.length - 1] as number;
+	let previous = last;
+	for (const [k, item] of extra.entries()) {
+		const share = item.cards as number;
+		expect(share).toBeLessThan(previous);
+		expect(((1 - CARD_BAND) * share) / CARD_MARGIN ** 2).toBeGreaterThanOrEqual(
+			plan.widthFloor - 1e-9,
+		);
+		expect(((1 - CARD_BAND) * last) / CARD_MARGIN ** 2).toBeGreaterThanOrEqual(CARD_FLOOR);
+		// Each added level holds a shorter leading run of the ranked triangles.
+		expect((created[k] as Uint32Array).length).toBeLessThan(crown.indices.length);
+		if (k > 0)
+			expect((created[k] as Uint32Array).length).toBeLessThan(
+				(created[k - 1] as Uint32Array).length,
+			);
+		previous = share;
+	}
 });
 
 test("each file material's values, in the file's order, make the material that the loader makes", () => {

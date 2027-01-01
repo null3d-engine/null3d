@@ -9,7 +9,7 @@ import {
 	isPipelineList,
 	type ListedCommand,
 	type ListedTemplate,
-	listsSoftSun,
+	lateCodeOf,
 	operandsAfterId,
 	PIPELINE_LIST_LIMIT,
 	type PipelineList,
@@ -60,7 +60,7 @@ describe('the pipeline listing', () => {
 		const listing = new PipelineListing();
 		listing.add(RENDER, command(1, 3, ...renderOperands(5)), 0);
 		listing.add(COMPUTE, command(2, TEMPLATE_CUSTOM_FIRST, 6), 0);
-		const listed = listing.take(false, (template) =>
+		const listed = listing.take(0, (template) =>
 			template === TEMPLATE_CUSTOM_FIRST ? { key: 'material-key', place: 1 } : template,
 		);
 		expect(listed?.list).toEqual(
@@ -68,16 +68,18 @@ describe('the pipeline listing', () => {
 		);
 	});
 
-	it('marks a start whose sun drew soft edges apart from a permutation of the same value', () => {
-		const listed = (permutation: number, softSun: boolean) => {
+	it('marks the code on first use apart from a permutation of the same value', () => {
+		const listed = (permutation: number, lateCode?: number) => {
 			const listing = new PipelineListing();
 			listing.add(COMPUTE, command(9, 4, permutation), 0);
-			return listing.take(softSun)?.list as PipelineList;
+			return listing.take(lateCode)?.list as PipelineList;
 		};
-		expect(listsSoftSun(listed(6, true))).toBe(true);
-		expect(listsSoftSun(listed(0xff, true))).toBe(true);
-		expect(listsSoftSun(listed(6, false))).toBe(false);
-		expect(listsSoftSun(listed(0xff, false))).toBe(false);
+		expect(lateCodeOf(listed(6, 1))).toBe(1);
+		expect(lateCodeOf(listed(0xff, 0x7f))).toBe(0x7f);
+		expect(lateCodeOf(listed(6))).toBe(0);
+		expect(lateCodeOf(listed(6, 0))).toBe(0);
+		expect(lateCodeOf(listed(0xff01))).toBe(0);
+		expect(listed(0xff, 0x7f)?.commands[0]?.operands).toEqual([0xff]);
 	});
 
 	it('reads operands at the command place in a longer list', () => {
@@ -118,7 +120,7 @@ describe('the pipeline listing', () => {
 		listing.add(RENDER, command(1, 3, ...renderOperands(5)), 0);
 		listing.add(COMPUTE, command(2, TEMPLATE_CUSTOM_FIRST, 6), 0);
 		expect(
-			listing.take(false, (template) => (template === TEMPLATE_CUSTOM_FIRST ? undefined : template))
+			listing.take(0, (template) => (template === TEMPLATE_CUSTOM_FIRST ? undefined : template))
 				?.list,
 		).toEqual(pipelineList(render(3, 5)));
 	});
@@ -128,8 +130,8 @@ describe('the pipeline list format', () => {
 	it('accepts whole commands of named templates, and rejects anything else', () => {
 		const list = pipelineList(render(3, 5), compute({ key: 'a', place: 1 }, 6));
 		expect(isPipelineList(list)).toBe(true);
-		expect(isPipelineList({ ...list, softSun: true })).toBe(true);
-		expect(isPipelineList({ ...list, softSun: false })).toBe(false);
+		expect(isPipelineList({ ...list, lateCode: 5 })).toBe(true);
+		expect(isPipelineList({ ...list, lateCode: 256 })).toBe(false);
 		expect(isPipelineList({ commands: [{ ...render(3), operands: [5] }] })).toBe(false);
 		expect(isPipelineList({ commands: [{ ...render(3), template: { key: '', place: 0 } }] })).toBe(
 			false,

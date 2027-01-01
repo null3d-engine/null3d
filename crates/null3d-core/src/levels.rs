@@ -66,10 +66,15 @@
 //! ```
 //!
 //! `size` is the mesh's median card size, in the units of its positions, and `cards` is the
-//! camera's card factor ([`LevelRule::with_cards`]), so `start` is the distance at which a median
-//! card covers the quality's card size in pixels. `distance` is the camera's distance to the
-//! nearest point of the bounds, in every view, so a shadow thins as the leaves it falls from do,
-//! and the near side of a mesh that holds many plants never thins more than its own pixels allow.
+//! view's card factor ([`LevelRule::with_cards`]), so `start` is the distance at which a median
+//! card covers the quality's card size in pixels or texels. `distance` is the camera's distance to
+//! the nearest point of the bounds for the camera and its near cascade, so a shadow thins as the
+//! leaves it falls from do, and the near side of a mesh that holds many plants never thins more
+//! than its own pixels allow. A far cascade of the sun's shadows thins by its own texels and never
+//! keeps more cards than the camera's share, and a far cascade or a mirror may keep fewer than the
+//! mesh's fixed floor: the last keeps down to the share its own texels or pixels ask for, and its
+//! floor is the greater of that and the share the crown's width asks for ([`LevelRule::below_floor`],
+//! [`LevelRule::with_far_cards`]).
 //! The mesh's levels are leading shares of its cards ([`Switch::Cards`]); each draws once the
 //! shader has shrunk every card past its share to nothing, and a copy that draws a level never
 //! keeps more of its cards than the level holds ([`LevelLink::card_share`]).
@@ -121,6 +126,19 @@ const LEAST_FADE: f32 = 1.0e-6;
 /// The smallest distance that the rule compares, in meters. A camera inside a source's bounds
 /// measures this distance, so the source keeps its base level.
 pub const LEAST_DISTANCE: f32 = 1.0e-3;
+
+/// The least keep share of any mesh in the camera's picture: a crown never draws fewer than a
+/// sixteenth of its cards there, each grown four times.
+pub const CARD_FLOOR: f32 = 1.0 / 16.0;
+
+/// The factor by which a kept card grows for its share's cover: the inverse root of the mean
+/// cover of the shrink band per share (`vertex.wgsl`).
+pub const CARD_GROW: f32 = 0.9288;
+
+/// How much wider, in a view's own texels or pixels, a far map's or mirror's grown card may get
+/// than the camera's grown card while the card's outer edge moves by one of those units: the
+/// square root of two over the share of its reach that lies past its growth anchor.
+pub const CARD_OUTLINE_STEP: f32 = 2.357;
 
 /// The share of a bounding sphere's radius that the camera's level distance takes off the distance
 /// to the sphere's center. A level's error is its largest anywhere on the mesh, so measuring to the
@@ -216,14 +234,17 @@ impl Default for DrawRange {
     }
 }
 
-/// How a mesh of leaf cards thins its cards: the median size of a card, and the least share of the
-/// cards that draws. A mesh without cards has a size of 0.
+/// How a mesh of leaf cards thins its cards: the median size of a card, the least share of the
+/// cards that draws in the camera's picture, and the least share that the crown's own width asks
+/// for. A mesh without cards has a size of 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Card {
     /// The median size of a card, in the units of the mesh's positions, 0 for no cards.
     pub size: f32,
-    /// The least share of the cards that draws, at any distance.
+    /// The least share of the cards that draws at any distance in the camera's picture.
     pub floor: f32,
+    /// The least share of the cards that keeps a grown card within the crown's width, at most 1.
+    pub width_floor: f32,
 }
 
 impl Card {
@@ -231,6 +252,7 @@ impl Card {
     pub const NONE: Card = Card {
         size: 0.0,
         floor: 1.0,
+        width_floor: 1.0,
     };
 
     /// Cards that never thin, for a mesh whose vertices hold card records but no measured cards,
@@ -239,6 +261,7 @@ impl Card {
     pub const WHOLE: Card = Card {
         size: 1.0,
         floor: 1.0,
+        width_floor: 1.0,
     };
 
     /// True for a mesh that thins its cards.
@@ -361,8 +384,8 @@ pub enum LightLens {
 
 /// The distances that a view's rule compares for one bounding sphere: the camera's, which
 /// distance bands and levels given by a distance or by coverage read, the one that errors and the
-/// hiding of small bounds read ([`Measure`]), and the camera's distance for leaf cards, which card
-/// levels and the keep share read in every view.
+/// hiding of small bounds read ([`Measure`]), and the distance by which leaf cards thin, which card
+/// levels read in every view.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Distances {
     /// The distance from the camera to the nearest point of the bounds, or 1 for an orthographic
@@ -370,8 +393,8 @@ pub struct Distances {
     pub camera: f32,
     /// The distance at which errors are compared.
     pub error: f32,
-    /// The camera's distance to the nearest point of the bounds, or 1 for an orthographic camera,
-    /// whose pixels do not shrink with distance: the distance by which leaf cards thin.
+    /// The distance by which leaf cards thin: the nearest point of the bounds for a camera or a
+    /// mirror, or 1 for an orthographic camera or a far shadow map's own texels.
     pub level: f32,
 }
 
@@ -429,10 +452,24 @@ pub struct LevelRule {
     pub band: f32,
     /// Where the view measures errors.
     pub measure: Measure,
-    /// The camera's card factor: its render height times `P[1][1]`, over twice the size in pixels
-    /// of a median card at which a mesh of leaf cards starts to thin, in every view, or 0 where
-    /// cards never thin ([`Card`]).
+    /// The view's card factor: its own render height and projection, a mirror's own pixels, or a
+    /// far map's world texels, over twice the size at which a mesh's leaf cards start to thin, or
+    /// 0 where cards never thin ([`Card`]).
     pub cards: f32,
+    /// The camera's card factor while `cards` is a far shadow map's own texel factor, so the map
+    /// never keeps more cards than the camera's share; 0 while `cards` is the camera's own, or
+    /// when no cap applies.
+    pub camera_cards: f32,
+    /// True when `cards` counts world texels directly, so leaf cards thin by the map's texels and
+    /// not by a distance from the camera.
+    pub card_texels: bool,
+    /// True when the view may keep fewer cards than the mesh's fixed floor: a far shadow map or a
+    /// mirror, whose own texels or pixels bound its lower share and the crown's width keeps it
+    /// from fraying a narrow crown.
+    pub lower_cards: bool,
+    /// The size in pixels or texels at which a median card starts to thin, which a far map's or a
+    /// mirror's lower share is measured against; 0 where cards never thin.
+    pub card_pixels: f32,
 }
 
 /// The buckets that a source draws in a view: one level's bucket, or inside a fading band the fade
@@ -553,6 +590,10 @@ impl LevelRule {
             band,
             measure: Measure::Camera,
             cards: 0.0,
+            camera_cards: 0.0,
+            card_texels: false,
+            lower_cards: false,
+            card_pixels: 0.0,
         }
     }
 
@@ -565,7 +606,11 @@ impl LevelRule {
         } else {
             0.0
         };
-        Self { cards, ..self }
+        Self {
+            cards,
+            card_pixels: pixels,
+            ..self
+        }
     }
 
     /// The rule of a view that sees as this rule's camera does, at `share` of its render height.
@@ -595,7 +640,41 @@ impl LevelRule {
         } else {
             0.0
         };
-        Self { cards, ..self }
+        Self {
+            cards,
+            card_pixels: pixels,
+            ..self
+        }
+    }
+
+    /// A view that may keep fewer cards than a mesh's fixed floor: a far shadow map or a mirror.
+    /// Its own card factor and the crown's width then set the lowest share.
+    pub fn below_floor(self) -> Self {
+        Self {
+            lower_cards: true,
+            ..self
+        }
+    }
+
+    /// A far shadow cascade's card rule: cards thin by the cascade's own texels, never keeping
+    /// more cards than the camera's share, and may keep fewer than the mesh's fixed floor down to
+    /// the share its texels ask for and the crown's width allows. A near cascade, or a spot or
+    /// point light's tile, keeps the rule that it had.
+    pub fn with_far_cards(self, lens: LightLens, pixels: f32) -> Self {
+        let texel = match lens {
+            LightLens::Parallel { texel } => texel,
+            LightLens::Point { texel, .. } => texel,
+        };
+        let camera_cards = self.cards;
+        let own = self.on() && pixels > 0.0 && texel > 0.0;
+        Self {
+            cards: if own { 1.0 / (texel * pixels) } else { 0.0 },
+            camera_cards: if own { camera_cards } else { 0.0 },
+            card_texels: own,
+            lower_cards: own,
+            card_pixels: pixels,
+            ..self
+        }
     }
 
     /// The rule of a light's shadow view through `lens`, beside the camera's rule `camera`: a level
@@ -621,6 +700,10 @@ impl LevelRule {
             band: 0.0,
             measure,
             cards: camera.cards,
+            camera_cards: 0.0,
+            card_texels: false,
+            lower_cards: false,
+            card_pixels: camera.card_pixels,
         }
     }
 
@@ -701,24 +784,79 @@ impl LevelRule {
         Distances {
             camera,
             error: self.error_distance(center, radius),
-            level: if self.orthographic { 1.0 } else { camera },
+            level: if self.card_texels || self.orthographic {
+                1.0
+            } else {
+                camera
+            },
         }
     }
 
     /// The share of a leaf-card mesh's cards that a source draws, with `card` its mesh's cards, at
-    /// the camera's distance for leaf cards `distance` ([`Distances::level`]), with a world matrix
-    /// of largest axis scale `scale` and a threshold bias of `bias`: the square of the distance at
-    /// which a median card covers the rule's card size in pixels over `distance`, from the cards'
-    /// floor to 1. 1 for a mesh without cards and for a rule whose cards never thin.
+    /// the distances for leaf cards `distance` ([`Distances`]), with a world matrix of largest
+    /// axis scale `scale` and a threshold bias of `bias`: the square of the distance at which a
+    /// median card covers the rule's card size in pixels or texels over the view's distance.
+    /// A far map or a mirror may keep fewer cards than the mesh's fixed floor: its grown cards
+    /// then stay within about one of its own texels or pixels wider than the camera's grown card,
+    /// so the shadow's outline and its self-shadowing stay near the camera's, and never below the
+    /// crown's width floor. 1 for a mesh without cards and for a rule whose cards never thin.
     #[inline(always)]
-    pub fn keep_share(&self, card: &Card, scale: f32, distance: f32, bias: f32) -> f32 {
+    pub fn keep_share(
+        &self,
+        card: &Card,
+        scale: f32,
+        distance: impl Into<Distances>,
+        bias: f32,
+    ) -> f32 {
         if !card.on() || self.cards <= 0.0 {
             return 1.0;
         }
         let bias = if bias > 0.0 { bias } else { 1.0 };
-        let start = card.size * scale * self.cards / bias;
-        let ratio = start / distance.max(LEAST_DISTANCE);
-        (ratio * ratio).clamp(card.floor, 1.0)
+        let at = distance.into();
+        if self.lower_cards {
+            return self.card_keep_target(card, scale, at, bias);
+        }
+        let view = card.size * scale * self.cards / bias / at.level.max(LEAST_DISTANCE);
+        (view * view).clamp(card.floor, 1.0)
+    }
+
+    /// The keep share of a far map or a mirror, with `card` the mesh's cards at `scale` and
+    /// `at` the view's distances. The view's own share, and the camera's for a far cascade, pick
+    /// the current cards; the view may grow them until their outer edge moves by one of its own
+    /// texels or pixels, as the share of their growth, no lower than the crown's width floor.
+    #[inline(never)]
+    fn card_keep_target(&self, card: &Card, scale: f32, at: Distances, bias: f32) -> f32 {
+        if !card.on() || self.cards <= 0.0 {
+            return 1.0;
+        }
+        let view_distance = if self.card_texels {
+            1.0
+        } else {
+            at.level.max(LEAST_DISTANCE)
+        };
+        let view = card.size * scale * self.cards / bias / view_distance;
+        let view_keep = view * view;
+        let old_raw = if self.camera_cards > 0.0 {
+            let camera_distance = if self.orthographic {
+                1.0
+            } else {
+                at.camera.max(LEAST_DISTANCE)
+            };
+            let camera = card.size * scale * self.camera_cards / bias / camera_distance;
+            camera * camera
+        } else {
+            view_keep
+        };
+        let old_keep = old_raw.clamp(card.floor, 1.0);
+        if self.card_pixels <= 0.0 || !view_keep.is_finite() || view_keep <= 0.0 {
+            return old_keep;
+        }
+        let units = self.card_pixels * view_keep.sqrt();
+        let grown_old = CARD_GROW / old_keep.sqrt();
+        let grown_new = grown_old + CARD_OUTLINE_STEP / units;
+        let target = (CARD_GROW / grown_new) * (CARD_GROW / grown_new);
+        let floor = card.width_floor.min(old_keep);
+        target.clamp(floor, old_keep)
     }
 
     /// The distance at which a level with `link` switches in, for a source of largest axis scale
@@ -765,7 +903,14 @@ impl LevelRule {
         let mut next = self.first_link(links, home);
         while next != NO_LINK && {
             let link = &links[next as usize];
-            self.switch_distance(link, scale, radius, bias) < distance.of(link.switch)
+            if link.switch == Switch::Cards {
+                // A card level picks by its keep share, clamped to the mesh's floor for the camera's
+                // view and lowered by its own texels or pixels for a far map or mirror.
+                self.keep_share(&links[home as usize].card, scale, distance, bias)
+                    < link.card_share()
+            } else {
+                self.switch_distance(link, scale, radius, bias) < distance.of(link.switch)
+            }
         } {
             before = level;
             level = next;
@@ -839,11 +984,17 @@ impl LevelRule {
         let mut next = self.first_link(links, home);
         while next != NO_LINK {
             let link = &links[next as usize];
-            let switch = self.switch_distance(link, scale, radius, bias);
             // The same comparisons as the single walk's, so a switch distance that is not a number
             // stops both walks there.
-            let (passes_near, passes_far) =
-                (switch < near.of(link.switch), switch < far.of(link.switch));
+            let passes = |distance: Distances| {
+                if link.switch == Switch::Cards {
+                    self.keep_share(&links[home as usize].card, scale, distance, bias)
+                        < link.card_share()
+                } else {
+                    self.switch_distance(link, scale, radius, bias) < distance.of(link.switch)
+                }
+            };
+            let (passes_near, passes_far) = (passes(near), passes(far));
             if stop_near.is_none() && !passes_near {
                 stop_near = Some((level, before));
             }
@@ -2127,6 +2278,7 @@ mod tests {
     const LEAVES: Card = Card {
         size: 0.5,
         floor: 1.0 / 16.0,
+        width_floor: 1.0 / 16.0,
     };
 
     /// The camera's rule with cards that start to thin where a median card covers 10 pixels: a
@@ -2206,6 +2358,129 @@ mod tests {
             assert_eq!(at.level, 58.0);
             assert_eq!(at.level, camera.distances([0.0, 0.0, -60.0], 2.0).level);
         }
+    }
+
+    /// Leaf cards of a crown wide enough that the crown's width floor sits below the fixed floor.
+    const WIDE_LEAVES: Card = Card {
+        size: 0.5,
+        floor: CARD_FLOOR,
+        width_floor: 0.01,
+    };
+
+    /// Leaf cards of a narrow crown, whose grown cards stay within its width.
+    const NARROW_LEAVES: Card = Card {
+        size: 0.5,
+        floor: 0.3,
+        width_floor: 0.3,
+    };
+
+    #[test]
+    fn a_far_cascade_thins_cards_by_its_own_texels_below_the_floor() {
+        let camera = card_rule();
+        let lens = LightLens::Parallel { texel: 0.1 };
+        let far = LevelRule::for_light(&camera, lens, 1.0).with_far_cards(lens, 12.0);
+        assert!((far.cards - 1.0 / 1.2).abs() < 1e-5, "{}", far.cards);
+        assert_eq!(far.camera_cards, camera.cards);
+        assert!(far.card_texels && far.lower_cards);
+        // The camera 50 m away keeps a share of 0.25, its grown card some 8.6 texels wide. The
+        // far map lets the card widen by about an outline unit more, to a share of 0.159.
+        let at = far.distances([0.0, 0.0, -50.0], 0.0);
+        assert_eq!(at.camera, 50.0);
+        assert_eq!(at.level, 1.0);
+        let keep = far.keep_share(&WIDE_LEAVES, 1.0, at, 1.0);
+        assert!((keep - 0.15904).abs() < 1e-4, "{keep}");
+        // With 50 cm texels the wider card reaches under the mesh floor, and the map keeps that
+        // lower share while the crown's width still holds it above its width floor.
+        let coarse_lens = LightLens::Parallel { texel: 0.5 };
+        let coarse =
+            LevelRule::for_light(&camera, coarse_lens, 1.0).with_far_cards(coarse_lens, 12.0);
+        let at = coarse.distances([0.0, 0.0, -50.0], 0.0);
+        assert!((coarse.keep_share(&WIDE_LEAVES, 1.0, at, 1.0) - 0.04857).abs() < 1e-4);
+        // A narrow crown holds its own keep, above the map's lower share.
+        assert!((coarse.keep_share(&NARROW_LEAVES, 1.0, at, 1.0) - 0.3).abs() < 1e-6);
+        // A fine map's grown card is already many texels wide, so one texel more moves its share
+        // only a little, and it never keeps more cards than the camera's share.
+        let fine_lens = LightLens::Parallel { texel: 0.01 };
+        let fine = LevelRule::for_light(&camera, fine_lens, 1.0).with_far_cards(fine_lens, 12.0);
+        let at = fine.distances([0.0, 0.0, -50.0], 0.0);
+        assert!((fine.keep_share(&WIDE_LEAVES, 1.0, at, 1.0) - 0.23778).abs() < 1e-4);
+        // Far enough that the camera's share falls to the fixed floor, the coarse map's one-unit
+        // growth still takes the keep under that floor.
+        let at = far.distances([0.0, 0.0, -200.0], 0.0);
+        assert!((far.keep_share(&WIDE_LEAVES, 1.0, at, 1.0) - 0.04922).abs() < 1e-4);
+        // A near cascade keeps the camera's share and the mesh's floor exactly.
+        let near = LevelRule::for_light(&camera, lens, 1.0);
+        assert!(!near.lower_cards && near.camera_cards == 0.0);
+        let at = near.distances([0.0, 0.0, -50.0], 0.0);
+        assert_eq!(at.level, 50.0);
+        assert!((near.keep_share(&WIDE_LEAVES, 1.0, at, 1.0) - 0.25).abs() < 1e-6);
+        let at = near.distances([0.0, 0.0, -200.0], 0.0);
+        assert!((near.keep_share(&WIDE_LEAVES, 1.0, at, 1.0) - CARD_FLOOR).abs() < 1e-6);
+        // The far map picks the card level that its lower share needs: the camera's 0.5 share
+        // level becomes the 0.25 one, whose held share still covers the kept cards.
+        let links = card_links(&[0.7, 0.5, 0.35, 0.25, 0.18, 0.125]);
+        let at = camera.distances([0.0, 0.0, -50.0], 0.0);
+        assert_eq!(
+            camera.pick(&links, 0, 1.0, 0.0, at, 1.0, DrawRange::NONE),
+            Picked::One(2)
+        );
+        let at = far.distances([0.0, 0.0, -50.0], 0.0);
+        assert_eq!(
+            far.pick(&links, 0, 1.0, 0.0, at, 1.0, DrawRange::NONE),
+            Picked::One(4)
+        );
+    }
+
+    #[test]
+    fn the_camera_stops_at_its_floor_above_a_far_maps_lower_levels() {
+        let camera = card_rule();
+        let mut links = card_links(&[
+            0.7, 0.5, 0.35, 0.25, 0.18, 0.125, 0.09, 0.07, 0.054, 0.042, 0.032,
+        ]);
+        for link in &mut links {
+            link.card = WIDE_LEAVES;
+        }
+        // At 200 m the camera's raw share is under its floor, and its keep stays at the floor.
+        let at = camera.distances([0.0, 0.0, -200.0], 0.0);
+        assert!((camera.keep_share(&WIDE_LEAVES, 1.0, at, 1.0) - CARD_FLOOR).abs() < 1e-6);
+        // The camera picks the floor's own level, never a lower level that a far map may pick.
+        assert_eq!(
+            camera.pick(&links, 0, 1.0, 0.0, at, 1.0, DrawRange::NONE),
+            Picked::One(6)
+        );
+        // The far map's own texels take it below the floor, down a level the camera cannot reach.
+        let coarse = LightLens::Parallel { texel: 0.5 };
+        let far = LevelRule::for_light(&camera, coarse, 1.0).with_far_cards(coarse, 12.0);
+        let at = far.distances([0.0, 0.0, -200.0], 0.0);
+        let keep = far.keep_share(&WIDE_LEAVES, 1.0, at, 1.0);
+        assert!((keep - 0.0234).abs() < 1e-4, "{keep}");
+        assert_eq!(
+            far.pick(&links, 0, 1.0, 0.0, at, 1.0, DrawRange::NONE),
+            Picked::One(10)
+        );
+    }
+
+    #[test]
+    fn a_mirror_may_thin_cards_below_the_floor_by_its_own_pixels() {
+        let camera = card_rule();
+        let mirror = camera.at_share(0.1).below_floor();
+        let old = camera.at_share(0.1);
+        // The mirror draws 0.1 of the camera's height, so its card factor is 5. At 20 m the old
+        // rule clamps its 0.015625 share to the fixed floor; the mirror may grow its card by one
+        // of its own pixels more, to 0.0275.
+        let at = mirror.distances([0.0, 0.0, -20.0], 0.0);
+        assert_eq!(at.level, 20.0);
+        assert!((mirror.keep_share(&WIDE_LEAVES, 1.0, at, 1.0) - 0.02750).abs() < 1e-4);
+        assert!((old.keep_share(&WIDE_LEAVES, 1.0, at, 1.0) - CARD_FLOOR).abs() < 1e-6);
+        // Farther, the one-pixel growth goes under the fixed floor to 0.01214, while a narrow
+        // crown keeps its width floor.
+        let at = mirror.distances([0.0, 0.0, -50.0], 0.0);
+        assert!((mirror.keep_share(&WIDE_LEAVES, 1.0, at, 1.0) - 0.01214).abs() < 1e-4);
+        assert!((mirror.keep_share(&NARROW_LEAVES, 1.0, at, 1.0) - 0.3).abs() < 1e-6);
+        // Close up, the grown card is several pixels wide, so the one-pixel growth lowers the
+        // share a little from 0.25 to 0.159.
+        let at = mirror.distances([0.0, 0.0, -5.0], 0.0);
+        assert!((mirror.keep_share(&WIDE_LEAVES, 1.0, at, 1.0) - 0.15904).abs() < 1e-4);
     }
 
     #[test]

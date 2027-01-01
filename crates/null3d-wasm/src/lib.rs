@@ -63,7 +63,7 @@ use null3d_render::effects::{
 use null3d_render::environment::Environment;
 use null3d_render::exposure::{AutoExposure, Meter as ExposureMeter, Metering};
 use null3d_render::fog::Fog;
-use null3d_render::fog_volume::{self, Volumetric};
+use null3d_render::fog_volume::{self, LocalFog, LocalFogSet, Volumetric};
 use null3d_render::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, LevelQuality, RecordError, SceneSettings,
 };
@@ -262,6 +262,9 @@ struct Engine {
     play_args: [f32; play_arg::COUNT],
     /// The numbers of the next setter call (`constants::call_value`), which TypeScript writes.
     call_values: [f64; call_value::COUNT as usize],
+    /// The local fog volumes (`constants::fog_volume_value`), which TypeScript writes before it
+    /// calls `setFogVolumes`.
+    fog_volume_values: Box<[f32; constants::fog_volume_value::COUNT as usize]>,
     /// The debug lines of the next frame, which only development builds of the engine write.
     lines: LineStore,
     /// The capsules that the scene gives, whose shadows darken the ambient light where they stand.
@@ -335,10 +338,10 @@ struct Engine {
 
 /// The post-processing values before TypeScript writes any: an exposure of 1, bloom's intensity,
 /// threshold and soft edge, a table at its full intensity over colors from 0 to 1, the vignette's
-/// intensity and size, `GTAOPass`'s radius, thickness, distance exponent, distance falloff, scale,
-/// samples and blend intensity, a white outline of 2 CSS pixels with no line around hidden parts,
-/// bloom's mixing blend and its levels' default shares, the vignette's falloff and roundness,
-/// then depth of field's focus at 10, aperture of f/2.8, the camera's focal length, largest blur of
+/// intensity and size, ambient occlusion's radius, slab thickness, distance exponent, distance
+/// falloff, scale, samples and intensity, a white outline of 2 CSS pixels with no line around
+/// hidden parts, bloom's mixing blend and its levels' default shares, the vignette's falloff and
+/// roundness, then depth of field's focus at 10, aperture of f/2.8, the camera's focal length, largest blur of
 /// 2% of the image's height and round aperture, with no focus point, then the automatic
 /// exposure's percentile mean between 10% and 90%, center weight of 0.5, speeds of 3 and 1 stops
 /// per second, range of 4 stops either way and no compensation, then screen-space reflections'
@@ -347,7 +350,7 @@ struct Engine {
 /// the image's height, then local exposure's own default shares.
 const POST_DEFAULTS: [f32; constants::post_value::COUNT as usize] = {
     let mut values = [
-        1.0, 0.15, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.25, 1.0, 1.0, 1.0, 1.0,
+        1.0, 0.15, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.25, 0.1, 1.0, 1.0, 1.0,
         16.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
         0.0, 0.0, 0.0, 2.0, 0.0, 10.0, 2.8, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.9, 0.5,
         3.0, 1.0, -4.0, 4.0, 0.0, 1.0, 100.0, 0.5, 0.5, 0.0, 0.5, 0.05, 0.0, 0.0,
@@ -767,6 +770,7 @@ pub fn init_engine(
     gpu_occlusion: bool,
     direct_draws: bool,
     shadow_depth_bits: u32,
+    leave_out_unseen: bool,
 ) -> u32 {
     // An engine never runs without the heap's reserve, which its small requests need.
     #[cfg(target_arch = "wasm32")]
@@ -858,6 +862,7 @@ pub fn init_engine(
                 index_instances,
                 gpu_occlusion: gpu_occlusion && !direct_draws,
                 direct_draws,
+                leave_out_unseen,
                 cascade_depth,
                 ..RendererConfig::default()
             }))
@@ -869,6 +874,7 @@ pub fn init_engine(
         staging: Vec::new(),
         play_args: [0.0; play_arg::COUNT],
         call_values: [0.0; call_value::COUNT as usize],
+        fog_volume_values: Box::new([0.0; constants::fog_volume_value::COUNT as usize]),
         lines: LineStore::default(),
         capsules: CapsuleStore::default(),
         animations: None,
@@ -1277,6 +1283,13 @@ pub fn world_matrix_address() -> u32 {
 #[wasm_bindgen(js_name = callValues)]
 pub fn call_values() -> u32 {
     value_with_engine(|e| Ok(address(&e.call_values)))
+}
+
+/// The address of the local fog volumes' values (`constants::fog_volume_value`), 32-bit floats
+/// that TypeScript writes before it calls `setFogVolumes`.
+#[wasm_bindgen(js_name = fogVolumeValues)]
+pub fn fog_volume_values() -> u32 {
+    value_with_engine(|e| Ok(address(&e.fog_volume_values[..])))
 }
 
 /// The command ring (see `constants::ring_field`): the record array's address, its capacity in
@@ -5338,20 +5351,31 @@ pub fn set_mesh_levels(base: u32, count: u32, flags: u32) -> u32 {
 
 /// Makes mesh `base`, by its id that counts from 1, thin its leaf cards with distance: its vertex
 /// record holds each card's anchor and rank. The call values hold the size of a median card in the
-/// mesh's units, then the least share of its cards that draws, above 0 and at most 1. A size of 0
-/// stops the thinning. The mesh, its levels, and the objects and batches that draw it grow their
-/// bounds to hold every card wherever thinning puts it. Fails for values out of range, and for a
-/// mesh that is not live or whose vertices hold no cards.
+/// mesh's units, the least share of its cards that draws, and the least share that the crown's own
+/// width asks for, both above 0 and at most 1. A size of 0 stops the thinning. The mesh, its
+/// levels, and the objects and batches that draw it grow their bounds to hold every card wherever
+/// thinning puts it. Fails for values out of range, and for a mesh that is not live or whose
+/// vertices hold no cards.
 #[wasm_bindgen(js_name = setMeshCards)]
 pub fn set_mesh_cards(base: u32) -> u32 {
     with_engine(|e| {
         restore_mesh(e, base);
-        let [size, floor] = e.call_values();
-        if !(size.is_finite() && size >= 0.0 && floor > 0.0 && floor <= 1.0) {
+        let [size, floor, width_floor] = e.call_values();
+        if !(size.is_finite()
+            && size >= 0.0
+            && floor > 0.0
+            && floor <= 1.0
+            && width_floor > 0.0
+            && width_floor <= 1.0)
+        {
             return render_failure(render_detail::BAD_LEVELS, constants::level_problem::ERRORS);
         }
         let card = if size > 0.0 {
-            Card { size, floor }
+            Card {
+                size,
+                floor,
+                width_floor,
+            }
         } else {
             Card::NONE
         };
@@ -5442,9 +5466,10 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
 /// shadow filter, how many frames pass between two draws of a far cascade, whether a far cascade
 /// draws in every frame while a moving caster touches it, the taps of the disc that blends the soft
 /// edges of a light with an angular size, whether the cascades keep their still casters in a map of
-/// their own, and, as call values, the share of each cascade's length over which it blends into the
-/// next, and the MiB that the shadow maps may take together before the cascades keep no still
-/// casters, or infinity for no limit. The TypeScript API checks them.
+/// their own, the most steps of the far hills' shadow, where 0 turns that shadow off, and, as call
+/// values, the share of each cascade's length over which it blends into the next, and the MiB that
+/// the shadow maps may take together before the cascades keep no still casters, or infinity for no
+/// limit. The TypeScript API checks them.
 #[wasm_bindgen(js_name = setShadowQuality)]
 pub fn set_shadow_quality(
     filter: u32,
@@ -5452,6 +5477,7 @@ pub fn set_shadow_quality(
     follow_movers: bool,
     soft_taps: u32,
     keep_still: bool,
+    land_steps: u32,
 ) -> u32 {
     with_engine(|e| {
         let [blend, still_mib] = e.call_values();
@@ -5469,7 +5495,9 @@ pub fn set_shadow_quality(
             keep_still,
             still_limit,
         };
-        e.renderer.settings_mut().set_shadow_quality(quality);
+        let settings = e.renderer.settings_mut();
+        settings.set_shadow_quality(quality);
+        settings.set_land_shadow_steps(land_steps);
         0
     })
 }
@@ -6204,6 +6232,8 @@ pub fn set_light_probe_grid(texture: u32) -> u32 {
             intensity: value(at::INTENSITY),
             environment_weight: value(at::ENVIRONMENT_WEIGHT),
             live_bounce: value(at::LIVE_BOUNCE) > 0.0,
+            lamp_intensity: value(at::LAMP_INTENSITY),
+            later_bounces: value(at::LATER_BOUNCES) > 0.0,
             sees_sky: value(at::SEES_SKY) > 0.0,
         }));
         0
@@ -6560,6 +6590,8 @@ fn sky_of(values: &[f32]) -> Sky {
         cloud_elevation: value(at::CLOUD_ELEVATION),
         time: value(at::TIME),
         sun_disc: value(at::SUN_DISC) > 0.0,
+        // A page's own sky keeps the disc of three.js.
+        disc_focus: 1.0,
         second_sun_position: std::array::from_fn(|k| value(at::SECOND_SUN_POSITION + k as u32)),
         second_sky_weight: value(at::SECOND_SKY_WEIGHT),
     }
@@ -6637,6 +6669,31 @@ fn cloud_layers_of(values: &[f32]) -> CloudLayers {
         seed: value(at::CLOUD_SEED) as u32,
         layers,
     }
+}
+
+/// Sets the height map of the terrain's far sun shadow from `heights`, row by row from the ground's
+/// low z corner: `size` meters along each side centered on the origin, `resolution` samples along
+/// each side, and the share `intensity` of the shadow that the sun draws. The TypeScript API checks
+/// the values. Returns 1 when the map does not fit the height layer.
+#[wasm_bindgen(js_name = setHeightMap)]
+pub fn set_height_map(size: f32, resolution: u32, intensity: f32, heights: &[f32]) -> u32 {
+    with_engine(|e| {
+        let map = null3d_render::land_shadow::HeightMap {
+            size,
+            resolution,
+            intensity,
+        };
+        u32::from(!e.renderer.settings_mut().set_height_map(Some(map), heights))
+    })
+}
+
+/// Clears the height map of the terrain's far sun shadow.
+#[wasm_bindgen(js_name = clearHeightMap)]
+pub fn clear_height_map() -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().set_height_map(None, &[]);
+        0
+    })
 }
 
 /// Draws the physical sky while `on`, else the analytic sky in its place, from the next frame on,
@@ -6899,11 +6956,12 @@ pub fn set_override_material(material: u32) -> u32 {
 /// The scene's fog: its curve (`constants::fog_curve`), or no fog. The call values give its linear
 /// color, the density of exponential and exponential squared fog, the near and far distances of
 /// linear fog, the height where the fog has that density, its height falloff, its sun glow, the
-/// glow's exponent and the background's share of the fog.
+/// glow's exponent, the background's share of the fog, and 1 when the fog takes the sky's color in
+/// place of its own.
 #[wasm_bindgen(js_name = setFog)]
 pub fn set_fog(curve: u32) -> u32 {
     with_engine(|e| {
-        let [r, g, b, values @ ..]: [f32; 11] = e.call_values();
+        let [r, g, b, values @ ..]: [f32; 12] = e.call_values();
         let fog = Fog::from_code(curve, [r, g, b], values);
         e.renderer.settings_mut().set_fog(fog);
         0
@@ -6925,6 +6983,46 @@ pub fn set_fog_volume(on: bool) -> u32 {
             density,
         });
         e.renderer.settings_mut().set_fog_volume(volumetric);
+        0
+    })
+}
+
+/// Sets the scene's local fog volumes, from the next frame on: boxes that add density and tinted
+/// scattering to the volumetric fog inside them. The count and the volumes come from the block
+/// that `fogVolumeValues` gives. The TypeScript API checks the values.
+#[wasm_bindgen(js_name = setFogVolumes)]
+pub fn set_fog_volumes(count: u32) -> u32 {
+    with_engine(|e| {
+        use constants::fog_volume_value as at;
+        let values = &e.fog_volume_values;
+        let count = count.min(at::MAX) as usize;
+        let value = |k: usize| values[k];
+        let volumes = std::array::from_fn(|k| {
+            if k >= count {
+                return LocalFog::default();
+            }
+            let a = 1 + k * at::STRIDE as usize;
+            LocalFog {
+                center: [value(a), value(a + 1), value(a + 2)],
+                density: value(a + 3).max(0.0),
+                half: [
+                    value(a + 4).max(0.0),
+                    value(a + 5).max(0.0),
+                    value(a + 6).max(0.0),
+                ],
+                softness: value(a + 7).max(0.0),
+                color: [value(a + 8), value(a + 9), value(a + 10)],
+                noise: value(a + 11).clamp(0.0, 1.0),
+                noise_scale: value(a + 12).max(1e-6),
+                drift: [value(a + 13), value(a + 14), value(a + 15)],
+            }
+        });
+        e.renderer
+            .settings_mut()
+            .set_fog_local_volumes(LocalFogSet {
+                count: count as u8,
+                volumes,
+            });
         0
     })
 }
@@ -7998,6 +8096,11 @@ mod tests {
     }
 
     #[test]
+    fn a_pages_own_sky_keeps_the_disc_of_three_js() {
+        assert_eq!(sky_of(&[1.0; 64]).disc_focus, 1.0);
+    }
+
+    #[test]
     fn a_share_of_a_light_s_picture_that_fails_reads_as_no_share() {
         // No engine runs here, so the call fails. Its error code must not pass for a shared place.
         assert_eq!(share_light_image(1, 2), 0);
@@ -8104,6 +8207,7 @@ mod tests {
             false,
             false,
             32,
+            true,
         );
         // The engine's own hook prints a panic in the page, which this test has not.
         drop(std::panic::take_hook());

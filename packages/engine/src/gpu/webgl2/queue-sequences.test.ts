@@ -396,15 +396,17 @@ async function runSequence(
 	 */
 	const softEdges = () => {
 		let news = !soft.ready;
+		const made = new Map<string, WeakMap<GlslProgram, GlslProgram>>([
+			['soft', new WeakMap()],
+			['clouds soft', new WeakMap()],
+		]);
 		return {
-			get ready() {
-				return soft.ready;
-			},
 			get asked() {
-				return soft.ready || soft.asksAt <= now;
+				return soft.ready || soft.asksAt <= now ? 1 : 0;
 			},
 			want: () => {},
-			waits: () => !soft.ready && soft.asksAt <= now,
+			waits: (permutation: number) =>
+				!soft.ready && soft.asksAt <= now && (permutation & G.PERMUTATION_RECEIVE_SHADOWS) !== 0,
 			arrived: () => {
 				const arrived = news && soft.ready;
 				if (arrived) news = false;
@@ -412,11 +414,16 @@ async function runSequence(
 			},
 			buildOf: (permutation: number, clouds: boolean) =>
 				clouds && !soft.ready ? permutation & ~G.PERMUTATION_RECEIVE_SHADOWS : permutation,
-			glsl: (program: GlslProgram, clouds = false) => {
+			// The same object each time, as the engine tells by it which programs the code changes.
+			glsl: (program: GlslProgram, { clouds = false }: { clouds?: boolean } = {}) => {
 				const { fragment } = program;
 				if (!soft.ready || !fragment.source.endsWith(' hard')) return program;
-				const source = fragment.source.replace(/hard$/, clouds ? 'clouds soft' : 'soft');
-				return { ...program, fragment: { ...fragment, source } };
+				const words = clouds ? 'clouds soft' : 'soft';
+				const source = fragment.source.replace(/hard$/, words);
+				const known = made.get(words)?.get(program);
+				const joined = known ?? { ...program, fragment: { ...fragment, source } };
+				made.get(words)?.set(program, joined);
+				return joined;
 			},
 		};
 	};
@@ -441,7 +448,7 @@ async function runSequence(
 			undefined,
 		);
 		backend = (renderer as unknown as { backend: WebGL2Backend }).backend;
-		Object.assign(backend, { sunJoin: softEdges() });
+		Object.assign(backend, { late: softEdges() });
 		// The frame replay does this as it starts, before the stand-in for the soft edges is there.
 		if (stored) backend.buildEarly(stored);
 		// The hold on builds after the first drawn frame (`holdBuilds`) ends when `finished`

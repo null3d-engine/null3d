@@ -15,7 +15,7 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { acquireLock, cacheRoot, HOLDER_WATCH } from './lib/build-cache';
 import { refuseInQuietWindow } from './lib/quiet-window';
-import { checkSunJoin, ensureShaderModules, shaderModulesUnlessBusy } from './lib/shader-modules';
+import { checkLateCode, ensureShaderModules, shaderModulesUnlessBusy } from './lib/shader-modules';
 
 const ROOT = join(import.meta.dirname, '..');
 
@@ -163,7 +163,7 @@ function acquireTypecheckLock(): () => void {
 async function main(shaders: boolean, projects: readonly string[]): Promise<Checked[]> {
 	refuseInQuietWindow('The type check');
 	const shadersMatch = !shaders || shaderModulesUnlessBusy(ROOT);
-	if (shaders && shadersMatch) checkSunJoin(ROOT);
+	if (shaders && shadersMatch) checkLateCode(ROOT);
 	if (shaders && shadersMatch) console.log('The shader modules match their sources.');
 	const release = acquireTypecheckLock();
 	let results: Checked[];
@@ -181,7 +181,7 @@ async function main(shaders: boolean, projects: readonly string[]): Promise<Chec
 		'A project failed against the modules in place, so this builds them and checks again.',
 	);
 	ensureShaderModules(ROOT);
-	checkSunJoin(ROOT);
+	checkLateCode(ROOT);
 	const again = acquireTypecheckLock();
 	try {
 		return await checkAll(projects, undefined, report);

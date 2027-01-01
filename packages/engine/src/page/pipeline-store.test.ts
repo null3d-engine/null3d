@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
 import {
 	isPipelineList,
-	listsSoftSun,
+	lateCodeOf,
 	type PipelineList,
 	PipelineListing,
 } from '../gpu/early-builds';
@@ -51,16 +51,16 @@ describe('the stored pipeline list', () => {
 		expect(new PipelineStore(SKETCH, CONDITIONS, storage).read()).toEqual(LIST);
 	});
 
-	it('keeps the list of a start whose sun drew soft edges, and its mark', () => {
+	it('keeps the list of a start whose shaders took code on first use, and its mark', () => {
 		const listing = new PipelineListing();
 		listing.add(COMPUTE, Uint32Array.of(1, 4, 6), 0);
-		const list = listing.take(true)?.list as PipelineList;
+		const list = listing.take(5)?.list as PipelineList;
 		const { storage } = memoryStorage();
 		const store = new PipelineStore(SKETCH, CONDITIONS, storage);
 		store.save(list);
 		const read = store.read();
 		expect(read).toEqual(list);
-		expect(listsSoftSun(read)).toBe(true);
+		expect(lateCodeOf(read)).toBe(5);
 	});
 
 	it('applies to the same sketch only', () => {
@@ -121,7 +121,7 @@ describe('the stored pipeline list', () => {
 			false,
 		);
 		expect(isPipelineList({ commands: [{ op: 0, template: 4, operands: [6] }] })).toBe(false);
-		expect(isPipelineList({ commands: [LIST.commands[1]], softSun: false })).toBe(false);
+		expect(isPipelineList({ commands: [LIST.commands[1]], lateCode: 256 })).toBe(false);
 	});
 });
 

@@ -448,12 +448,12 @@ const fSchlick = (f0: V3, f90: number, vDotH: number) => {
 	const fresnel = 2 ** ((-5.55473 * vDotH - 6.98316) * vDotH);
 	return map3(f0, (f) => f * (1 - fresnel) + f90 * fresnel);
 };
-const dGgx = (alpha: number, nDotH: number) => {
+export const dGgx = (alpha: number, nDotH: number) => {
 	const a2 = alpha * alpha;
 	const denom = nDotH * nDotH * (a2 - 1) + 1;
 	return (INV_PI * a2) / (denom * denom);
 };
-const vGgx = (alpha: number, nDotL: number, nDotV: number) => {
+export const vGgx = (alpha: number, nDotL: number, nDotV: number) => {
 	const a2 = alpha * alpha;
 	const gv = nDotL * Math.sqrt(a2 + (1 - a2) * nDotV * nDotV);
 	const gl = nDotV * Math.sqrt(a2 + (1 - a2) * nDotL * nDotL);
@@ -579,7 +579,7 @@ function brdfGgxPhysicalF32(
 	const reflection = mul32(vGgx32(alpha, nDotL, nDotV), dGgx32(alpha, nDotH));
 	return map3(fresnel, (f) => mul32(f, reflection));
 }
-function multiscattering(f0: V3, f90: number, dfg: V2): [V3, V3] {
+export function multiscattering(f0: V3, f90: number, dfg: V2): [V3, V3] {
 	const single = map3(f0, (f) => f * dfg[0] + f90 * dfg[1]);
 	const ems = 1 - (dfg[0] + dfg[1]);
 	const multi = map3([0, 1, 2] as V3, (k) => {

@@ -41,11 +41,13 @@ import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { createBounce } from './bounce';
 import { createIslandCloth } from './cloth';
 import { wrongFiles } from './files';
+import { HARBOUR_BOAT_FOAM, HARBOUR_BOAT_RADIUS, harbourBoatMoorings } from './harbour-state';
 import { valueAt } from './hours';
 import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, plantFiles } from './models';
 import { inTurns } from './pace';
+import { partsOf } from './parts';
 import { groundHeight, ROADS } from './plan';
 import { createPoolWater } from './poolwater';
 import { type RoadPoint, SPINE } from './routes';
@@ -53,7 +55,7 @@ import { createSea } from './sea';
 import { SHADOW_DISTANCE, SHADOW_REACH } from './shadow';
 import { createIslandShimmer } from './shimmer';
 import { createIslandSound } from './sound';
-import { createTown, TOWN_FILES, type TownNight } from './town';
+import { createTown, mooringSpots, TOWN_FILES, type TownNight } from './town';
 import { createPlaceholderModels, createTraffic, type TrafficOptions } from './traffic';
 import { CASTER_LAYER, createIslandWind, createTrees } from './trees';
 import { contextOf, partsWithout } from './without';
@@ -494,9 +496,13 @@ const TWILIGHT = [
 const BLOOM = { blend: 'mix', intensity: 0.06 } as const;
 
 const params = new URL(import.meta.url).searchParams;
+/** The words of `?without=`, or null when the address names none. */
+const omittedWords = params.get('without');
+/** What the scene asks for: `?without=` leaves out effects, so a cost run can measure each alone. */
+const PARTS = partsOf(new Set((omittedWords ?? '').split(',').filter(Boolean)));
 
 /** The parts that a cost run leaves out, by `?without=`. A visitor's page names none. */
-const WITHOUT = partsWithout(params.get('without'));
+const OMITTED = partsWithout(omittedWords);
 
 /**
  * The load options of the live page's models: a later residency group, whose textures upload after
@@ -571,7 +577,7 @@ export function createIslandStage(
 		// dusk, and would cover the last light over the sea.
 		// At noon it would gray the blue sky and the clouds that stand in it.
 		haze: { Dawn: 0.7, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
-		fogTint: [0.62, 0.88, 1.3],
+		skyFog: PARTS.skyFog,
 		volumetric: {
 			// The stage reads this with each write of the look, so it follows the eased hour.
 			get intensity() {
@@ -645,7 +651,7 @@ export default defineSketch(
 		// The shaded lanes and the sunlit walls keep their own detail in one picture, by day and by
 		// lamplight. The HUD's Post buttons turn each effect on or off.
 		post.set({
-			ao: { radius: 0.7 },
+			ao: PARTS.ao,
 			bloom: BLOOM,
 		});
 		const camera = scene.createPerspectiveCamera({
@@ -767,7 +773,7 @@ export default defineSketch(
 				shafts: params.get('shafts') !== 'off',
 				shadows: true,
 				contact: true,
-				ao: true,
+				ao: PARTS.ao !== false,
 				environment: true,
 				bloom: true,
 				dof: false,
@@ -830,24 +836,36 @@ export default defineSketch(
 
 		// The island's one wind field: the trees, the lawns and the pools' water read the same air.
 		const wind = createIslandWind(ctx, camera);
-		const land = createLand(ctx);
+		const land = createLand(ctx, PARTS.farShadows);
 		// The ground's first blocks start to build for the first view while the rest of the setup
 		// runs, and the page's loading card waits for them.
 		const first = new Float32Array(6);
 		routePosition(routeTimeline(ROUTE), routeStart(params), first);
 		land.update(first);
 		ctx.engine.settleAfter(land.ready);
-		const sea = WITHOUT.has('sea') ? undefined : createSea(ctx, camera);
+		// `?harbour-state=off` leaves the harbour's state grid out, for a cost run or a look comparison.
+		const sea = OMITTED.has('sea')
+			? undefined
+			: createSea(ctx, camera, params.get('harbour-state') !== 'off', PARTS.shore);
+		const boatMoorings = harbourBoatMoorings(mooringSpots());
+		const boatPush = {
+			x: 0,
+			z: 0,
+			radius: HARBOUR_BOAT_RADIUS,
+			strength: 0.3,
+			foam: HARBOUR_BOAT_FOAM,
+		};
 		let night: TownNight | undefined;
 		// `?pool=N` sets how many lights follow the view, so a cost run compares counts.
 		const askedPool = params.get('pool');
 		const pool = askedPool === null ? undefined : Number(askedPool);
 		// The parts that arrive after a live page's first frame stand one after another.
 		const pace = inTurns(scene);
-		const town = createTown(contextOf(ctx, 'town', WITHOUT), {
+		const town = createTown(contextOf(ctx, 'town', OMITTED), {
 			...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
 			...(grownFirst ? {} : { load: LATER, pace }),
 			ground: land.ground(),
+			parts: PARTS,
 			wind,
 		});
 		// The town's models stand in the kit's place once they land, and its night takes over then.
@@ -863,7 +881,7 @@ export default defineSketch(
 		// a cost run. Every far pool keeps its quad either way.
 		const poolAsked = params.get('poolwater');
 		const poolwater =
-			poolAsked === 'off' || WITHOUT.has('town')
+			poolAsked === 'off' || OMITTED.has('town')
 				? undefined
 				: createPoolWater(ctx, camera, wind.field);
 		page.post('loading', 'Growing the trees');
@@ -939,8 +957,8 @@ export default defineSketch(
 			ctx.engine.settleAfter(stage.ready());
 		}
 		const loadLater = (): void => {
-			if (!WITHOUT.has('town')) cloth = createIslandCloth(ctx, camera, wind);
-			void createTrees(ctx, camera, { wind, load: LATER, pace, without: WITHOUT })
+			if (!OMITTED.has('town')) cloth = createIslandCloth(ctx, camera, wind);
+			void createTrees(ctx, camera, { wind, load: LATER, pace, without: OMITTED })
 				.then((grown) => {
 					trees = grown;
 					sound.setWind(grown.wind);
@@ -954,14 +972,14 @@ export default defineSketch(
 					},
 				);
 			void settleTown().then(landed, landed);
-			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
+			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params, () => night);
 			void settleTraffic().then(() => landed(), landed);
 		};
 		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater).catch(end);
 		if (grownFirst) {
-			if (!WITHOUT.has('town')) cloth = createIslandCloth(ctx, camera, wind);
-			const grown = await createTrees(ctx, camera, { wind, without: WITHOUT });
+			if (!OMITTED.has('town')) cloth = createIslandCloth(ctx, camera, wind);
+			const grown = await createTrees(ctx, camera, { wind, without: OMITTED });
 			trees = grown;
 			sound.setWind(grown.wind);
 			// A held frame waits for the town's models too, so it never catches the code-built
@@ -969,7 +987,7 @@ export default defineSketch(
 			// never shows the plainer town that a live page falls back to.
 			const missing = (await townSettled) ?? grown.failure;
 			if (missing !== undefined) throw missing;
-			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
+			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params, () => night);
 			await bounce?.ready;
 			// The stage writes the light its maps give before the first frame draws.
 			await stage.ready();
@@ -994,7 +1012,6 @@ export default defineSketch(
 				const t = time.now;
 				stage.update(dt);
 				if (shaded) updateCloudShade();
-				bounce?.update();
 				// The scene's own ambient takes the hour, eased by the same share as the town's lamps.
 				const dawn = dawnShare(stage.hours);
 				const ambientNow = ambientAt(stage.lamps, dawn);
@@ -1013,8 +1030,19 @@ export default defineSketch(
 				// the trees sway with it and the pools' ripples and surface take it next.
 				wind.update();
 				night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
+				// The town's lamps take their hour first, since their bounce burns as they do.
+				bounce?.update();
 				land.update(eye);
 				town.update(t);
+				if (sea?.state) {
+					for (let k = 0; k < boatMoorings.length; k++) {
+						const mooring = boatMoorings[k] as readonly [number, number, number];
+						boatPush.x = mooring[0];
+						boatPush.z = mooring[1];
+						boatPush.strength = 0.28 + 0.12 * Math.sin(t * 1.3 + k);
+						sea.state.push(boatPush);
+					}
+				}
 				sea?.update();
 				traffic?.update(film.clock);
 				birds.update();

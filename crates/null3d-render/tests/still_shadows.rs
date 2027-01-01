@@ -306,16 +306,25 @@ fn a_cascade_copies_its_still_casters_and_draws_only_the_ones_that_move() {
 
 #[test]
 fn without_the_setting_or_on_webgl2_every_caster_draws_in_each_cascade() {
-    let every: Vec<Step> = (0..SUN.cascades)
-        .map(|cascade| Step::Live {
-            cascade,
-            clears: true,
-            draws: 2,
-        })
-        .collect();
     let mut world = shadowed(World::new(), false);
     let (mut mock, mut watch) = (MockBackend::default(), Watch::default());
-    assert_eq!(watch.step(&mut world, &mut mock, true), every);
+    // Every cascade clears its layer and draws the casters that its view sees; the near cascade,
+    // whose view holds neither caster, draws none of its buckets.
+    let every = watch.step(&mut world, &mut mock, true);
+    assert_eq!(every.len(), SUN.cascades as usize, "{every:?}");
+    assert!(
+        every
+            .iter()
+            .all(|step| matches!(step, Step::Live { clears: true, .. })),
+        "{every:?}"
+    );
+    assert!(
+        every
+            .iter()
+            .filter(|step| matches!(step, Step::Live { cascade, .. } if *cascade != 0))
+            .all(|step| matches!(step, Step::Live { draws: 2, .. })),
+        "{every:?}"
+    );
     assert_eq!(watch.still, None);
     // The setting changes during play: the still map comes, and goes again.
     let set = |world: &mut World, keep: bool| {
@@ -571,14 +580,16 @@ fn the_still_map_takes_only_the_memory_that_the_shadow_maps_leave_of_their_limit
     world.renderer.settings_mut().set_shadow_quality(full);
     for _ in 0..4 {
         let steps = watch.step(&mut world, &mut mock, false);
+        // The near cascade's view holds neither caster, so its bundle draws none of its buckets.
         let live = |step: &Step| {
             matches!(
                 step,
                 Step::Live {
                     clears: true,
-                    draws: 2,
+                    draws,
+                    cascade,
                     ..
-                }
+                } if *draws == if *cascade == 0 { 0 } else { 2 }
             )
         };
         assert!(!steps.is_empty() && steps.iter().all(live), "{steps:?}");

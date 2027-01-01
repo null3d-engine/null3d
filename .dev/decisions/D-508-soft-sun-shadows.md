@@ -63,6 +63,7 @@ The taps keep fixed places in the shadow map. So an edge holds no grain and does
 - A search that stops when its first reads agree was rejected: it misses thin casters, and in the same model up to 14% of the points under high leaves differ by more than 2%. WebGL2 draws no map of the highest casters, because no test there covers a pass into a layer that its materials also read. It leaves out the search in coarse cascades alone.
 - `softShadowSamples` sets the taps: 0 on Low, which keeps the fixed filter, then 16, 24 and 32.
 - The code is a text join. The engine loads the functions when a light first asks, and puts them in place of the fixed filter's in each shader that reads the sun's shadow. A build flag was rejected: it would double the shaders of every lit material. A branch in the shader was rejected: every scene would carry its code.
+- The join also adds a resource variable that its functions read and the shader lacks, with the declaration from the join's build. The clouds' shadows read the light tables and the frame's sampler, which a debug view's shader does not declare. On WebGL2 the join adds the texture's uniform line and its sampler entry as well.
 - Ground takes `shadowSide: 'both'`, a depth bias of the caster's pipeline that no shader sees.
 - Lifts and raised planes in the receiver were rejected. With the sun at 45 degrees, the largest lift tried takes 35 to 49% of a stone's shadow and still leaves stripes. The raised plane alone still leaves stripes and thins the shadows.
 - A cap on the tilted depth was rejected: it changed no pixel of the wrong light.
@@ -72,7 +73,7 @@ The taps keep fixed places in the shadow map. So an edge holds no grain and does
 
 - `docs/concepts/shadows.md` explains the option and the recipe for ground. The terrain add-on sets both on its own.
 - A scene that sets `angularSize` after its first frame keeps hard edges for a moment, while the new shaders build.
-- Any edit of the shadow library must keep the functions that the join replaces. The shader build and a unit test check it.
+- Any edit of the shadow library must keep the functions that the join replaces and the resources that they read. The shader build and a unit test check both. A joined shader that reads a resource it does not declare is refused.
 - Where a triangle leans away from the sun but its smooth normals face it, the triangle still shades itself. A finer mesh is the remedy.
 - Where a surface lies in the map itself, the low casters dim it a little. A flat double-sided sheet at the default biases, in a box of 100 m with 16-bit depth, keeps 94 to 100% of its light at texels of 0.8 to 9 cm and sun angles of 3 to 79 degrees off its normal. On Ultra, it keeps 97 to 100% at texels of 0.8 cm. At 6.6 cm, it keeps 95% at 3 degrees, 81% at 11 and 72% at 45.
 - At texels of 24.5 cm, a curb of 15 cm can lose most of its shade, by where the texels fall, because it is low in most of them. In a model of ten places, the shade is 19 to 245% of its true width with the sun 31 degrees off the ground's normal. The disc's is 78 to 245% there. A step of 30 cm loses part of its shade and falls to about 30% at some places.

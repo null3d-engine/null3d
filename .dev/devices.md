@@ -389,9 +389,12 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   gives them to every page of a plan, so `--switches without=traffic` times the city without the
   lanes. A visitor's address and the picture tests name none, so the demo draws the whole scene.
 - The Creek takes `?without=` with any of `plants`, `trees`, `crowns`, `shrubs`, `grass`, `litter`,
-  `leaves`, `water`, `clouds`, `broken-stones`, `cliff`, `rainbow`, `relief`, `bounce`, `exposure`
-  and `vignette`. Give `?view=` six numbers, the camera's place and the point that it looks at, so
+  `leaves`, `water`, `state`, `clouds`, `broken-stones`, `cliff`, `rainbow`, `relief`, `bounce`, `ao`,
+  `sky-fog`, `exposure` and `vignette`. `state` leaves out the water's kept state alone. Give `?view=` six numbers, the camera's place and the point that it looks at, so
   every page of such a run draws the same view.
+- The Island takes `?without=` with any of `ao`, `sky-fog`, `far-shadows`, `shore`, `hex-tiling`,
+  `masks` and `lamp-shadows`, one for each effect whose cost a run may need alone, and
+  `?harbour-state=off` for its water's kept state.
 - The Island takes `?without=` with any of `trees`, `scrub`, `grass`, `town` and `sea`. A part that
   is left out still loads and builds, and its meshes stay hidden, so the GPU's time is what changes.
   Without the sea, nothing of it is made, so its mirror goes too. The land and the sky always draw.

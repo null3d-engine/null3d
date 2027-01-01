@@ -7,6 +7,7 @@
 // path (the TONE_MAP builds). It binds the background's group as the cube map background does, and
 // reads no texture.
 #import null3d::fog
+#import null3d::sky_scattering::fogged_background_sky
 #import null3d::globals::Frame
 #import null3d::tonemap
 #import null3d::backdrop::{Backdrop, box_corner}
@@ -55,6 +56,7 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
     let settings = SkySettings(backdrop.sun, backdrop.scattering, clouds, backdrop.cloud_place);
     let direction = normalize(in.direction);
     let pixel = length(fwidth(direction));
+    // A disc of a smaller area is as many times brighter, so its whole light stays the same.
     let disc = backdrop.sun.w * backdrop.layer.x;
     var color = sky_light(direction, whole, settings, disc, pixel);
     // A second sky, of a second sun, adds its light at its weight.
@@ -67,13 +69,14 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
     // The sky takes the same fog as a surface at the camera's far plane, so the haze over the land
     // continues over the sky it meets.
     let exposed = color * scale;
-    let fogged = null3d::fog::fogged_background(
+    let fogged = fogged_background_sky(
         frame.fog,
         exposed,
         direction,
         frame.camera_range.y,
         frame.sun_direction.xyz,
         frame.sun_color.xyz,
+        frame.aerial,
     );
     return null3d::tonemap::finish(
         fogged,

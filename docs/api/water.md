@@ -1,7 +1,7 @@
 ---
 id: api/water
 title: "Water (@null3d/water)"
-summary: "createWater: a river and a lake from one shape, with waves that the current carries, ripples, caustics, foam, rain rings, a soft shore that reads the scene's depth or the shape's bed, a reflection whose cadence follows the preset, and createUnderwater for the view from below the surface. createWaterfall: a fall from a river's lip, with spray and mist. createOcean: an open sea of spectra transformed on the GPU."
+summary: "createWater: a river and a lake from one shape, with waves that the current carries, ripples, caustics, foam, rain rings, waves and foam that objects push and that keep their state, a soft shore that reads the scene's depth or the shape's bed, a reflection whose cadence follows the preset, and createUnderwater for the view from below the surface. createWaterfall: a fall from a river's lip, with spray and mist. createOcean: an open sea of spectra transformed on the GPU, which also reads a state grid and breaks on a shore with a wash that dries."
 ---
 
 # Water (@null3d/water)
@@ -148,8 +148,9 @@ the bed at a point, and the current there.
 | `material` | The standard material values | None | The surface's material, such as its volume's tint. The surface works its own thickness and transmission out, so it takes no value for those |
 | `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. Without one, the cadence holds whatever the view does |
 | `wind` | A wind field's `texture`, `origin`, `size`, `air` and `steadyAt` | None | The wind that lifts a long, low swell on the surface and shifts its crest. The surface works the air out once for each vertex. A field without `steadyAt` throws an error |
-| `windRipple` | A number from 0 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
+| `windRipple` | A number from 0 to 3.99 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
 | `rain` | A number from 0 to 1 | 0 | How hard rain falls on the surface. Each drop rings the surface where it lands. 0 draws no rings and costs nothing |
+| `state` | A `WaterState` or its options | None | A grid that keeps short ripples, wakes and drifting foam between frames. `createWaterState` makes one, and a water may make its own from options. Without one the surface has no grid and pays nothing |
 
 The package's [water.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/water.ts) reads these options, and [water.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/water.wgsl) draws the surface.
 
@@ -199,6 +200,55 @@ only where the water runs, so leave that channel at 0 if you do not want it.
 
 The foam reaches `trail × (1 + r / reach)` meters toward +x from a mark, so a mark with a shorter
 reach trails further in proportion to its radius.
+
+## Ripples, wakes and foam with a memory
+
+`createWater` and `createOcean` take a `state` option that gives the surface a grid which keeps its state from frame to frame. Objects push the grid: boats, falling water, a fish rising, a fountain's streams. The surface reads the grid's height as short ripples in its normal, and the foam that the grid holds as foam that drifts with the current and thins out. Without `state` the surface has no grid and the page pays nothing for it.
+
+Give the water or the sea the options for a grid, or a grid that `createWaterState` made to share between surfaces. A water that makes its own grid also gives it the current of its shapes, so foam drifts with the river or the lake.
+
+```ts
+// sketch.ts
+const water = createWater(ctx, {
+  shapes,
+  state: { origin: [-60, -20], size: [120, 40], width: 256, height: 96 },
+});
+
+// Each frame, for a boat or another thing that pushes the water.
+water.state?.push({ x: boatX, z: boatZ, radius: 2.5, strength: 2, foam: 0.4 });
+water.update();
+```
+
+`createWaterState(ctx, options)` makes a grid alone; `createWater` and `createOcean` take it as `state` too. The grid is a world-anchored box. Its edges fade the state to nothing, so the box does not reflect waves back into the water. Keep the pushed places inside the box.
+
+| Option | Takes | Default | What it sets |
+| --- | --- | --- | --- |
+| `origin`, `size` | Two numbers each, in meters | Required | The world area that the grid covers |
+| `width`, `height` | Whole numbers from 8 to 512 | By preset, from the box | Fixed texels along x and z. Without them the preset chooses the grid's long side and the box's aspect the other. The lightest preset gives 64 texels and the heaviest 256 on WebGPU and 192 on WebGL2; the governor lowers the size while frames run long |
+| `speed` | A finite number from 0, in meters a second | 1.2 | The speed of a ripple across the grid. The call refuses a speed, timestep and texel size that the solver cannot hold steady |
+| `damping` | A finite number from 0, in each second | 0.8 | How fast a wave's velocity fades |
+| `foamLife` | A finite number above 0, in seconds | 6 | The time over which foam halves when nothing feeds it |
+| `flow` | A current with `currentAt(x, z, out)` | The water shapes' current | The current that foam drifts along. A sea has none unless the page gives one |
+| `dt` | A finite number above 0, in seconds | 1/60 | The time that one solver run advances |
+| `steps` | A whole number from 1 to 8 | By preset | The most runs that one drawn live frame records. The preset gives 2, 3, 4 and 5 on WebGPU and 2, 2, 3 and 4 on WebGL2, and the governor lowers the cap while frames run long |
+
+Each push lasts for one frame: call `push` again every frame while a thing pushes. A steady push gives an acceleration in meters a second squared. An impulse gives a velocity jump in meters a second, and takes `impulse: true`. Push an impulse once: when a frame records no run, the impulse waits for the next frame that does.
+
+| Push field | Takes | Default | What it sets |
+| --- | --- | --- | --- |
+| `x`, `z` | Numbers, in meters | Required | The push's middle in the world |
+| `radius` | A finite number from 0.001, in meters | Required | How far the push reaches |
+| `strength` | A finite number | Required | The upward acceleration at the middle, or a velocity jump for an impulse |
+| `foam` | A number from 0 to 1 | 0 | How much foam the push feeds |
+| `impulse` | `true` or `false` | `false` | True for a one-frame impulse, such as a fish rising |
+
+One frame takes 256 pushes at most; one more throws an error. `state.setSteps(n)` sets the most runs that one drawn live frame records, where 0 pauses the solver; `state.clearPushes()` drops pushes that have not reached the grid yet.
+
+The solver follows the sketch's clock with the fixed `dt`. Each drawn live frame records the whole runs that the time since the last one owes, up to the frame's cap: a 120 Hz page records one run every other frame, a 30 Hz page two, and a frame longer than the cap drops the runs beyond it. A held frame, a replay and the first frame after a long pause run the time they owe up to 10 seconds, so the picture carries the state that the hold built. `state.runs` gives the runs recorded since the grid was made. Across presets and the governor, the grid is a feature of the water add-on: `waterStateGrid` sets the long side in texels, `waterStateSteps` the live cap, and the feature's budget lets the governor lower both while frames run long. A change of the grid's size makes its pass and texture again, so a custom reader takes `state.texture` again after a preset or governor change. The technique stays on; only its resolution and runs follow the budget.
+
+Each push's place travels to the GPU as a share of the grid's box rather than a world coordinate, so half precision keeps it within about a twentieth of a texel at the presets' sizes. A push outside the box is not held inside it: keep pushed places inside the box and clear of its six-texel border fade.
+
+The grid keeps four numbers in each texel: height in meters, vertical velocity in meters a second, foam thickness and the foam's age in seconds. It runs as one pass with history: a compute pass on WebGPU and in compatibility mode, and a fragment pass with the same solver on WebGL2. A page whose surface has a grid shows it; the pass runs while a material reads the texture. A custom water shader reads `state.texture` as `texture_2d_array<f32>`, names the layer that `state.texture.layer` gives, and reads the height from red, the velocity from green, the foam from blue and the age from alpha. Call `state.update()` once each frame after the pushes, and `state.destroy()` when the grid goes. On a WebGL2 device whose float targets fail the engine's probe, the grid keeps no pass: `state.pass` is undefined, `width`, `height` and `size` are 0, `texture` is a neutral black texel, pushes are ignored, and the surface draws with no state.
 
 ## Wind on the surface
 
@@ -568,6 +618,8 @@ export default defineSketch(async (ctx) => {
 | `layers` | A 32-bit mask | The camera's layers | The layers that the reflection draws |
 | `reflectionScale` | `1`, `0.5` or `0.25` | The quality preset's `reflectionScale`: 0.25 on Low, 0.5 on Medium and High, 1 on Ultra | The reflection's size as a share of the render size each way |
 | `material` | The standard material values | None | The surface's material, such as the water's tint and its thickness |
+| `state` | A `WaterState` or its options | None | A grid that keeps short ripples, wakes and drifting foam between frames. Without one the sea has no grid and pays nothing |
+| `shore` | An `OceanShore` | None | A shore where the swell slows, stands up and breaks, and a wash that runs up the sand and leaves a wet line that dries. Without one the sea draws none of this and runs no shore code |
 
 `OCEAN_BANDS` holds the default bands. Give a band of your own to change the sea: a wider tile
 holds longer waves, and a taller significant height lifts them further.
@@ -614,6 +666,65 @@ last ring of cells alone then runs on to that distance, for no extra triangles. 
 camera sees the sea end before the sky. A light's `'auto'` shadow distance grows with it, so give that
 light a fixed `distance`.
 
+### Shore waves and the wash
+
+A sea with a `shore` breaks its swell on a beach. The sea bakes a map of the shore once at setup
+from `depthAt`, the depth of the water at a point: positive under the surface, zero or negative on
+dry land. The map holds the depth and the travel time of the swell from the waterline. The swell
+slows in the shallows, so the fronts of its breakers follow the depth contours and curve toward the
+shore. Each breaker stands up as the bed rises, breaks in white water, and its foam spreads behind
+the crest.
+
+The wash follows the same clock. Each swash runs up the sand and drains, and the wet film that it
+leaves dries over `dryTime`. The farthest height that is still wet is the decaying reach of the
+recent swashes, so the damp wet line stays after the water has drained and narrows between waves.
+The sea draws a finer mesh of its own along the breakers and another for the wash on the sand; the
+sea's own surface hands the shallow band to them and cross-fades where the water deepens past the
+break. The sea draws first at full cover and the surf blends over it, so the two leave one coverage
+of the water; neither writes depth where they overlap. All of it draws on WebGPU, in compatibility
+mode and on WebGL2, and it adds no pass.
+
+```ts
+const ocean = createOcean(ctx, {
+  camera,
+  shore: {
+    origin: [-120, -60],
+    size: [240, 120],
+    depthAt: (x, z) => SEA_LEVEL - groundHeight(x, z),
+  },
+});
+```
+
+`bakeShoreMap`, `surfMesh`, `washMesh`, `shoreEdge` and the shape functions are exported for a page
+that bakes or tests its own map. `ocean.shore` gives the baked map and shape. `ocean.heightAt`
+includes the shore wave.
+
+| Option | Takes | Default | What it sets |
+| --- | --- | --- | --- |
+| `origin` | `[x, z]` in meters | Required | The world point that the map's first corner covers |
+| `size` | `[x, z]` in meters | Required | The world size that the map covers |
+| `width`, `height` | Whole numbers from 8 to 512 | 256 | The map's texels each way |
+| `depthAt` | A function of `x` and `z` that returns meters | Required | The water's depth at a point: positive under the surface, negative on land. The map is baked from it once, and the surf and wash meshes take their heights from it |
+| `period` | A number of at least 0.5 seconds | 9 | The seconds between two breakers |
+| `breakHeight` | A number above 0, in meters | 0.9 | The height that a breaker reaches at its break |
+| `breakDepth` | A number of at least 0.2, in meters | 3 | The depth at which the swell starts to break |
+| `runUp` | A number above 0, in meters | 1.2 | The meters above the waterline that the swash runs up the sand |
+| `dryTime` | A number above 0, in seconds | 12 | The seconds over which the wet film dries |
+
+The map's outer 6% of each side fades the shore's waves, foam and wash to nothing, and the sea draws
+its own surface past the fade. Keep the whole active band inside the box's inner 88% on every side:
+the water where the surf mesh ends past the break, and the sand that the wash reaches. The Island
+bay's box is 640 m on a side at 384 texels (1.67 m a texel), with the beach's waterline 114 m in
+from every edge, past the 38.4 m fade.
+
+`createOcean` registers a `shore` feature beside its `ocean` feature. Its setting `shoreMesh` aims at
+the meters between surf and wash mesh vertices: 3.2 on Low, 2.4 on Medium, 1.6 on High and 1.2 on
+Ultra. The mesh builder rounds the aim to a whole number of the map's texels, at least one texel,
+and the frame-budget governor doubles the aim up to 9.6 while frames run long. Its budget is 1.5,
+1.5, 2.0 and 2.0 ms a frame from Low to Ultra, with a quarter as the governor's floor. Call
+`ocean.setShoreDrawn(false)` to leave the surf, the wash and the shore's shader terms out at run
+time for speed, and `ocean.setShoreDrawn(true)` to draw them again; the lowest quality tier leaves
+them out until the tier ends. The sea's `heightAt` still includes the shore wave.
 ### The ocean object
 
 `createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. For a camera on a boat, call it in `onLateUpdate` ([A camera on a boat](#a-camera-on-a-boat)). [The API reference](reference/water.md#ocean) lists every member.
@@ -650,6 +761,16 @@ return {
 
 ## Costs and limits
 
+- **A shore's memory and cost.** The shore map is one `rgba16float` texture of `width` by
+  `height` texels, 8 bytes a texel: 1.125 MiB for a 384 by 384 map. The surf and wash meshes aim
+  for cells about 1.6 m across at High over the breaker band and the sand that the wash reaches,
+  rounded to a whole number of the map's texels and never smaller than one texel; the `shoreMesh`
+  setting gives the aim, from 3.2 m on Low to 1.2 m on Ultra, and the governor doubles it, up to
+  9.6 m. They draw with the materials of the add-on. The map is baked once at setup; nothing
+  allocates in a frame. The wet line needs no state: the wash shader works out the drying from the
+  swash's own clock at its eight most recent peaks, in a loop of eight steps. An older peak can
+  matter only when `dryTime` is beyond about 28 periods, where the wet line stops widening with a
+  longer dry time.
 - **The scene's depth.** The surface declares `sceneInputs: ['sceneDepth']` and its textures. The
   engine gives a depth-reading material room for its own maps; an engine that refuses them stops
   the call with E1217. The depth gives the water its depth behind each pixel, so a shore fades
@@ -697,6 +818,17 @@ return {
   so leave room for the sketch's own. Each transform pass runs on a 128 by 128 grid, with a band
   to a layer, and the reflection draws at the reflection scale. The stats overlay names the
   add-on's ocean row and its budget, and the frame's GPU time holds the transform's share.
+- **A state grid.** The grid adds one pass of the sketch's 31, with history, while a surface shows
+  its texture. Its memory is 32 bytes for each texel of one state on WebGPU and in compatibility
+  mode, and 24 on WebGL2: at full quality the 256 by 256 grid takes 2 MiB or 1.5 MiB, and the
+  lightest preset's 64 by 64 grid takes 128 KiB or 96 KiB. A flow map takes 32 KiB, and the push
+  list takes 4 KiB. Each texel reads its own state and four neighbours, five more texels for the
+  foam's advection where a flow map is set, and two texels for every push that the frame holds, up
+  to 512 reads at the 256-push cap: a harbour with 32 steady pushes and no flow reads 69 texels a
+  run. The work
+  runs once for each texel of the grid, not each pixel of the picture. The preset rows and the
+  governor choose the grid's size and the runs a frame records; a surface without `state` makes no
+  pass, keeps no grid and draws as it did before.
 
 <details>
 <summary>Technical details: what the water's memory figure counts</summary>

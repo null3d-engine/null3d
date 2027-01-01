@@ -5,9 +5,9 @@
 // sheet. `?mode=sea` draws them from 3 km up, over a deck of stratocumulus, with the map on the
 // spheres. `?mode=up` looks straight up at a layer about as deep as one step of the march, which
 // must draw whole; the sky is the whole of its picture, so it builds no environment map. `?fog=full`
-// adds fog that hides the background, and `?layer=cover` an add-on's sky layer that covers the
+// adds fog of one color that hides the background, `?fog=sky` such fog in the sky's color, and `?layer=cover` an add-on's sky layer that covers the
 // whole sky. In `?mode=sky`, `?away=0.035` turns the camera from the sun and puts the sun that
-// high, and `?clear` leaves the clouds out. The step count comes from the page's `?cloudSteps=`
+// high, and `?clear` leaves the clouds out, as it does in `?mode=physical`. The step count comes from the page's `?cloudSteps=`
 // switch, which the manifest sets for each tier, so compatibility mode, whose preset stops at
 // Medium, draws the tier too.
 import { type CloudLayers, defineFeature, defineSketch, timeOfDay } from '@null3d/engine';
@@ -112,7 +112,11 @@ export default defineSketch(async ({ scene, geometry, materials, assets, post })
 	// The physical sky draws its own light, so its exposure, its light and its map come from
 	// `timeOfDay`, as the physical sky's own tests take them.
 	const day = physical ? timeOfDay('goldenHour', { heading: 2.2 }) : undefined;
-	const clouds = layered ? { ...layered, time: 1200 } : PHYSICAL_CLOUDS;
+	const clouds = layered
+		? { ...layered, time: 1200 }
+		: params.has('clear')
+			? { ...PHYSICAL_CLOUDS, cloudCoverage: 0 }
+			: PHYSICAL_CLOUDS;
 	scene.setBackground(
 		day
 			? { atmosphere: { ...day.atmosphere, ...clouds } }
@@ -121,6 +125,7 @@ export default defineSketch(async ({ scene, geometry, materials, assets, post })
 	// Fog that hides the whole background, whose color every cloud must then take.
 	if (params.get('fog') === 'full')
 		scene.setFog({ color: '#8fa3b8', density: 1, background: 1, sunGlow: 0 });
+	if (params.get('fog') === 'sky') scene.setFog({ density: 1, background: 1 });
 	if (params.get('layer') === 'cover')
 		scene.setSkyLayer(
 			defineFeature({

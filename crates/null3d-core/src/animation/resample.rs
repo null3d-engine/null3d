@@ -536,12 +536,21 @@ fn groups<T: Copy + Default>(
     key: usize,
     convert: impl Fn(i32) -> T,
 ) -> Result<Groups<T>, AnimationError> {
-    let mut animated: Vec<&Resampled> = tracks
-        .iter()
-        .filter(|t| t.channel == channel && !t.constant)
+    // The joint is below `MAX_JOINTS`, so the two bits over it put step tracks last, and among the
+    // tracks of one kind those that turn far first. Pairs of numbers share the sort that other parts
+    // of the core use; a sort of the tracks themselves would add one of its own.
+    let mut order: Vec<(u32, u32)> = (0..)
+        .zip(tracks)
+        .filter(|(_, t)| t.channel == channel && !t.constant)
+        .map(|(k, t)| {
+            (
+                u32::from(t.step) << 31 | u32::from(!t.turns_far) << 30 | t.joint,
+                k,
+            )
+        })
         .collect();
-    // A channel has one track per joint, so the keys are unique and an unstable sort is exact.
-    animated.sort_unstable_by_key(|t| (t.step, !t.turns_far, t.joint));
+    order.sort_unstable();
+    let animated: Vec<&Resampled> = order.iter().map(|&(_, k)| &tracks[k as usize]).collect();
     let linear = animated.iter().filter(|t| !t.step).count();
     let far = animated.iter().filter(|t| !t.step && t.turns_far).count();
     // Linear and step tracks never share a group.

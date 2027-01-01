@@ -9,7 +9,9 @@ import {
 	CARD_PULL,
 	CARD_RANK_SCALE,
 	CARD_SHARES,
+	cardExtent,
 	cardFloor,
+	cardWidthFloor,
 	findCards,
 	planCards,
 	rankPoints,
@@ -201,13 +203,20 @@ describe('the thinning plan', () => {
 		expect(plan.record.length).toBe(vertexCount * 4);
 	});
 
-	test('keeps leading shares of the cards in its levels, down to the floor', () => {
+	test('keeps leading shares of the cards in its levels, down to the crown width floor', () => {
 		expect(plan.floor).toBe(CARD_FLOOR);
+		expect(plan.widthFloor).toBeLessThan(CARD_FLOOR);
 		const kept = plan.levels.map((level) => level.share);
 		const expected = CARD_SHARES.filter(
-			(s) => ((1 - CARD_BAND) * s) / CARD_MARGIN ** 2 >= CARD_FLOOR,
+			(s) => ((1 - CARD_BAND) * s) / CARD_MARGIN ** 2 >= plan.widthFloor,
 		);
 		expect(kept.length).toBe(expected.length);
+		// The camera keeps its floor; the lower levels serve a far map or a mirror that may go
+		// under it, and their thresholds reach the crown's width floor.
+		expect(
+			(CARD_SHARES[CARD_SHARES.length - 1] as number) > 0 &&
+				((1 - CARD_BAND) * (kept[kept.length - 1] as number)) / CARD_MARGIN ** 2 < CARD_FLOOR,
+		).toBe(true);
 		// A crown of equal cards keeps the area share that its count share names, within the
 		// float steps that the rank's scale leaves.
 		kept.forEach((share, i) => {
@@ -262,9 +271,19 @@ describe('the thinning plan', () => {
 	test('raises the floor of a narrow column, and keeps it for a wide crown', () => {
 		expect(cardFloor(0.85, [3.81, 14.11, 3.84])).toBeCloseTo((0.85 / (0.45 * 3.84)) ** 2, 5);
 		expect(cardFloor(1.02, [10.3, 7.17, 9.5])).toBe(CARD_FLOOR);
+		// The width floor alone stays under the fixed floor for a wide crown.
+		expect(cardWidthFloor(1.02, [10.3, 7.17, 9.5])).toBeCloseTo((1.02 / (0.45 * 9.5)) ** 2, 5);
+		const extent = [0, 1, 2].map(
+			(k) =>
+				Math.max(...crown.positions.filter((_, i) => i % 3 === k)) -
+				Math.min(...crown.positions.filter((_, i) => i % 3 === k)),
+		);
+		expect(plan.widthFloor).toBeCloseTo(cardWidthFloor(plan.size, extent), 6);
+		expect(plan.widthFloor).toBeLessThanOrEqual(plan.floor);
 		const column = leafCrown(400, [1, 6, 1], 0.8);
 		const narrow = planCards(column.positions, column.indices);
 		expect(narrow?.floor).toBeGreaterThan(0.2);
+		expect(narrow?.widthFloor).toBeCloseTo(narrow?.floor ?? 0, 5);
 		expect(
 			narrow?.levels.every(
 				(l) => ((1 - CARD_BAND) * l.share) / CARD_MARGIN ** 2 >= (narrow?.floor ?? 1),
@@ -275,7 +294,21 @@ describe('the thinning plan', () => {
 	test('plans nothing for too few cards, and takes a floor of its own', () => {
 		const few = leafCrown(8);
 		expect(planCards(few.positions, few.indices)).toBeNull();
-		expect(planCards(crown.positions, crown.indices, { floor: 0.3 })?.floor).toBe(0.3);
+		const raised = planCards(crown.positions, crown.indices, { floor: 0.3 });
+		expect(raised?.floor).toBe(0.3);
+		expect(raised?.widthFloor).toBe(0.3);
+		expect(
+			raised?.levels.every(
+				(level) => ((1 - CARD_BAND) * level.share) / CARD_MARGIN ** 2 >= 0.3 - 1e-9,
+			),
+		).toBe(true);
+	});
+
+	test('reads a card box from card vertices only, skipping fixed pieces outside it', () => {
+		const positions = new Float32Array([0, 0, 0, 2, 0, 0, 2, 1, 0, 0, 1, 0, 20, 20, 0]);
+		const record = new Float32Array(5 * 4);
+		for (let v = 0; v < 4; v++) record[v * 4 + 3] = 1;
+		expect(cardExtent(positions, record)).toEqual([2, 1, 0]);
 	});
 });
 

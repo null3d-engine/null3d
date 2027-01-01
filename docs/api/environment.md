@@ -207,7 +207,7 @@ A cloud in front of the sun or the moon glows around it. A thin cloud shows the 
 
 The sky's light is in the units of a directional light's intensity, so the exposure that suits the scene's lights suits the sky. It does not move a light: set the main light's direction and color with it, or take them from [`timeOfDay`](#time-of-day).
 
-The quality setting [`physicalSky`](../concepts/quality-presets.md) is off on Low. There the analytic sky stands in, with the same sun, moon, air and clouds, matched to the physical sky's brightness. The haze on objects stays. The first physical sky downloads its shaders, `'physical_sky'`, and the view shows the background color until its tables are drawn.
+The quality setting [`physicalSky`](../concepts/quality-presets.md) is off on Low. There the analytic sky stands in, with the same sun, moon, air and clouds, matched to the physical sky's brightness. It draws the disc of the sun and the moon at the physical sky's size, a little over half as wide as in a `{ sky }` background, and as much brighter as the disc is smaller. The haze on objects stays. The first physical sky downloads its shaders, `'physical_sky'`, and the view shows the background color until its tables are drawn.
 
 The sky lights nothing by itself. [`assets.skyEnvironment()`](assets.md#environments) makes an environment of it, which follows the sky's settings as they change: [Sky, fog and environment light](../concepts/environment.md#sky-and-backgrounds) shows how.
 
@@ -236,7 +236,7 @@ export default defineSketch(async ({ scene, assets, post, time }) => {
 ```
 
 - **The sun keeps its own path.** It stands toward -Z at noon by default, or toward +Z with `noonSide: 'south'`. The stars rise on the side where the sun rises.
-- **Stars stay points.** A star has the same small size in the sky at every resolution, and never less than a pixel to each side. Its whole light stays the same, so a moving camera does not make it flicker.
+- **Stars stay points.** A star has the same small size in the sky at every resolution. A lower render scale keeps that size too, until the star is about as small as one pixel of the picture. Its whole light stays the same, so a moving camera does not make it flicker.
 - **The first map downloads its shaders**, `'star_map'`. The sky draws without stars until the map and its shaders are ready.
 - **On Low the analytic sky stands in**, which has no stars.
 
@@ -412,7 +412,41 @@ The shadows come from a map of 256 x 256 texels round the main camera, so a shor
 
 The code that reads the map comes with the [soft shadow edges](../concepts/shadows.md#soft-edges-that-follow-the-distance). It downloads at the first call that turns the shadows on, together with the shader that draws the map. A scene that never makes the call draws as it does without the feature. Its shader files are about 10 bytes larger, and those of a scene with soft shadow edges about 600. The lit materials then take new shaders. Until these are built, the scene draws without the shadows. An `intensity` of 0 keeps the shaders ready, so fade the shadows with `intensity` and leave `null` for a scene that has finished with them. The map uses the texture that also holds the area lights' tables and the reflection probes. The first call can make that texture larger, and the probes then capture again. Every GPU path draws the shadows. [`cloud_shadow.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/cloud_shadow.rs) draws the map.
 
-The [volumetric fog](#fog) takes the same mean shade as land past the distance, from the clouds within about nine cloud widths of the camera. Fog above a layer of cloud stays in the sun. The fog shows no shafts between the clouds. While the clouds shade the scene, the fog's grid gives up one of its slices to carry the shade: 31 are left of Medium's 32, 63 of High's 64 and 95 of Ultra's 96. The other slices keep their places, so lamps glow as before. Only lamps in the last 6% of the fog's `distance` lose their glow, or 3% on High and 2% on Ultra with WebGPU. On WebGL2 and in compatibility mode, High and Ultra lose 6% too.
+The [volumetric fog](#fog) reads the same map: where the map's rays reach, each cell of the fog's grid takes the cloud shade at its own place, so the clouds cast broad rays and dark patches through the lit fog. Past the map's distance the fog takes the map's measured mean shade. Fog above a layer of cloud stays in the sun. Past the fog grid's `distance`, the far haze takes the cloud shade at the grid's edge, so the rays end with the grid instead of a second march. The land shades the fog only inside the sun's shadow cascades and, past them, through [a height map](#shadows-from-a-height-map). While the clouds shade the scene, the fog's grid gives up one of its slices to carry the cloud shade from the last cell to the far haze: 31 are left of Medium's 32, 63 of High's 64 and 95 of Ultra's 96. The other slices keep their places, so lamps glow as before. Only lamps in the last 6% of the fog's `distance` lose their glow, or 3% on High and 2% on Ultra with WebGPU. On WebGL2 and in compatibility mode, High and Ultra lose 6% too.
+
+### Shadows from a height map
+
+`scene.setHeightMap(options)` gives the engine a height map of the ground, so the sun's shadow past the last shadow cascade falls where a hill or a mountain hides the sun. A `@null3d/terrain` ground does this by itself. The shadow falls on lit surfaces past the last cascade, including water and custom materials, and the volumetric fog's light step reads the map too, so mountain shades show in the evening air.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene }) => {
+  scene.createDirectionalLight({ direction: [-0.3, -0.25, -1], intensity: 3, castShadows: true,
+    shadow: { distance: 150 } });
+  const resolution = 256;
+  const heights = new Float32Array(resolution * resolution);
+  for (let row = 0; row < resolution; row++)
+    for (let col = 0; col < resolution; col++) {
+      const x = (col / (resolution - 1) - 0.5) * 1200;
+      const z = (row / (resolution - 1) - 0.5) * 1200;
+      heights[row * resolution + col] = 160 * Math.exp(-((x * x) / 18000 + (z * z) / 20000));
+    }
+  scene.setHeightMap({ size: 1200, resolution, heights });
+  return {};
+});
+```
+
+| Option | Range | Default | What it sets |
+| --- | --- | --- | --- |
+| `size` | more than 0 to 1,000,000 m | none | The side of the square ground, centered on the origin |
+| `resolution` | 2 to 4,096 | 256 | The samples along each side. Above 256 they blend down to 256 |
+| `heights` | `resolution` × `resolution` numbers | none | The heights in meters, row by row from the ground's low z corner |
+| `intensity` | 0 to 1 | 1 | How much of the far shadow the sun draws, on top of the light's own `shadow.intensity`. 0 keeps the shaders ready and turns the shadow off |
+
+`scene.setHeightMap(null)` clears the map. The terrain clears its map when it is destroyed, only while the scene still holds that map, so a later custom or terrain map stays. A scene has one map.
+
+The shadow fills the distance past the last cascade. Inside the cascades the shadow maps draw the ground's shadows, and the height map's shadow crossfades with them over the last cascade's fade band, so overlapping shadows never brighten. It needs the light's cascades, so a light with `castShadows: false` draws none of it, and a surface with `receiveShadows: false` keeps its light. It leaves the sky's light, the reflections, the bounce light, the non-volumetric fog's sun glow and the fog past the volumetric grid's reach as they are. The `landShadowSteps` quality setting gives each ray at most 20, 24 or 32 steps from Medium to Ultra. Low sets it to 0, which draws no such shadow and loads no code for it. The steps cover only the part of the ray that the ground can shade: over the map and under its highest point. They are short near the ground and longer above it, and a ray that meets the ground stops. A scene without a height map runs no trace: its lit shaders that never join the sun's soft shadow code keep their old shadow settings and carry no trace code. The sun-join shaders and the volumetric fog shader carry the trace code and a 48-byte `SunLand` block, and a traced pixel or fog cell beyond the cascades reads the ground at the receiver and once for each step. The map uses the texture that also holds the cloud shadows, the area lights' tables and the reflection probes, in a layer of its own, and the first call loads the shaders of the sun's soft shadow edges. Until those are built the scene draws without the shadow.
 
 ### The sky's light under clouds
 
@@ -572,6 +606,7 @@ scene.setLightProbeGrid({
 | `counts` | required | The probes along each axis, each 2 or more |
 | `intensity` | 1 | The factor of the grid's light, 0 or more. A factor of 0 gives none of it |
 | `environmentWeight` | 1 | The share of the environment's diffuse light that the grid takes over, 0 to 1 |
+| `lampIntensity` | 1 | The factor of the light that the bake took from [lamps and glowing surfaces](#lamps-and-lit-windows), 0 or more, beside `intensity`. It needs a grid baked with `liveBounce` |
 
 `bakeProbes` bakes a grid in the browser. A ray that reaches the sky counts toward the probe's sky visibility, which the live environment's light multiplies at draw time, weighted by how much the surface faces the sky above the horizon, so a change of the hour needs no new bake.
 
@@ -584,7 +619,7 @@ The bake casts directions from each probe with `scene.raycastBatch`, testing bot
 
 A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it.
 
-Where a ray hits a surface's front, `albedo` gives the surface's color for one colored bounce: the surface sends back that share of the environment's light at its normal, as a matte surface does. The bake counts no lamps, so the grid holds one colored bounce, its occlusion of the sky and which probes are enclosed. With [`liveBounce`](#a-bounce-that-follows-the-sun), the sun and the moon light that bounce too.
+Where a ray hits a surface's front, `albedo` gives the surface's color for the reflected bounce: the surface sends back that share of the environment's light and the direct light of the scene's local lights at its normal, as a matte surface does. The bake also counts the constant emissive radiance of standard materials, and adds it even when `albedo` returns no color. The grid holds that bounce, its occlusion of the sky and which probes are enclosed. With [`liveBounce`](#a-bounce-that-follows-the-sun), the sun and the moon light the sky part of that bounce too, while [the lamps and glowing surfaces stay fixed](#lamps-and-lit-windows). On a live grid, screen-space bounce light reads the lit frame and bounces the result further.
 
 | Option | Default | What it sets |
 | --- | --- | --- |
@@ -592,13 +627,16 @@ Where a ray hits a surface's front, `albedo` gives the surface's color for one c
 | `spacing` | 2 | The distance between probes along each axis, in meters, or one number for every axis. The grid starts at the box's least corner and takes as many probes as fit, at least two along each axis |
 | `samples` | 64 | The directions cast from each probe, 8 to 1024 |
 | `distance` | the box's diagonal | How far a ray reaches before it counts as the sky, in meters |
-| `layers` | layer 0 | The layers whose objects the rays meet, as a 32-bit mask. Put leaves, grass and what moves on other layers, so they shade no probe |
+| `layers` | layer 0 | The layers whose objects the rays meet and whose local lights the bake counts, as a 32-bit mask. Put leaves, grass and what moves on other layers, so they shade no probe, and put a light on another layer so the bake leaves it out |
 | `liveBounce` | `false` | Bakes a bounce that follows the hour. Turn it on for every outdoor scene with a sun |
-| `environment` | none | The environment whose light a hit surface sends back. Without one, the bake counts no bounce light |
+| `environment` | none | The environment whose light a hit surface sends back. Without one, and without `liveBounce`, the bake counts no bounce from the environment; lamps and glowing surfaces still add theirs |
 | `environmentOptions` | those of `scene.setEnvironment` | The intensity and rotation that `scene.setEnvironment` got, so the bounce matches the scene |
-| `albedo` | none | A function that gives a hit surface's color. Without it, the bake holds sky visibility and validity alone |
+| `albedo` | none | A function that gives a hit surface's color, from the hit object, its row, the surface's normal, and whether the light comes straight from the sky. Without it, the bake holds sky visibility, validity and constant emissive radiance alone |
+| `bounces` | 8 | How many surfaces the light meets before it stops, 1 to 16. [Light that bounces on](#light-that-bounces-on) says more |
+| `emissive` | none | A function that gives the light of a glowing surface that the bake cannot read by itself. It takes the hit object, its row and the material of the hit part |
+| `lampClearance` | 0 | How far around a lamp surfaces let its light through, in meters, for a lamp inside its own glass or lantern |
 
-`bake.step(n)` bakes up to n probes, 4 by default, and returns true once every probe is baked. `bake.done` counts the probes baked so far. `bake.grid` holds the result. `bake.finish()` bakes the rest at once and returns the grid.
+`bake.step(n)` bakes one bounce of light for up to n probes, 4 by default, and returns true once every probe holds every bounce. `bake.done` says how much is done, from 0 to `bake.total`. `bake.grid` holds the result. `bake.finish()` bakes the rest at once and returns the grid.
 
 Bake a few probes a frame so a loading screen can show progress.
 
@@ -656,7 +694,7 @@ A bake whose rays all miss prints `null3D W1450` in a development build. Its gri
 
 Bake again when the scene's geometry or colors change. The sun, the sky and the hour need no new bake.
 
-A small grid can bake in the page. In the two demos measured, a probe took about 0.4 ms, on a Mac with a development build. That is about 3 seconds for 7,569 probes and 8 seconds for 16,731.
+A small grid can bake in the page. In the two demos measured, a probe took about 0.4 ms, on a Mac with a development build. That is about 3 seconds for 7,569 probes and 8 seconds for 16,731, with one bounce. Each later bounce casts a ninth of the rays of a first live one, so seven more add about three quarters to its rays.
 
 `step` spreads the bake over frames. The first step also builds the structure that finds what a ray hits, which took 106 to 111 ms in one of those demos. Run the first step behind the loading screen.
 
@@ -672,7 +710,59 @@ The light of a live grid is an approximation. In the two demos measured, the lig
 
 [Sky, fog and environment light](../concepts/environment.md#light-probe-grid) says how the live bounce works.
 
-A texture that is not a 3D texture throws [E1222](../errors/E1222.md): make the grid's texture with `LightProbeGridData.toTexture()`. The grid takes 32 bytes of GPU memory per probe, plus a padding slice at either end of each sub-volume, and each lit pixel reads it four times. [Sky, fog and environment light](../concepts/environment.md#light-probe-grid) gives the grid's limits, what takes its light, and how its shaders load. The [light probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) builds it.
+A texture that is not a 3D texture throws [E1222](../errors/E1222.md): make the grid's texture with `LightProbeGridData.toTexture()`. The grid takes 32 bytes of GPU memory per probe, plus a padding slice at either end of each sub-volume, and each lit pixel reads it four times. A live grid with fixed lamp or emissive bounce packs three more sub-volumes beside the probes, so its texture takes up to about twice that, and each lit pixel reads seven texels while `lampIntensity` is above 0; choose a spacing with x or y at 127 probes or fewer, or z at 34 or fewer. [Sky, fog and environment light](../concepts/environment.md#light-probe-grid) gives the grid's limits, what takes its light, and how its shaders load. The [light probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) builds it.
+
+### Light that bounces on
+
+Light leaves a pale wall, meets the next wall and goes on from there. In a narrow lane between pale walls, that later light is a good part of all the light. `bakeProbes` follows it from surface to surface with no option to set. It needs `albedo`, which says how much light each surface sends on.
+
+- The bake follows eight bounces, and stops sooner once a bounce adds less than a thousandth of the light. `bounces` sets another count. A page reads the grid at the same cost, whatever the count.
+- Each later bounce casts the probes' own rays again, and lights the surfaces that they hit with the grid of the bounce before.
+- In a bake without `liveBounce`, the environment's light bounces once, and only the light of lamps and glowing surfaces goes on. Each hit there takes the whole sky, as if nothing hid any of it, and that stands in for the later light.
+- The last argument of `albedo` is true for the light that comes straight from the sky or the environment, and false for the light of lamps and later bounces. A color that also makes up for light that the bake does not see, such as light through leaves, belongs to the sky's light alone.
+- Past the box, surfaces take the later light as they take the grid's own: whole for one probe spacing, and none after two. In a closed room it does not end.
+
+A material warms [the corners of a pale surface](materials.md#warm-corners) by a formula that stands for the same light. The grid's texture says when it holds later bounces, and its light then takes the occlusion without the formula. So no corner takes that light twice. Ambient and hemisphere lights, and surfaces outside the grid, keep the formula. So does a grid baked without `liveBounce` that holds the environment's light, which bounced once.
+
+In a room 6 m wide with white walls and no roof, exact rays gave the measure. A grid of one bounce gave the middle of a wall 81% of its light, and a grid of every bounce 101%. In a lane 4 m wide and 8 m high with plaster walls and probes 3 m apart, the wall's middle went from 80% to 99%, and its foot from 83% to 108%.
+
+### Lamps and lit windows
+
+`bakeProbes` counts the light of the scene's lamps and glowing surfaces. Create the lights and set the materials before the bake. No option turns the feature off as a whole; a light on a layer that `layers` leaves out gives no bounce, and no preset turns it off while a probe bake runs.
+
+- A visible point, spot, rectangle or tube light on a layer that `layers` shares gives its direct light to every front surface that a ray hits, with the distance falloff, range window, cone and penumbra, and rectangle or tube form factor that the screen's shading uses. The bake casts a visibility ray from each hit for every local light within range, whether or not its screen shadows are on, and to the center of a rectangle or tube light, so a wall between a lamp and a surface hides its bounce. One center ray estimates a rectangle or tube light's occlusion: a blocker away from the center ray that covers only part of a wide panel changes nothing, while one across the center ray hides the whole panel. A light on a layer that `layers` leaves out adds no bounce.
+- A standard material sends out its constant `emissive` color times `emissiveIntensity` from its front faces, even with no `albedo` callback. A glowing surface counts only when a probe's own ray meets its front face, so a wall hides it too. Instance batches count each hit part's own material, including a model's multi-material prefab parts and parts that share one material.
+- `albedo` gives the color that reflects the lamps' light. Without it, the grid holds no reflected lamp or environment bounce.
+- Visibility rays treat every surface on the bake's layers as an opaque blocker, as the probe's own rays do. Put a lamp on the room side of its glass or fixture, or put glass and non-blocking fixtures on a layer that `layers` leaves out, so they do not hide a lamp's bounce. For a lamp inside its own lantern, `lampClearance` lets the light through every surface within that distance of the lamp. Keep it shorter than the distance to the nearest wall, which would leak too.
+
+Lamps burn at some hours only. Bake them at their full light, and set `lampIntensity` as they burn, from 0 by day to 1 at night. All the baked lamps and glowing surfaces share that one factor.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, time }) => {
+  const grid = await assets.loadLightProbeGrid('/light/street.json');
+  let burn = -1;
+  return {
+    onUpdate() {
+      // The street's lamps go on and off once a minute.
+      const now = Math.floor(time.now / 30) % 2;
+      if (now === burn) return;
+      burn = now;
+      grid.lampIntensity = burn;
+      scene.setLightProbeGrid(grid);
+    },
+  };
+});
+```
+
+At a factor of 0, each lit pixel reads the grid four times, as with no lamps in it. A plain grid mixes its lamps with its other light, so it refuses any factor but 1 with [E1108](../errors/E1108.md).
+
+In a grid with `liveBounce`, the lamp and emissive bounce stays fixed while the sky and sun scale only the white-sky bounce. A plain grid adds both into its coefficients. On a live grid, screen-space bounce light then bounces the result further.
+
+The bake reads constant values only. A material with an `emissiveMap`, a custom material or surface function, or an unlit material sends no baked emissive radiance; a spot light's `map` and a rectangle light's image are not read. Use a constant `emissive` color and constant light color where the bounce must reach the grid, or give the surface's mean light with the bake's `emissive` function. Directional, ambient and hemisphere lights are not local lights and add no term of their own here.
+
+Lamps add a visibility ray for each front hit and local light within range: with 64 samples and 8 lights, up to 512 extra rays per probe, about 1.9 times the primary and sky rays. On a 357-probe grid of 256 samples with live bounce and albedo, measured in Chrome on an Apple M3 Max with the GPU, the bake took 113.6 ms with no lamps, 181.4 ms with 8 unshadowed point lights (1.60 times that), 179.7 ms with 8 shadowed point lights, and 310.5 ms with 8 rectangle lights (2.73 times). Bake a large or lamp-heavy grid once and load it from a file.
 
 ## Reflection probes
 
@@ -741,30 +831,53 @@ scene.setFog({ color: '#b8c4d0', density: 0.04, sunGlow: 1.5 });
 
 | Option | Curves | Default | What it sets |
 | --- | --- | --- | --- |
-| `color` | All | none | The fog's color, in any form that `setBackground` takes. Its linear components run from 0 to 65504, so fog can be [brighter than white](../concepts/color-management.md#the-range-of-a-color) |
+| `color` | All | the sky's color | The fog's color, in any form that `setBackground` takes. Its linear components run from 0 to 65504, so fog can be [brighter than white](../concepts/color-management.md#the-range-of-a-color). Leave it out to [take the sky's color](#fog-in-the-skys-color) |
 | `curve` | All | `'exponential'` | How the fog thickens: `'exponential'`, `'exp2'` or `'linear'` |
 | `density` | Exponential and exp2 | 0.01 | How fast the fog thickens, 0 or more. At 0.01, exponential fog hides about two thirds of an object 100 units away |
 | `near` | Linear | 1 | The distance where the fog starts |
 | `far` | Linear | 1000 | The distance from which the fog hides every object. It must be above `near` |
 | `height` | All | 0 | The height where the fog has its `density`, or its `near` and `far` |
 | `heightFalloff` | All | 0 | How fast the fog thins with height, 0 or more. The fog's density falls to about a third every 1 / `heightFalloff` units up, and grows below `height`. 0 keeps the fog the same at every height |
-| `sunGlow` | All | 0 | How much of the main directional light the fog scatters toward the camera, 0 or more. Fog toward that light glows in its color |
+| `sunGlow` | All | 0 | How much of the main directional light the fog scatters toward the camera, 0 or more. Fog toward that light glows in its color. Fog in the physical sky's color has the sky's own glow instead |
 | `sunGlowExponent` | All | 8 | How tightly the glow gathers around the light's direction, above 0. Higher values make a smaller glow |
 | `background` | All | 0 | How much of the fog the sky and the background take, from 0 to 1. At 1 they take the fog of a surface at the camera's far plane, so the haze over the land continues over the sky it meets; 0 leaves them unfogged |
+| `volumes` | All | none | Boxes of local mist that the volumetric fog draws inside them, each with its own density, color, soft edge and noise. Up to 8. They draw only while `volumetric` draws ([Local fog volumes](#local-fog-volumes)) |
 
 Height fog sums the fog along each line of sight. A view down into the mist then sees thick fog, and a view up sees clear air. The sun glow takes the color and the intensity of the scene's main directional light, so it follows the light as it moves. Shadows do not block the glow.
 
 `background` mixes the scene's fog into the sky and the background, as if they stood at the camera's far plane. The haze over the land then runs on over the sky it meets, so a scene needs no haze sheet. The clouds and the layers of the sky take the same share, so far clouds fade into the haze. It runs from 0 to 1 and defaults to 0.
 
-A physical sky already has haze of its own, thick at the horizon and clear overhead. Fog that also covers the sky grays it:
+An atmosphere sky already has haze of its own, thick at the horizon and clear overhead. Fog of one color that also covers the sky grays it:
 
 - Fog of even height is full at the far plane in every direction, so the whole sky takes the `background` share, the blue overhead included.
-- Keep `background` at 0, and take the fog's color from [`timeOfDay`](#time-of-day), so the haze over the land meets the sky's color. The atmosphere's `aerialPerspective` adds the air's haze to far objects and leaves the sky alone.
-- Where the land's edge must still blend into the sky, use `heightFalloff` with `background`. A view up leaves the fog early, so the sky overhead keeps its blue. It then takes a share of about `density / heightFalloff` where that is small: 0.05 takes about 5%.
+- Leave out `color`, so the fog takes the sky's color in each direction. Or keep `background` at 0 and take the fog's color from [`timeOfDay`](#time-of-day), so the haze over the land meets the sky's color.
+- Where one fog color must still blend the land's edge into the sky, use `heightFalloff` with `background`. A view up leaves the fog early, so the sky overhead keeps its blue. It then takes a share of about `density / heightFalloff` where that is small: 0.05 takes about 5%.
 
 At 0 the background takes no fog, and the background's color or the scene's own sheets must blend the edge; [Where the land ends](../concepts/environment.md#where-the-land-ends) says how. A material created with `fog: false` keeps its color at every distance, as [Materials](materials.md#options-fixed-at-creation) says.
 
 The engine mixes the fog into each pixel as it shades the pixel, before the tone mapping, so fog adds almost no work. The fog applies from the next frame. The `null3d::fog` module of the [shader library](../shaders/library.md#null3dfog) holds the same formulas for WGSL shaders, and the [fog module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) holds the engine's own code, with its curves in [fog.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/fog.wgsl).
+
+### Fog in the sky's color
+
+A fog with a `color` keeps it under every sky. Leave `color` out, and the fog takes the color of the sky:
+
+```ts
+scene.setBackground({ atmosphere: { sunPosition: [0.3, 0.2, -0.9] } });
+scene.setFog({ density: 0.002, background: 1 });
+```
+
+| Background | The fog's color |
+| --- | --- |
+| `atmosphere`, while the physical sky draws | The clear sky's color in each direction of the view |
+| `atmosphere` on the Low preset, or with `aerialPerspective: 0` | One color of the same sky, two degrees over the horizon and beside the sun, no brighter than about the sky's mean light |
+| A plain color | That color |
+| `sky`, an image or a cube map | One pale haze |
+
+Under the physical sky, the far land and the fog meet the sky's own gradient at any height. A `background` share of 1 keeps the blue overhead and the warm horizon. The glow around a low sun comes from the sky's own scattering, so `sunGlow` has no part in it. The fog's color leaves out the clouds, the stars and the sun's disc, and matches the clear sky within a few levels of 255.
+
+Over near things the haze holds to about the sky's mean light, since the horizon can be ten times brighter at a low sun and would veil the scene. Thicker fog takes more of the sky's color, so the far edge of the land still meets the sky. The one color of the Low preset lies over near and far things alike, so it holds to that light at every distance. Under a high sun, a far edge in thick fog then stands darker than the horizon behind it: give the background a share of the fog, or give the fog a `color`.
+
+The color needs no texture read. It adds a few dozen arithmetic operations to each fogged pixel, and the sky's color at eight heights is worked out again only when the sky, the light or the camera's height changes. A fog with a `color` of its own pays none of it.
 
 ### Volumetric fog
 
@@ -786,7 +899,7 @@ scene.setFog({
 | `anisotropy` | 0.6 | How much light the fog scatters forward, from -0.95 to 0.95. At 0 it scatters light evenly in every direction. Values toward 0.95 gather the light around the lights, as haze around a low sun does |
 | `distance` | 100 | How far along the view the lit fog reaches, above 0. A shorter reach gives finer rays near the camera |
 
-The lit fog takes the fog's `density` and `heightFalloff`, so it lights the same air that dims the objects. It takes `density` with every curve, the linear one too. While it draws, its own light of the sun replaces `sunGlow`, with the shadows. Past its `distance`, the fog still scatters the sun's light, without shadows, so no edge shows.
+The lit fog takes the fog's `density` and `heightFalloff`, so it lights the same air that dims the objects. It takes `density` with every curve, the linear one too. While it draws, its own light of the sun replaces `sunGlow`, with the shadows. The sun's light is shaded by the sun's shadow cascades where they reach, and under `setCloudShadows` each cell of the fog reads the cloud shadow map at its place, so bright gaps and cloud shade show as rays through the lit fog. Past its `distance`, the fog still scatters the sun's light in closed form, without land shadows, under the cloud shade carried from the grid's edge, so no edge shows.
 
 An `intensity` above 1 acts only inside the `distance`, where it makes the rays bolder. Past it, the fog scatters the light with an intensity of 1 at most, so bold rays lay no veil over the far land and the sky.
 
@@ -797,6 +910,35 @@ The lit fog needs HDR color. In WebGPU's compatibility mode with MSAA, turning i
 On Low it is 0, so phones draw the fog with its sun glow at no cost.
 
 Surfaces that blend or let light through, such as water and glass, take the lit fog of the whole line of sight to the opaque surface behind them. [Sky, fog and environment light](../concepts/environment.md#volumetric-fog) says how it works and what it costs.
+
+### Local fog volumes
+
+`volumes` puts mist in chosen boxes while the rest of the air stays clear. Each box adds its density to the volumetric fog inside it and scatters the light of the sun and the lamps with its own color. It also dims what lies behind it, by its density. The sun's shadows and the cloud shade fall on it as they do on the fog around it. A box draws only while `volumetric` draws: with `volumetric` off, or on the Low preset, it draws nothing. The grid covers its `distance`, so a box farther than that draws only as far as the grid reaches.
+
+```ts
+scene.setFog({
+  density: 0.002,
+  volumetric: { distance: 120 },
+  volumes: [
+    { center: [4, 0.5, -30], size: [12, 3, 8], density: 0.03, color: '#d8e0ea', softness: 1, noise: 0.6, drift: [0.4, 0, 0] },
+  ],
+});
+```
+
+A scene sets up to 8 volumes. Each takes these options:
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `center` | `[0, 0, 0]` | The box's center in world units |
+| `size` | required | The box's size along x, y and z in world units, each above 0 |
+| `density` | required | The extra density inside the box, 0 or more, in the fog's density units. A thick box saturates its own light; a thin box lets the noise change its brightness |
+| `color` | white | The linear color of the light the box scatters, in any form that `setBackground` takes. White scatters as much as the density dims; a tint colors the mist |
+| `softness` | a quarter of the shortest side | The width in world units over which the density falls to zero inside the faces, from 0 for a hard edge to half the shortest side |
+| `noise` | 0 | How uneven the mist is, 0 to 1: 0 is even, and 1 varies the density from 0.2 to 1.8 times on a noise field |
+| `noiseScale` | 0.05 | The noise field's features per world unit, above 0 |
+| `drift` | `[0, 0, 0]` | How fast the noise field moves in world units per second along x, y and z; positive values move it toward the positive axes |
+
+Each volume adds a box test in each lit grid cell, and a noisy one adds a noise sample inside its box. Noise is the main cost. On an M3 Max at 1920 by 1080 on WebGPU, eight large noisy boxes add about 1.1 ms at High and 0.45 ms at Medium. Eight large boxes without noise add 0.19 ms, and one large noisy box 0.23 ms. These figures came before the mist dimmed what lies behind it, which adds a little arithmetic to each pixel. No phone was timed, so keep to one or two small noisy boxes there.
 
 ## Time of day
 

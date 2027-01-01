@@ -82,6 +82,12 @@ const FAR_OUT_TOLERANCE = { threshold: 0, maxDiffRatio: 0.00005 };
 const LINE_EDGE_TOLERANCE = { maxDiffRatio: 0.0075 };
 
 /**
+ * The tolerance of a wall that casts a soft lamp's shadow against the same wall without shadows. A
+ * wall that shadows itself changes few levels, so the default threshold would not see it.
+ */
+const LAMP_WALL_TOLERANCE = { threshold: 0.02, maxDiffRatio: 0.001 };
+
+/**
  * The switch that pins the scene color to 16-bit floats, so a page draws one image on every path.
  * The tests that compare pages which must draw a scene's image take it: the packed small float
  * format's dither turns the tiny numeric differences those pages allow into a step on many pixels,
@@ -678,9 +684,9 @@ function realUnitsTests(): ImageTest[] {
 const AO_SKETCH = 'tests/pages/sketches/ao-sketch.ts';
 
 /**
- * Ambient occlusion with three.js's defaults and with a wider search, and the scene without it, on
- * every tier. The parity test compares the two with three.js's GTAOPass. The sun's test shows that
- * the occlusion darkens only the ambient light, beside the sun's shadows. Ambient occlusion at half
+ * Ambient occlusion with the engine's defaults and with a wider search, and the scene without it,
+ * on every tier. The sun's test shows that the occlusion darkens only the ambient light, beside the
+ * sun's shadows. Ambient occlusion at half
  * the render scale draws into the corners of the same targets, and a quarter-size scale into a
  * smaller corner. A custom effect that returns each pixel as it reads it must leave the occlusion's
  * image as it was. Compatibility mode starts on the 8-bit path with MSAA, and the effect moves it to
@@ -2079,6 +2085,90 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=strength',
 		hold: 1,
 	},
+	// A box of local mist over a lit floor in the volumetric fog, which dims the bright wall behind it
+	// and hides behind the one in front. Its noise moves with the box. Without slices, as on the Low
+	// preset, the box draws nothing.
+	...(
+		[
+			['local-fog-off', '?volumes=off'],
+			['local-fog-mist', ''],
+			['local-fog-tint', '?tint'],
+			['local-fog-wall-front', '?wall=front'],
+			['local-fog-wall-behind', '?wall=behind'],
+			// The same in fog of the scene's own, which must dim the wall once.
+			['local-fog-in-fog', '?wall=behind&fog'],
+			['local-fog-shadow', '?shadow=1'],
+			['local-fog-soft', '?softness=6&slices=32'],
+			['local-fog-noise', '?noise=1'],
+			['local-fog-noise-moved', '?noise=1&shift=1'],
+			['local-fog-no-slices', '?slices=0'],
+		] as const
+	).map(
+		([name, query]): ImageTest => ({
+			name,
+			sketch: `tests/pages/sketches/local-fog-sketch.ts${query}`,
+			hold: 0,
+			size: [480, 270],
+			...(name === 'local-fog-no-slices' && { reference: 'local-fog-off' }),
+		}),
+	),
+	// A tiled stone wall and a sphere whose maps hex tiling turns in each cell, so the repeat hides:
+	// off, on, at half strength and with smaller cells. A strength of 0 reads each map once, as off.
+	...(
+		[
+			['hex-tiling', ''],
+			['hex-tiling-off', '?hex=off'],
+			['hex-tiling-zero', '?strength=0'],
+			['hex-tiling-half', '?strength=0.5'],
+			['hex-tiling-double', '?scale=2'],
+			// One map alone, so a shader that turns only the color map fails.
+			['hex-tiling-normal', '?maps=normal'],
+			['hex-tiling-roughness', '?maps=roughness'],
+			// The occlusion map's cracks are darkened, so the shade it gives direct light shows the turn.
+			['hex-tiling-occlusion', '?maps=ao'],
+			// One direction everywhere, which turns in each cell and back before the blend.
+			['hex-tiling-anisotropy', '?maps=anisotropy'],
+			// The materials whose height or light map is fixed to the mesh ignore the setting, and so
+			// does a card that its color map's alpha cuts, whose holes match its shadow's.
+			['hex-tiling-fixed-off', '?maps=fixed&hex=off'],
+			['hex-tiling-fixed', '?maps=fixed'],
+		] as const
+	).map(
+		([name, query]): ImageTest => ({
+			name,
+			sketch: `tests/pages/sketches/hex-tiling-sketch.ts${query}`,
+			hold: 0,
+			size: [320, 180],
+			...(name === 'hex-tiling-zero' && { reference: 'hex-tiling-off' }),
+			...(name === 'hex-tiling-fixed' && { reference: 'hex-tiling-fixed-off' }),
+		}),
+	),
+	// The sea on a sloping beach: breakers stand up and break in the shallows, and the wash leaves a
+	// wet film on the sand that dries. The second picture looks down at the band where the sea's own
+	// mesh hands the shallow water to the finer surf mesh: a depth fight or a gap in their cover shows
+	// the sand there.
+	...(
+		[
+			['water-shore', ''],
+			['water-shore-band', '&view=band'],
+		] as const
+	).map(([name, query]) => ({
+		name,
+		sketch: `tests/pages/sketches/water-shore-sketch.ts?shore=on&dry=12${query}`,
+		hold: 2,
+		size: [480, 270] as const,
+	})),
+	// A lake and a sea with a state grid that a small steady push feeds, whose ripples and foam lie
+	// about the middle. A grid that nothing pushes draws the water without one.
+	...(['lake', 'sea'] as const).flatMap((body): ImageTest[] => {
+		const test = (state: string): ImageTest => ({
+			name: `water-state-${body}-${state}`,
+			sketch: `tests/pages/sketches/water-state-surface-sketch.ts?state=${state}${body === 'sea' ? '&ocean=1' : ''}`,
+			hold: 1,
+			size: [480, 270],
+		});
+		return [test('off'), { ...test('grid'), reference: `water-state-${body}-off` }, test('push')];
+	}),
 	// Far balls seen from just above the water, each with its own color in the water under it.
 	{
 		name: 'water-ball',
@@ -2400,6 +2490,16 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 		}),
 	),
+	// The shadows view of a sun of angular size under still clouds: its shadow edges soften with the
+	// gap to the caster, and the clouds' shade shows. The joined soft edges read tables that the
+	// view's own shader does not name, and a refused join would keep hard edges with only a warning.
+	// Compatibility mode runs Medium, whose clouds draw as sheets and whose shadow map takes them as
+	// sheets (D-513, D-468); its layer's size keeps cloud patches over this small floor there too.
+	{
+		name: 'debug-view-shadows-soft',
+		sketch: 'tests/pages/sketches/debug-view-sketch.ts?view=shadows&soft',
+		hold: 0,
+	},
 	// A small scene of lit, unlit and blended objects and an instance batch, drawn with each object's
 	// own materials and with one material over every mesh and batch row of the main pass: the
 	// override shades the unlit sphere, makes the blended box opaque and keeps the batch's rows.
@@ -2450,6 +2550,56 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		tolerance: { maxDiffRatio: 0.005 },
 	},
+	// Tinted shadows: panes of glass, cloth and other kinds of casters each color the shadow that
+	// they cast, and an opaque and a black one cast a gray shadow. The lamps' spot light and the soft
+	// sun blur the edges, clouds shade the tinted light as the floor around it, and the far view
+	// takes the shadows from a far cascade and from the hero's tile. The lamps scene casts shadows
+	// from a point light too, which the presets below High leave off; the switch turns it on so
+	// that compatibility mode, which runs Medium, draws the picture that the others do (its eight
+	// tiles hold one point light).
+	//
+	// On SwiftShader the soft sun's edge and the soft lamps are drawn at Medium without MSAA, at a
+	// quarter of the pixels, and with the lighting kinds that draw nothing there left out of their
+	// shaders: the leave-out stops the preset's contact shadows, which draw nothing here because
+	// the casters write no depth, beside area lights, probes, the environment light, screen
+	// reflections and the shadow catcher; the lamps scene keeps local lights. CI's Linux
+	// SwiftShader lost its WebGL2 context on both scenes at High with MSAA (run 53030001239), at
+	// Medium without MSAA (run 53062631453) and with fewer caster templates (run 53079092639),
+	// each time while it worked on the frame. Medium keeps the 16 taps of each soft edge, the
+	// point light's tiles, the tint and the clouds, draws FXAA as the presets below Ultra do
+	// (D-556), and takes 512-texel tiles (D-587).
+	...(
+		[
+			['colored-shadows', ''],
+			['colored-shadows-low', '', 'preset=low'],
+			['colored-shadows-lamps', '?light=lamps', 'pointLightShadows'],
+			['colored-shadows-soft', '?soft'],
+			['colored-shadows-far', '?far'],
+		] as const
+	).map(
+		([name, query, ...switches]): ImageTest => ({
+			name,
+			sketch: `tests/pages/sketches/colored-shadow-casters-sketch.ts${query}`,
+			switches,
+			...(name === 'colored-shadows-soft' || name === 'colored-shadows-lamps'
+				? {
+						swiftShaderSwitches: [
+							'preset=medium',
+							'antialias=preset',
+							'size=240x135',
+							name === 'colored-shadows-soft'
+								? 'leave-out=area_lights,local_lights,environment,probes,screen_light,screen_reflections,shadow_catcher'
+								: 'leave-out=area_lights,environment,probes,screen_light,screen_reflections,shadow_catcher',
+						],
+					}
+				: {}),
+			hold: 0,
+			size: [480, 270],
+			sameOnEveryTier: true,
+			tolerance: { maxDiffRatio: 0.005 },
+			timeoutSeconds: 60,
+		}),
+	),
 	// The still shadow scene, whose wall throws one long shadow edge across the seam between the
 	// first two cascades. Over the band at the first cascade's far end, its shadow blends into the
 	// second cascade's, so the edge shows no line where they meet.
@@ -2646,6 +2796,56 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		tolerance: { maxDiffRatio: 0.005 },
 	},
+	// Two unseen plates over a floor under a spot or point light with an angular size: the low plate's
+	// shadow has a sharp edge and the high plate's a wide one.
+	...(['spot', 'point'] as const).map(
+		(lamp): ImageTest => ({
+			name: `lamp-soft-${lamp}`,
+			sketch: `tests/pages/sketches/lamp-soft-sketch.ts?lamp=${lamp}`,
+			hold: 0,
+			size: [480, 270],
+			switches: ['shadowTileSize=1024', 'pointLightShadows'],
+		}),
+	),
+	// A wall lit from its side by a light with soft edges. The wall is the only caster, so it must look
+	// the same whether it casts or not: a search without the receiver's plane finds the wall itself.
+	{
+		name: 'lamp-soft-wall-off',
+		sketch: 'tests/pages/sketches/lamp-soft-receiver-sketch.ts?case=wall&cast=off',
+		hold: 0,
+		size: [480, 270],
+		switches: ['shadowTileSize=1024'],
+	},
+	{
+		name: 'lamp-soft-wall',
+		sketch: 'tests/pages/sketches/lamp-soft-receiver-sketch.ts?case=wall',
+		hold: 0,
+		size: [480, 270],
+		switches: ['shadowTileSize=1024'],
+		tolerance: LAMP_WALL_TOLERANCE,
+		reference: 'lamp-soft-wall-off',
+	},
+	// WebGL2's `standard` depth mode, which no other path has, holds depths the other way round, so
+	// it draws no shadows and keeps the wall lit.
+	{
+		name: 'lamp-soft-wall-standard',
+		sketch: 'tests/pages/sketches/lamp-soft-receiver-sketch.ts?case=wall',
+		hold: 0,
+		size: [480, 270],
+		tiers: ['webgl2'],
+		switches: ['shadowTileSize=1024', 'depth=standard'],
+		tolerance: LAMP_WALL_TOLERANCE,
+		reference: 'lamp-soft-wall-off',
+	},
+	// A post about four texels across in the light's tile. A search whose taps miss it would find no
+	// caster and leave the ground under it fully lit.
+	{
+		name: 'lamp-soft-post',
+		sketch: 'tests/pages/sketches/lamp-soft-receiver-sketch.ts?case=post',
+		hold: 0,
+		size: [480, 270],
+		switches: ['shadowTileSize=1024'],
+	},
 	// Coarse smooth-shaded rings 2 cm from shadowed point lights: one lit through from behind, one
 	// lit from the front. The side that a light shines through is what the light's shadow holds, and
 	// must not shadow itself face by face. The coarse-shadows spec measures it against the scene
@@ -2724,7 +2924,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [640, 360],
 		timeoutSeconds: 180,
 	},
-	// The same land in volumetric fog, whose sunlight the clouds dim by their mean shade.
+	// The same land in volumetric fog, whose sunlight the cloud shadow map dims at each cell, so the
+	// clouds cast rays and shade patches through the haze.
 	{
 		name: 'cloud-shadows-fog',
 		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&fog=0.012',
@@ -2951,6 +3152,31 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: [HDR_SCENE_COLOR],
 		tolerance: FAR_OUT_TOLERANCE,
 	},
+	// Moss, dirt, rust and wear by the rules of a surface mask, each beside the surface without the
+	// rules and beside a face that the rule must leave alone. The page also turns the rules off and
+	// on while it runs and says what is wrong with the colors, so it is not held: a held page
+	// returns the held frame to every capture, which would show the rules on in the off state.
+	{
+		name: 'surface-masks',
+		page: 'tests/pages/surface-masks.html',
+		size: [512, 288],
+		sameOnEveryTier: true,
+		expect: { failures: [], faults: [] },
+	},
+	// Wetness on standard materials: rain, porosity, a waterline and its damp band, the weather
+	// add-on, a custom surface and a smooth one with a normal map. The page checks the darkening in
+	// the sky's light, and the gloss under a sun at the mirror angle.
+	...['sky', 'sun'].map(
+		(light): ImageTest => ({
+			name: `wetness-${light}`,
+			page: 'tests/pages/wetness.html',
+			switches: [`light=${light}`],
+			size: [512, 288],
+			hold: 0,
+			sameOnEveryTier: true,
+			expect: { failures: [], faults: [] },
+		}),
+	),
 	// Each depth mode that ?depth= forces on WebGL2 must cut the scene at the same near and far
 	// planes, and draw its image.
 	...DEPTH_MODES.map(
@@ -3083,6 +3309,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(variant === 'live-file' && { reference: 'probe-grid-live' }),
 		}),
 	),
+	// The same bake with the light of every bounce (D-565), on walls with an occlusion map: the grid's
+	// light takes that occlusion as it is, without the fit that warms pale corners.
+	{
+		name: 'probe-grid-live-later',
+		sketch: 'tests/pages/sketches/probe-grid-sketch.ts?live-later',
+		hold: 0,
+		size: [320, 180],
+		timeoutSeconds: 60,
+	},
 	// Screen-space bounce light in the room that the light probe grid's tests use (D-284): the
 	// neutral floor takes red light at the red wall and green at the green one, which the
 	// environment's uniform light cannot show. ?bounce draws the bounce light from the camera's view,
@@ -3114,6 +3349,40 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			timeoutSeconds: 60,
 		}),
 	),
+	// A lit window behind the camera lights a white wall through the probe grid alone. A live grid
+	// keeps this light in a block of its own, which the hour does not change, so it draws the plain
+	// grid's picture. The window and the wall as two parts of one batch light it through the
+	// batch's own materials, and that batch draws the plain grid's picture too.
+	...(['plain', 'live', 'instanced'] as const).map(
+		(variant): ImageTest => ({
+			name: `probe-grid-lamps-${variant}`,
+			sketch: `tests/pages/sketches/probe-grid-lamps-sketch.ts${variant === 'plain' ? '' : `?${variant}`}`,
+			hold: 0,
+			size: [480, 270],
+			timeoutSeconds: 90,
+			...(variant !== 'plain' && { reference: 'probe-grid-lamps-plain' }),
+		}),
+	),
+	// The same live grid with its lamps at a quarter of their baked light (D-565).
+	{
+		name: 'probe-grid-lamps-dim',
+		sketch: 'tests/pages/sketches/probe-grid-lamps-sketch.ts?live&dim',
+		hold: 0,
+		size: [480, 270],
+		timeoutSeconds: 90,
+	},
+	// A floor outside that grid's box takes the lit wall's light from the screen's bounce light alone.
+	// The light lifts the floor by about 6 of 255 levels, which the default threshold does not count.
+	// Compatibility mode draws no screen-space bounce light.
+	{
+		name: 'probe-grid-lamps-bounce',
+		sketch: 'tests/pages/sketches/probe-grid-lamps-sketch.ts?live&later&bounce',
+		hold: 0,
+		size: [480, 270],
+		tiers: ['webgpu', 'webgl2'],
+		timeoutSeconds: 90,
+		tolerance: { threshold: 0.01, maxDiffRatio: 0.005 },
+	},
 	// The room's light with a hemisphere light added, which the parity test compares with three.js:
 	// the hemisphere light adds to the environment's light, and the environment's intensity does
 	// not scale it.
@@ -3232,6 +3501,21 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [LIGHTS_IMAGE.width, LIGHTS_IMAGE.height],
 	},
+	// Rough floors under rectangle and tube lights. A light on the camera's side lights a rough floor
+	// more than a smooth one, and a light on the far side less, so Lambert's rule moves the first two
+	// pictures by a quarter and an eighth of their light. The third floor is smooth and shiny at a low
+	// camera: its diffuse light leaves out the share that the shine reflects.
+	...(
+		[
+			['area-rough-rect-near', 'rough=1&kind=rect&side=near'],
+			['area-rough-tube-far', 'rough=1&kind=tube&side=far'],
+			['area-rough-shine', 'rough=0&kind=rect&side=overhead&view=grazing&spec=1'],
+		] as const
+	).map(([name, query]) => ({
+		name,
+		sketch: `tests/pages/sketches/area-rough-sketch.ts?${query}`,
+		hold: 0,
+	})),
 	// A spot light that projects a picture over its cone: a gobo with a dark cross and border and
 	// colored squares, over a floor, a wall and a sphere in the beam. The map's colors tint the
 	// light, and its pattern shows the projection on both GPU paths and in compatibility mode. The
@@ -4601,6 +4885,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [640, 360],
 		timeoutSeconds: 60,
 	},
+	// The lookup form, which draws light under the surface where the blur has no taps: a plain and a
+	// scattering sphere, and an opaque and a back-lit panel, under a sun and a point light. The
+	// lookup spec measures them, and compares the lookup with the blur.
+	{
+		name: 'subsurface-lookup',
+		sketch: 'tests/pages/sketches/subsurface-lut-sketch.ts?cluster=1&maps=1',
+		switches: ['preset=low'],
+		hold: 0,
+		size: [640, 360],
+		timeoutSeconds: 60,
+	},
 	// Half the render size, which the skin pass and the blur draw into the corner of their targets.
 	{
 		name: 'subsurface-scale-50',
@@ -4750,6 +5045,34 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// point light, cracks on a wall, moss that fades up the ball's side, and a batch of mud
 	// splashes that row colors tint and fade. The decals spec compares places with the bare yard.
 	{ name: 'decals', sketch: DECALS_SKETCH, hold: 0, size: [640, 360] },
+	// Decals that change the surface under them, on a checker wall in light fog: a multiply decal, a
+	// gloss decal and a stain, beside bare wall. The film must not add the fog's light once more.
+	{
+		name: 'decal-modes',
+		sketch: 'tests/pages/sketches/decal-modes-sketch.ts',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The shadow of a hill past the last shadow cascade, which only the terrain's height map can cast:
+	// across the valley floor, and through volumetric fog. Each has a view whose cascades end inside
+	// that shadow, where a hidden box shades the same place in the shadow maps. The dark must not
+	// lighten where the cascades hand over to the height map.
+	...['floor', 'floor-band', 'air', 'air-band'].map(
+		(view): ImageTest => ({
+			name: `far-hill-${view}`,
+			sketch: `tests/pages/sketches/far-hill-sketch.ts?view=${view}`,
+			hold: 0,
+			size: [640, 360],
+		}),
+	),
+	// Fog without a color over walls at 12, 35, 80 and 300 m, against a sun 6 degrees up. The near walls
+	// stay dark: the haze over them holds to the sky's mean light. The far wall meets the bright sky.
+	{
+		name: 'fog-sky-steps',
+		sketch: 'tests/pages/sketches/fog-sky-sketch.ts?fog=on&steps=1&elev=6',
+		hold: 0,
+		size: [640, 360],
+	},
 	// Additive and multiply blending, a batch of blended quads sorted row by row, render order,
 	// a surface without the depth test, and a glow map with straight and premultiplied colors.
 	{

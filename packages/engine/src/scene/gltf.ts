@@ -17,12 +17,20 @@
 // caller hands it the engine's objects and error class.
 
 import { needlePlacement } from '@null3d/baked-light/placement';
+import {
+	CARD_BAND,
+	CARD_MARGIN,
+	CARD_SHARES,
+	cardExtent,
+	cardWidthFloor,
+} from '../../levels/cards.js';
 import type { CheckMode } from '../errors/checks';
 import type { EngineError } from '../errors/engine-error';
 import {
 	FLAG_OCCLUDER,
 	FLAG_VISIBLE,
 	LAYERS_DEFAULT,
+	LEVELS_MAX,
 	LIGHT_KIND_DIRECTIONAL,
 	LIGHT_KIND_POINT,
 	LIGHT_KIND_SPOT,
@@ -699,6 +707,104 @@ export function sharesVertices(
 	return ATTRIBUTE_NAMES.every((name) => one[name] === other[name]);
 }
 
+/** A lower card level that the loader builds from a file's stored card record. */
+interface LowerCardLevel {
+	indices: Uint32Array;
+	share: number;
+}
+
+/** The lower card levels that the loader built for each base mesh, once. */
+const lowerCardLevelCache = new WeakMap<MeshGeometry, { mesh: MeshGeometry; share: number }[]>();
+
+/**
+ * The lower levels of a file's leaf cards that stop below the fixed floor: each keeps a leading
+ * share of the cards ranked in the file's record, down to the crown's width floor. The fixed
+ * pieces draw in every level. A level draws once the keep share falls below the threshold that
+ * its share gives, so a far map or mirror can pick it while the camera stays at its floor.
+ */
+function lowerCardLevels(
+	primitive: PrimitiveData,
+	widthFloor: number,
+	lastShare: number,
+): LowerCardLevel[] {
+	const indices = primitive.indices;
+	const record = primitive.cards?.array;
+	const positions = primitive.positions.array;
+	if (!indices || !record || positions.length < 3) return [];
+	const vertexCount = positions.length / 3;
+	/** The triangles that never drop: those of the pieces that are not cards. */
+	const fixed: number[] = [];
+	/** Each card's triangles by its stored rank, in rank order later. */
+	const byRank = new Map<number, { tris: number[]; area: number }>();
+	for (let t = 0; t + 2 < indices.length; t += 3) {
+		const a = indices[t] as number;
+		const b = indices[t + 1] as number;
+		const c = indices[t + 2] as number;
+		if (a >= vertexCount || b >= vertexCount || c >= vertexCount) continue;
+		const r0 = Math.round(record[a * 4 + 3] as number);
+		const r1 = Math.round(record[b * 4 + 3] as number);
+		const r2 = Math.round(record[c * 4 + 3] as number);
+		const rank = r0 === r1 && r1 === r2 ? r0 : Math.max(r0, r1, r2);
+		if (rank === 0) {
+			fixed.push(a, b, c);
+			continue;
+		}
+		let card = byRank.get(rank);
+		if (!card) {
+			card = { tris: [], area: 0 };
+			byRank.set(rank, card);
+		}
+		card.tris.push(a, b, c);
+		const ax = (positions[b * 3] as number) - (positions[a * 3] as number);
+		const ay = (positions[b * 3 + 1] as number) - (positions[a * 3 + 1] as number);
+		const az = (positions[b * 3 + 2] as number) - (positions[a * 3 + 2] as number);
+		const bx = (positions[c * 3] as number) - (positions[a * 3] as number);
+		const by = (positions[c * 3 + 1] as number) - (positions[a * 3 + 1] as number);
+		const bz = (positions[c * 3 + 2] as number) - (positions[a * 3 + 2] as number);
+		const cx = ay * bz - az * by;
+		const cy = az * bx - ax * bz;
+		const cz = ax * by - ay * bx;
+		card.area += 0.5 * Math.sqrt(cx * cx + cy * cy + cz * cz);
+	}
+	const cards = [...byRank.entries()].sort((a, b) => a[0] - b[0]).map(([, card]) => card);
+	if (cards.length === 0) return [];
+	const totalArea = cards.reduce((sum, card) => sum + card.area, 0);
+	let orderedLength = 0;
+	for (const card of cards) orderedLength += card.tris.length;
+	const ordered = new Uint32Array(orderedLength);
+	const ends = new Uint32Array(cards.length);
+	let at = 0;
+	for (const [k, card] of cards.entries()) {
+		ordered.set(card.tris, at);
+		at += card.tris.length;
+		ends[k] = at;
+	}
+	const fixedIndices = Uint32Array.from(fixed);
+	const levels: LowerCardLevel[] = [];
+	let previousShare = lastShare;
+	let previousCount = indices.length;
+	for (const target of CARD_SHARES) {
+		const kept = Math.min(cards.length, Math.max(1, Math.ceil(target * cards.length - 1e-9)));
+		if (kept <= 0) continue;
+		let area = 0;
+		for (let k = 0; k < kept; k++) area += (cards[k] as { area: number }).area;
+		const share = totalArea > 0 ? area / totalArea : kept / cards.length;
+		if (((1 - CARD_BAND) * share) / (CARD_MARGIN * CARD_MARGIN) < widthFloor) break;
+		// The file's own levels already cover their shares, and a coarser level must be shorter.
+		if (share >= previousShare * 0.98) continue;
+		const prefix = ends[kept - 1] as number;
+		const count = fixedIndices.length + prefix;
+		if (count >= previousCount) continue;
+		const out = new Uint32Array(count);
+		out.set(fixedIndices);
+		out.set(ordered.subarray(0, prefix), fixedIndices.length);
+		levels.push({ indices: out, share });
+		previousShare = share;
+		previousCount = count;
+	}
+	return levels;
+}
+
 /**
  * Gives each primitive's mesh of a node the levels of detail that `MSFT_lod` names: the same
  * primitive of each level node's mesh. Each level's error comes from the asset tool's
@@ -708,6 +814,9 @@ export function sharesVertices(
  * node's primitive, or draws it another way, such as without normals, draws with its own copy.
  * Levels whose meshes have other primitives are left out, and so are levels that a mesh cannot
  * take, with a note. A node that gives neither an error nor a coverage gives the mesh no levels.
+ * A file's card levels stop at the mesh's fixed floor; the loader adds the lower levels that a far
+ * shadow map or a mirror may pick, down to the crown's width floor, from the card record the file
+ * stores.
  *
  * @internal
  */
@@ -719,7 +828,8 @@ export function setFileLevels(
 	materials: FileMaterials,
 	primitives: readonly PrimitiveData[],
 	lightMap: NodeLightMap | undefined,
-	cards?: readonly number[],
+	cards?: FileCards,
+	geometry?: Geometry,
 ): void {
 	const count = base.length;
 	if (levels.meshes.some((k) => (data.meshes[k] as MeshData).primitives.length !== count)) return;
@@ -731,31 +841,51 @@ export function setFileLevels(
 		// A list whose levels name its own triangles draws whole at every distance.
 		if (lower.some((meshes) => meshes[p] === mesh)) continue;
 		// A list of leaf cards keeps a share of its cards in each level, as the file gives it.
-		const shares = mesh.thinsCards && cards && cards.length >= lower.length ? cards : undefined;
+		const shares =
+			mesh.thinsCards && cards && cards.shares.length >= lower.length ? cards.shares : undefined;
 		const own = primitives[p] as PrimitiveData | undefined;
 		const drawn = own && materials.of(own, lightMap);
 		// A level without a material draws the level before's, so once a level draws a copy of its
 		// own, each later level names the one that it draws.
 		let named = false;
 		try {
-			mesh.setLevels(
-				lower.map((meshes, j) => {
-					const level = (data.meshes[levels.meshes[j] as number] as MeshData).primitives[
-						p
-					] as PrimitiveData;
-					// A level draws its own copy where it names another material, or where it differs from
-					// the base primitive in a way that changes the copy, such as without normals.
-					const material = own && materials.of(level, lightMap);
-					named ||= material !== drawn;
-					return {
-						mesh: meshes[p] as MeshGeometry,
-						...(shares
-							? { cards: shares[j] as number, fade: false }
-							: fileLevelMeasure(errors, coverage, j)),
-						...(named && { material }),
-					};
-				}),
-			);
+			const set = lower.map((meshes, j) => {
+				const level = (data.meshes[levels.meshes[j] as number] as MeshData).primitives[
+					p
+				] as PrimitiveData;
+				// A level draws its own copy where it names another material, or where it differs from
+				// the base primitive in a way that changes the copy, such as without normals.
+				const material = own && materials.of(level, lightMap);
+				named ||= material !== drawn;
+				return {
+					mesh: meshes[p] as MeshGeometry,
+					...(shares
+						? { cards: shares[j] as number, fade: false }
+						: fileLevelMeasure(errors, coverage, j)),
+					...(named && { material }),
+				};
+			});
+			if (shares && geometry && own?.cards && cards) {
+				let extra = lowerCardLevelCache.get(mesh);
+				if (!extra) {
+					const extent = cardExtent(own.positions.array, own.cards.array);
+					const widthFloor = cardWidthFloor(cards.size, extent);
+					extra = [];
+					for (const lowerLevel of lowerCardLevels(
+						own,
+						widthFloor,
+						shares[shares.length - 1] ?? 1,
+					)) {
+						if (lower.length + extra.length >= LEVELS_MAX) break;
+						const levelMesh = geometry.fromLevel(mesh, lowerLevel.indices);
+						if (!levelMesh) break;
+						extra.push({ mesh: levelMesh, share: lowerLevel.share });
+					}
+					lowerCardLevelCache.set(mesh, extra);
+				}
+				for (const item of extra) set.push({ mesh: item.mesh, cards: item.share, fade: false });
+			}
+			mesh.setLevels(set);
 		} catch (error) {
 			data.notes.push(`the levels of detail of a mesh (${(error as Error).message})`);
 			return;
@@ -1294,7 +1424,8 @@ async function buildPrefab(
 				materials,
 				mesh?.primitives ?? [],
 				lightMap,
-				fileCards(n.cards)?.shares,
+				fileCards(n.cards),
+				context.geometry,
 			);
 		// A staged mesh draws the level that the file holds, and takes the finer ones as they
 		// download. Only a mesh whose primitives all name their triangles can take another list.

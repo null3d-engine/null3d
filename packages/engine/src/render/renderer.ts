@@ -105,6 +105,8 @@ export interface Renderer extends CanvasHolder {
 	simulateLoss(): void;
 	/** See `Recoverable.keepOffered`. */
 	keepOffered?(done: AbortSignal): void;
+	/** See `Recoverable.giveUp`. */
+	giveUp?(): void;
 	/**
 	 * Resolves once the GPU has finished every frame submitted so far, with true, or once it was lost
 	 * before that, with false.

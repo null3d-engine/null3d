@@ -9,7 +9,7 @@ metadata:
 
 # Building with null3D
 
-null3D is a high-performance 3D engine for AAA-quality graphics in the browser, with a Rust core compiled to WebAssembly. Sketch code runs in a worker, the engine draws from another worker, and scene data lives in shared typed arrays. The same sketch code renders with WebGPU where the browser has it and with WebGL2 elsewhere. Most mistakes come from writing null3D as if it were three.js.
+null3D is a high-performance 3D engine for AAA-quality graphics in the browser, with a Rust core compiled to WebAssembly. Sketch code runs in a worker, the engine draws from another worker, and scene data lives in shared typed arrays. The same code draws on WebGPU and WebGL2. Most mistakes come from writing null3D as if it were three.js.
 
 ## 1. Find the docs that match the installed engine
 
@@ -93,10 +93,11 @@ export default defineSketch(({ scene, geometry, materials }) => {
 
 The user need not ask. These techniques are not optional.
 
-1. Before you build, list the techniques in `references/aaa-look.md` whose subject the scene contains.
+1. Before you build, list every technique in `references/aaa-look.md` whose subject the scene contains.
 2. Turn all of them on in the first version. "No subject", such as rain in a dry scene, is the only reason to leave one out.
 3. Only the presets and the governor turn one off, at runtime. Never drop one for cost or phones.
-4. Give the list in your summary.
+4. Where one is missing, use the guide's substitute.
+5. Give the list and substitutes in your summary.
 
 ### A first visit on a phone
 
@@ -201,7 +202,7 @@ Materials:
 | A custom look that still gets lights, shadows and fog | `materials.shader({ wgsl })` with `fn surface` in the WGSL | `shaders/surface-functions` |
 | A fully custom effect, such as a hologram | `materials.shader({ wgsl })` with a `@vertex` entry point that takes an `InstanceIn`, and a `@fragment` one | `guides/custom-shaders` |
 
-Lighting and shadows: surfaces take up to four directional lights (the first visible casts shadows), the ambient and hemisphere lights, and clustered point and spot lights. A shadowed directional light covers most outdoor scenes, and its layers choose the casters. Hemisphere light is cheap fill. Point and spot lights cost little unshadowed. Rectangle and tube lights cost several times a point light. Contact shadows ground small objects on High and Ultra, and WebGL2's Medium. An environment gives standard materials reflections and soft diffuse light. Set it up before play: the GPU filters the whole map in one frame. The physical atmosphere hazes distant land blue. Indoors, give each room its own reflection probe. (`api/lights`, `concepts/lighting`, `concepts/environment`, `concepts/shadows`; every option and default is in `references/api-quickref.md` section 7.)
+Lighting and shadows: surfaces take up to four directional lights (the first visible casts shadows), ambient and hemisphere lights, and clustered point and spot lights. A shadowed directional light suits most scenes; its layers choose the casters. Hemisphere light is cheap fill; point and spot lights cost little unshadowed, and rectangle and tube lights several times a point light. Contact shadows ground small objects on High, Ultra and WebGL2's Medium. An environment gives standard materials reflections and soft diffuse light; the GPU filters its map in one frame. The atmosphere hazes distant land blue. Indoors, give rooms reflection probes. A `bakeProbes` grid counts constant standard `emissive` and the scene's lamps; create them first (`api/environment#lamps-and-lit-windows`). (`api/lights`, `concepts/lighting`, `concepts/environment`, `concepts/shadows`; options in `references/api-quickref.md` section 7.)
 
 Interaction:
 
@@ -226,25 +227,27 @@ Effects:
 | Color grading from a `.cube` or `.3dl` file, and a vignette | `post.set({ lut: await assets.loadLut(url), vignette: { intensity, size } })` | `api/post`, `api/assets` |
 | Color grading made in code, with no file | `post.set({ lut: await assets.lutFromData({ size, data }) })`: three numbers per texel, red fastest, as a `.cube` file | `api/assets` |
 | Outlines around chosen meshes | `post.set({ outline: { color, width } })` and `mesh.setOutlined(true)` | `api/post`, `api/objects` |
-| Ambient occlusion | `post.set({ ao: { radius, intensity } })`, with `quality.set({ aoScale: 0.5 })` on phones and tablets | `api/post`, `concepts/post-processing` |
+| Ambient occlusion | `post.set({ ao: { radius, intensity } })`; it draws on High and Ultra | `api/post`, `concepts/post-processing` |
 | Capsule shadows | `scene.setCapsuleShadows(capsules, count)` | `api/scene` |
-| Wet streets, polished floors and metal that reflect the scene | `post.set({ ssr: { maxDistance, thickness } })` with smooth materials; `ssrScale` 0 on Low; an environment shows where rays miss. A flat mirror: a reflection pass | `api/post`, `concepts/post-processing` |
+| Wet streets, polished floors and reflective metal | `post.set({ ssr: { maxDistance, thickness } })` with smooth materials; `ssrScale` 0 on Low; an environment shows where rays miss. A flat mirror: a reflection pass | `api/post`, `concepts/post-processing` |
 | Depth of field, a camera's lens | `camera.setFocalLength(mm)` and `post.set({ dof: { aperture, focusDistance or focusPoint } })`; quality setting `dofSamples`, 0 on Low | `api/post`, `api/cameras`, `concepts/post-processing` |
 | Motion blur | `post.set({ motionBlur })`, `post.cut()` | `api/post` |
 | Automatic exposure | `post.set({ autoExposure: { minEv, maxEv, speedUp, speedDown, compensation } })`, from the camera's `exposure` or `ev100`; quality setting `exposureMeter` | `api/post`, `concepts/post-processing` |
 | Lifted shade, dimmed sky: local exposure | `post.set({ localExposure })` | `api/post` |
 | Crisper edges and detail | `post.set({ sharpen })`, 0 to 1, from 0.5 | `api/post` |
-| A custom full-screen effect, tone curve, or lens look of grain, fringes, a streak and a speed blur | `post.addEffect({ wgsl, uniforms, order })` or `post.set({ toneMapping: wgsl })`; the lens-kit example add-on for a look | `guides/custom-passes`, `guides/lens-kit` |
+| A custom full-screen effect, tone curve, or lens look of grain, fringes, streak, speed blur | `post.addEffect({ wgsl, uniforms, order })` or `post.set({ toneMapping: wgsl })`; the lens-kit example add-on for a look | `guides/custom-passes`, `guides/lens-kit` |
 | Render to a texture: a minimap, a camera's screen | `render.addPass({ kind: 'scene', camera, writes, size })` and `textures.fromPass(pass)` | `api/render`, `guides/custom-passes` |
-| Water, mirrors and polished floors that reflect the scene | `render.addPass({ kind: 'reflection', writes, plane: { point } })`, and a custom material that sets `s.reflection` | `api/render`, `shaders/surface-functions`, `guides/custom-passes` |
-| Water waves, noise fields or any texture that a compute shader makes each frame | `render.addPass({ kind: 'compute', description, wgsl, format, values, fallback })` and `textures.fromPass(pass)`; WebGPU only, with the fallback fragment form on WebGL2 | `api/render`, `api/features` |
+| Mirrors and polished floors reflecting the scene | `render.addPass({ kind: 'reflection', writes, plane: { point } })`, and a custom material that sets `s.reflection` | `api/render`, `shaders/surface-functions`, `guides/custom-passes` |
+| Water waves, noise fields or any texture a compute shader makes each frame | `render.addPass({ kind: 'compute', description, wgsl, format, values, fallback })` and `textures.fromPass(pass)`; WebGPU only, with the fallback fragment form on WebGL2 | `api/render`, `api/features` |
 | Glass, gems and water that show what lies behind, bent and blurred | `materials.standard({ transmission: 1, thickness, ior, roughness })`, or a custom material that sets `s.transmission` | `api/material-layers`, `shaders/surface-functions` |
 | Leaves and paper lit from behind | `materials.standard({ diffuseTransmission })` | `api/material-layers` |
-| Skin and wax whose light spreads under the surface | `materials.standard({ subsurfaceRadius })`, on High and Ultra | `api/material-layers` |
-| Car paint, varnish, wet stone; velvet and cloth | `materials.standard({ clearcoat: 1, clearcoatRoughness })` or `{ sheenColor, sheenRoughness }`, or a custom material that sets `s.clearcoat` or `s.sheenColor` | `api/material-layers`, `shaders/surface-functions` |
+| Skin and wax | `materials.standard({ subsurfaceRadius })`, blur on High/Ultra, lookup on Low/Medium | `api/material-layers` |
+| Car paint, varnish, velvet and cloth | `materials.standard({ clearcoat: 1, clearcoatRoughness })` or `{ sheenColor, sheenRoughness }`, or a custom material that sets `s.clearcoat` or `s.sheenColor` | `api/material-layers`, `shaders/surface-functions` |
+| Rain-wet surfaces and waterlines | `materials.standard({ wetness })`; weather add-on `wet.apply` | `api/materials#wetness-and-waterlines` |
 | Soap bubbles, beetle shells; brushed metal | `materials.standard({ iridescence })` or `{ anisotropy }` | `api/material-layers`, `shaders/surface-functions` |
-| Decals: scorch marks, mud, puddles, road paint, moss, cracks, posters | A mesh of `geometry.box()` with `materials.decal({ map, normalMap, metalnessRoughnessMap, angleFade, edgeFade })`; the box's z axis points out of the surfaces it marks; a batch of boxes for many | `api/materials` |
-| Fog or sky | `scene.setFog` with the fog's color in `scene.setBackground`; `scene.setBackground({ sky })`; a physical sky that also hazes distant objects: `scene.setBackground({ atmosphere })` | `api/environment` |
+| Decals: scorch marks, mud, cracks, stains | `geometry.box()` with `materials.decal({ map, normalMap, metalnessRoughnessMap, angleFade, edgeFade })`; `mode: 'stain'`, `'multiply'` or `'gloss'` keeps the texture; +z points out | `api/materials` |
+| Tiled stone, plaster or ground | `materials.standard({ hexTiling: true })`; no height or light map | `api/materials` |
+| Fog, mist or sky | `scene.setFog`, without a `color` for the sky's; `scene.setBackground({ sky })`; a physical sky that hazes distance: `scene.setBackground({ atmosphere })` | `api/environment` |
 | An aurora, a second layer of clouds, or a backdrop of space over the sky | `scene.setSkyLayer(description, { wgsl })` with a feature description at the `'background'` point and WGSL that declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`; it draws over the core sky on every path, reaches its map, and lights the scene | `api/environment` |
 | Light shafts, rays through trees, glowing cones under lamps and headlights | `scene.setFog({ color, density, heightFalloff, volumetric: { intensity, anisotropy, distance } })`; quality setting `fogSlices`, 0 on Low, where the fog keeps its `sunGlow` | `api/environment`, `concepts/environment` |
 | Light from the sky, pixels you compute, or a time of day | `scene.setEnvironment(await assets.skyEnvironment())`; `assets.environmentFromData(image)`; `timeOfDay(hours)` values for the sky, the sun, the fog and the exposure | `concepts/environment` |
@@ -252,7 +255,7 @@ Effects:
 
 ## 7. Custom shaders in brief
 
-Prefer surface functions. You describe the surface; the engine adds lighting, shadows, fog and instancing, on both backends. The material's WGSL goes in one `wgsl` option, tagged so the Vite plugin compiles it, and the material takes every `materials.standard` option. Animate the WGSL from `frame.time`; use a uniform only for requested reduced-motion control.
+Prefer surface functions. You describe the surface; the engine adds lighting, shadows, fog and instancing, on both backends. Its WGSL goes in a tagged `wgsl` option, and the material takes every `materials.standard` option. Animate the WGSL from `frame.time`; use a uniform only for requested reduced-motion control.
 
 ```ts
 const rings = materials.shader({
@@ -279,7 +282,7 @@ Most faults come from a page that is not cross-origin isolated, an object change
 Read when needed:
 
 - `references/api-quickref.md`: the API by area, with the doc for each part, before its first use in a session.
-- `references/aaa-look.md`: every technique for the AAA look, with its setting. Read it before a new scene.
+- `references/aaa-look.md`: every technique for the AAA look, its setting, and substitutes for missing ones. Read it before a new scene.
 - `references/recipes.md`: patterns for common tasks. Cameras, models, pooling, picking, labels, loading screens, UI, physics, video, effects, large worlds and terrain.
 - `references/performance.md`: frame and start gates, measuring, symptom-to-fix tables, phone rules, slow loads, caching and a review order.
 - `references/shaders.md`: the surface-function contract, uniforms, textures, portable WGSL rules, custom effects and passes.

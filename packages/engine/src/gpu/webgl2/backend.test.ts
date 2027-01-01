@@ -91,12 +91,11 @@ const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
 function softJoin(backend: WebGL2Backend) {
 	const join = { ready: false, news: true };
 	const soften = (source: string) => source.replace('hard', 'soft');
+	const softened = new WeakMap<GlslProgram, GlslProgram>();
 	Object.assign(backend, {
-		sunJoin: {
-			asked: true,
-			get ready() {
-				return join.ready;
-			},
+		late: {
+			asked: 1,
+			want: () => {},
 			waits: () => false,
 			buildOf: (permutation: number) => permutation,
 			arrived: () => {
@@ -104,10 +103,15 @@ function softJoin(backend: WebGL2Backend) {
 				if (news) join.news = false;
 				return news;
 			},
-			glsl: (program: GlslProgram) =>
-				join.ready && program.fragment.source.startsWith('hard')
-					? { ...program, fragment: stage(soften(program.fragment.source)) }
-					: program,
+			glsl: (program: GlslProgram) => {
+				if (!join.ready || !program.fragment.source.startsWith('hard')) return program;
+				const made = softened.get(program) ?? {
+					...program,
+					fragment: stage(soften(program.fragment.source)),
+				};
+				softened.set(program, made);
+				return made;
+			},
 		},
 	});
 	return join;
@@ -1087,6 +1091,42 @@ describe('WebGL2Backend', () => {
 			const { programs } = backend as unknown as { programs: Map<string, Program> };
 			const texts = [...programs.values()].map((p) => p.source.fragment.source);
 			expect(texts.filter((text) => text.startsWith('hard'))).toEqual([]);
+		} finally {
+			end();
+		}
+	});
+
+	it('makes a program that took one part take the next from its first text, not from the joined one', async () => {
+		const { backend, frame, arrive, end } = await steppedSurfaces(2, 0);
+		const drawn = () => {
+			for (let k = 0; frame().building && k < 40; k++);
+			const { programs } = backend as unknown as { programs: Map<string, Program> };
+			// The copies of layers and mip levels have programs too, whose texts name a version.
+			const texts = [...programs.values()].map((p) => p.source.fragment.source);
+			return texts.filter((text) => !text.includes('#version')).sort();
+		};
+		try {
+			arrive();
+			expect(drawn()).toEqual(['soft 0;', 'soft 1;']);
+			const given: string[] = [];
+			const { late } = backend as unknown as { late: { arrived(): boolean; glsl: unknown } };
+			let news = true;
+			late.arrived = () => {
+				const said = news;
+				news = false;
+				return said;
+			};
+			const made = new WeakMap<GlslProgram, GlslProgram>();
+			late.glsl = (program: GlslProgram) => {
+				const { source } = program.fragment;
+				if (source.includes('#version')) return program;
+				given.push(source);
+				const wet = made.get(program) ?? { ...program, fragment: stage(`wet ${source}`) };
+				made.set(program, wet);
+				return wet;
+			};
+			expect(drawn()).toEqual(['wet hard 0;', 'wet hard 1;']);
+			expect(new Set(given)).toEqual(new Set(['hard 0;', 'hard 1;']));
 		} finally {
 			end();
 		}

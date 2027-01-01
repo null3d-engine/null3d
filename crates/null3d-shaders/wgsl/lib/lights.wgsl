@@ -5,11 +5,15 @@
 #endif
 #import null3d::cubemap::{octahedral_point, octahedral_uv}
 #import null3d::lighting::{PbrMaterial, Reflected, distance_attenuation, spot_attenuation}
+#ifndef CUSTOM
+#import null3d::lighting::brdf_lambert
+#import null3d::object_parts::light_under_surface
+#endif
 #import null3d::lighting::{direct_light}
 #import null3d::mesh::{frame}
 #import null3d::tables::{image_of, light_image}
 #ifdef RECEIVE_SHADOWS
-#import null3d::shadows::{light_shadow}
+#import null3d::shadows::{light_shadow_color}
 #endif
 #ifdef TRANSLUCENCY
 #import null3d::translucency::{gather_back_light, lit_side}
@@ -329,6 +333,7 @@ fn cluster_sample(
     mesh_normal: vec3f,
     face_normal: vec3f,
     to_view: vec3f,
+    tint_shadow: bool,
 ) -> ClusterSample {
     let offset = light.position_range.xyz - relative;
     let gap = length(offset);
@@ -340,22 +345,23 @@ fn cluster_sample(
         dot(-to_light, light.direction_cone.xyz),
     );
     var strength = fade * cone;
+    var shadow = vec3f(1.0);
 #ifdef RECEIVE_SHADOWS
     let tile = light.penumbra.w;
     if tile > 0.5 && strength > 0.0 {
         let seen = relative + frame.shadow_origin.xyz;
 #ifdef TRANSLUCENCY
         let side = lit_side(mesh_normal, to_light);
-        strength *= light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap);
 #else
-        strength *= light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap);
+        let side = mesh_normal;
+#endif
+        shadow = light_shadow_color(u32(tile) - 1u, seen, side, face_normal, to_light, gap, tint_shadow);
 #ifdef CUSTOM_FACE_SHADE
         strength *= face_light(to_light);
 #endif
-#endif
     }
 #endif
-    var incoming = light.color_decay.rgb * strength;
+    var incoming = light.color_decay.rgb * strength * shadow;
     if (light.up_image.w > 0.5) {
         incoming *= light_picture(light, relative, normal, to_view, offset);
     }
@@ -367,6 +373,32 @@ fn cluster_sample(
     gather_back_light(normal, to_light, incoming);
 #endif
     return ClusterSample(to_light, incoming);
+}
+
+/// The light that a surface reflects from one direct light, as `direct_light` gives it, with the
+/// light that scatters under a standard material's surface (`light_under_surface`).
+fn surface_light(
+    m: PbrMaterial,
+    normal: vec3f,
+    to_view: vec3f,
+    to_light: vec3f,
+    light: vec3f,
+    compensation: vec3f,
+) -> Reflected {
+    var reflected = direct_light(m, normal, to_view, to_light, light, compensation);
+#ifndef CUSTOM
+    reflected.diffuse = light_under_surface(
+        reflected.diffuse,
+        m.openness * brdf_lambert(m.diffuse) * light,
+        m.specular,
+        m.specular_grazing,
+        m.roughness,
+        normal,
+        to_view,
+        to_light,
+    );
+#endif
+    return reflected;
 }
 
 /// The light that a PBR surface reflects toward the camera from the point, spot and area lights of
@@ -390,6 +422,7 @@ fn clustered_light(
     face_normal: vec3f,
     to_view: vec3f,
     compensation: vec3f,
+    tint_shadow: bool,
 ) -> Reflected {
     var sum = Reflected(vec3f(0.0), vec3f(0.0));
     let found = cluster_lights(relative);
@@ -425,15 +458,15 @@ fn clustered_light(
             continue;
         }
 #endif
-        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view);
+        let sample = cluster_sample(light, relative, normal, mesh_normal, face_normal, to_view, tint_shadow);
         // A surface outside a spot light's cone, or in shadow, takes no light from it.
         if all(sample.incoming == vec3f(0.0)) {
             continue;
         }
-        let reflected = direct_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
-
+        let reflected = surface_light(m, normal, to_view, sample.to_light, sample.incoming, compensation);
         sum.diffuse += reflected.diffuse;
         sum.specular += reflected.specular;
     }
     return sum;
 }
+

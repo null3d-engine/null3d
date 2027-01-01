@@ -446,6 +446,7 @@ describe('batches of rays', () => {
 			distances: new Float32Array(3),
 			objects: [] as (object | null)[],
 			instances: new Int32Array(3),
+			parts: new Int32Array(3),
 			points: new Float64Array(9),
 			normals: new Float32Array(9),
 		};
@@ -457,12 +458,29 @@ describe('batches of rays', () => {
 		expect([...out.distances]).toEqual([2, 0.5, -1]);
 		expect(out.objects).toEqual([target, batch, null]);
 		expect([...out.instances]).toEqual([-1, 3, -1]);
+		expect([...out.parts]).toEqual([-1, 0, -1]);
 		expect([...out.points]).toEqual([0, 0, -2, 5, -0.5, 0, 0, 0, 0]);
 		expect([...out.normals]).toEqual([0, 0, 1, 0, 1, 0, 0, 0, 0]);
 		// Only the distances are required.
 		const distances = new Float64Array(3);
 		scene.raycastBatch(rays, undefined, { distances });
 		expect([...distances]).toEqual([2, 0.5, -1]);
+	});
+});
+
+describe('the part that a ray hit', () => {
+	test('raycastBatch gives the place of the hit part in a batch of a model', () => {
+		const { scene, script } = fakeCore();
+		// A model of two meshes makes one batch of two core batches that share their rows.
+		const model = new InstanceBatch(scene, 5, 4, NO_ROW_VALUES, [6]);
+		(scene as unknown as { rememberBatch(batch: InstanceBatch): void }).rememberBatch(model);
+		script([{ batch: 6, row: 3, distance: 1 }, { batch: 5, row: 2, distance: 1 }, null]);
+		const parts = new Int32Array(3);
+		scene.raycastBatch(new Float64Array(18).fill(1), undefined, {
+			distances: new Float32Array(3),
+			parts,
+		});
+		expect([...parts]).toEqual([1, 0, -1]);
 	});
 });
 
