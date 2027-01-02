@@ -83,6 +83,8 @@ export default defineSketch(async (ctx) => {
 						: 'Sun sweep paused',
 				);
 			}
+			// The sky environment map keeps the opening 15:30 sky while the sun sweeps. The sun, sky
+			// background, fog glow and exposure follow the hour, as in the time-of-day demo.
 			if (sweeping) {
 				hour += (towardsEvening ? 1 : -1) * dt * HOURS_PER_SECOND;
 				if (hour >= LAST_HOUR) {
