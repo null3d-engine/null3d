@@ -1,14 +1,16 @@
-// A check that a scene's own geometry does not overlap (owner's ruling): a demo builds its
-// pieces so they meet exactly or leave a deliberate gap, never crossing or lying coplanar over one
-// another, which z-fights and shimmers. `findOverlaps` tests every pair of triangles of the parts it
-// is given: a crossing or a coplanar overlap is a fault, a shared edge or vertex is not.
+// A check that a scene's own geometry does not show overlapping or coplanar faces (owner's ruling):
+// faces that look the same way in one plane, one ending flush on the other, z-fight and shimmer. A
+// hidden overlap is allowed, and is how a frame avoids a coplanar face: a stone frame reaches a
+// centimeter into its opening rather than ending on the wall's face. `findOverlaps` tests every
+// pair of triangles of the parts it is given: a crossing or a coplanar area overlap is a fault, a
+// shared edge or vertex is not.
 //
 // Two coplanar faces that look the other way z-fight only when both can be seen: a solid part hides
 // its own inner faces, so two boxes that meet face to face are sound, and a drape or a sign, whose
 // material draws both sides, is not.
 //
-// A deliberate intersection, such as a chimney sunk through a roof, is left out by naming the parts
-// in `ignore`, so the check stays meaningful.
+// A deliberate hidden intersection, such as a chimney sunk through a roof or a frame set into its
+// opening, is left out by naming the parts in `ignore`, so the check stays meaningful.
 /** One built part: its triangles, as positions and an optional index list. */
 export interface OverlapPart {
 	name: string;

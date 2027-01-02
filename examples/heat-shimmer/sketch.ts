@@ -11,7 +11,9 @@ const AIR = [
 	{ position: [0, 3.1, -11.5], size: [14, 2.6, 3], strength: 0.8 },
 ] as const;
 /** The strength of each choice. */
-const HEAT: Record<string, number> = { Hot: 4, Gentle: 2 };
+const HEAT = { Hot: 4, Gentle: 2 } as const;
+/** The strength that a named choice gives, or the opening Hot strength for an unknown name. */
+const heatStrength = (name: unknown): number => HEAT[String(name) as keyof typeof HEAT] ?? HEAT.Hot;
 /** The length of a ripple in meters, wide enough that the waves read across the square. */
 const RIPPLE = 0.4;
 
@@ -90,10 +92,10 @@ export default defineSketch<{ heat?: string }>(async (ctx) => {
 
 	const shimmer = createHeatShimmer(ctx, camera, { air: AIR, start: 4, ripple: RIPPLE });
 	let on = new URL(import.meta.url).searchParams.get('shimmer') !== 'off';
-	let chosen = HEAT.Hot as number;
-	if (ctx.data?.heat !== undefined) chosen = HEAT[String(ctx.data.heat)] ?? 1;
+	let chosen: number = HEAT.Hot;
+	if (ctx.data?.heat !== undefined) chosen = heatStrength(ctx.data.heat);
 	page.onMessage((name, value) => {
-		if (name === 'heat') chosen = HEAT[String(value)] ?? 1;
+		if (name === 'heat') chosen = heatStrength(value);
 	});
 	return {
 		onUpdate(dt) {
