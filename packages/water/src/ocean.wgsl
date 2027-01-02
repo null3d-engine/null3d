@@ -105,6 +105,18 @@ fn band_height(p: vec2f, band: u32) -> f32 {
     return textureSampleLevel(bands, bandsSampler, band_uv(p, band), band, 0.0).x;
 }
 
+/// How the crest foam breaks into clumps at a world point and a time, from 0 to 1. Each octave
+/// turns a different way from the world's axes, and the coarse one bends the fine one, so the
+/// foam tears into irregular clumps instead of squares that line up with the world.
+fn crest_flecks(p: vec2f, t: f32) -> f32 {
+    let turn = mat2x2f(0.866, 0.5, -0.5, 0.866);
+    let q = p + vec2f(t * 0.18, -t * 0.09);
+    let a = turn * q * 0.7;
+    let bend = vec2f(value2(a * 0.5 + vec2f(3.3, 1.7)), value2(a * 0.5 + vec2f(9.1, 5.2))) - vec2f(0.5);
+    let b = mat2x2f(0.766, -0.643, 0.643, 0.766) * q * 1.9 + bend * 1.5 + vec2f(7.0, 3.1);
+    return 0.55 * value2(a) + 0.45 * value2(b);
+}
+
 /// The sea's height at a world point, in meters, and the slopes along x and z that the bands add.
 fn sea(p: vec2f) -> vec3f {
     var height = 0.0;
@@ -574,8 +586,11 @@ fn surface(input: SurfaceInput) -> Surface {
         }
         colored = mix(max(light, 0.0) * fall, depth, deep);
     }
-    // Foam breaks on the crests, in patches that the noise tears apart so the line is not even.
+    // Foam breaks on the crests: the noise tears the line into clumps, and the foam gathers into a
+    // sheet where the crest is high and thins to flecks toward its edges.
     let crest = smoothstep(material.foam, material.foam * 1.7, wave.x);
+    let crestFoam = smoothstep(0.44, 1.0, crest * (0.3 + 0.85 * crest_flecks(p, frame.time)));
+    // The state grid's foam and the shore's breakers keep their own flecks.
     let flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
         + 0.45 * value2(p * 1.9 - vec2f(0.0, frame.time * 0.11));
     let aged = 1.0 - 0.25 * smoothstep(1.5, 6.0, grid.a);
@@ -587,7 +602,7 @@ fn surface(input: SurfaceInput) -> Surface {
             * shore_edge(p, material.shoreOrigin, material.shoreSize);
     }
     let shoreFoam = smoothstep(0.3, 0.8, breaker * (0.45 + 0.55 * flecks));
-    let foam = max(max(crest * smoothstep(0.35, 0.75, flecks), memoryFoam), shoreFoam);
+    let foam = max(max(crestFoam, memoryFoam), shoreFoam);
     // The tint colors the light that passes through the water, and foam covers it.
     s.transmissionColor = mix(s.baseColor, vec3f(0.82), foam);
     if input.frontFacing {

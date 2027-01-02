@@ -412,6 +412,16 @@ sums their heights for the vertices, sums their slopes for the normal, mirrors t
 slopes, breaks foam on the crests, and fades where the bed behind it rises to meet the surface. The
 bands' tiles differ, so the material samples each layer at its own share of the world.
 
+**Breaking crests.** The crest foam is the smoothstep of the wave height, shaped by breakup noise.
+Two value-noise octaves run at zero degrees to the world's axes: their flat fade plateaus make
+thresholded flecks look like square blocks from above, as the owner saw on the Ocean demo. The crest
+flecks now turn each octave a different way and bend the fine one with the coarse one, as the stone
+foam's clumps do. The foam amount is `smoothstep(0.44, 1.0, crest * (0.3 + 0.85 * crest_flecks(p, t)))`, so it
+gathers into a sheet where the crest is high and thins to flecks at its edges. The state grid's foam
+and the shore's breakers keep the unrotated flecks, so their pictures do not move. `demo-ocean`'s
+three chrome-real-gpu references are redrawn; about 4.7 to 5.0 per cent of their pixels change. The
+chromium-swiftshader references of `demo-ocean` are owed to CI's next drawn run.
+
 **The mesh.** A square grid follows the camera, and its cells grow with distance, so the eye sees
 fine waves without a mesh of millions of vertices. The camera's place is the mesh's origin, and a
 vertex's world place is the origin with its place in the mesh.
