@@ -1,23 +1,29 @@
 # D-595: Atmosphere keeps simpler heaped clouds and adds the hour panel
 
-Status: decided and built, with the cost of the artifact fix awaiting the owner. The owner approved
-the direction of the look and asked for the cloud artifacts to be fixed. High runs 16 steps and
-Ultra 32 at half the render size each way, and the sky reads the half-size history with the
-Catmull-Rom filter. The two `chrome-real-gpu` `demo-atmosphere` pictures that draw High and the docs
-picture are redrawn; the compatibility picture keeps the flat layer, and the software and device
-references remain owed. The redrawn before and after pair is saved for the owner's look. Task: #977.
+Status: decided and built, with the cost of the artifact fix and the live view's grain awaiting the
+owner. The owner approved the direction of the look twice and asked for the cloud artifacts to be
+fixed. High runs 16 steps and Ultra 32 at half the render size each way; a half-size history takes
+a fresh random start in each pixel and frame, is read back with one linear sample over the drawn
+corner, and its opacity keep-rule tolerates one march's spread. The two `chrome-real-gpu`
+`demo-atmosphere` pictures that draw High and the docs picture are redrawn; the compatibility
+picture keeps the flat layer, and the software and device references remain owed. The redrawn before
+and after pair is saved for the owner's look. Task: #977.
 
 Summary: The Atmosphere demo keeps the marched, heaped volumetric clouds at High and Ultra, with
 the clouds' history targets at half the render size each way, a new `cloudResolution` quality
 setting. The first cut, 8 steps at half size, showed coarse square speckle, smeared edges and
-straight seams. High now runs 16 steps and the sky reads the half-size history through the
-Catmull-Rom filter, which keeps the cloud edges sharp and the march's noise out of the picture. On
-this computer's GPU at load 4.7 the 16-step look presents 51.8 fps with the GPU's frame at a median of
-26.9 ms, against 56.0 fps and 22.1 ms for the 8-step cut in the same quiet window; the Low preset
-control presents 60.0 fps at 13.3 ms. The original drew 19-20 fps at 98 ms, and the flat-layer cut
-drew 60 fps without the heaped look the owner chose. The demo's hour moves to a Time of day panel
-shared with the lighthouse demo: Auto runs the day, Manual holds the hour that the dial sets, and
-the pointer only orbits the camera.
+straight seams. A 16-step cut removed most of them, but the owner still saw a regular stipple along
+the thin upper clouds: the ordered start pattern's residual repeats at the pattern's own squares
+when a half-size history averages few-step marches, and a sharp history read amplified the grain.
+A half-size history now takes a random start in each pixel and frame; the history is read back with
+one linear sample over the drawn corner; and the keep-rule's bounds sit above one march's spread so
+it does not hide the history's average behind one frame's march. On this computer's GPU at load 4.7
+the 16-step look presents 51.8 fps with the GPU's frame at a median of 26.9 ms, against 56.0 fps
+and 22.1 ms for the 8-step cut in the same quiet window; the Low preset control presents 60.0 fps at
+13.3 ms. The original drew 19-20 fps at 98 ms, and the flat-layer cut drew 60 fps without the
+heaped look the owner chose. The demo's hour moves to a Time of day panel shared with the
+lighthouse demo: Auto runs the day, Manual holds the hour that the dial sets, and the pointer only
+orbits the camera.
 
 ## Question
 
@@ -27,10 +33,14 @@ steers it?
 
 ## Rule
 
-- The owner's ruling on the look: the owner looked at the full-size before and after pictures
+- The owner's first ruling on the look: the owner looked at the full-size before and after pictures
   `atmosphere-before.png` and `atmosphere-after.png` in the coordinator's pairs folder outside the
   repository on 2027-01-02 and said the after picture looks better than before, although the clouds
   show visual artifacts. The direction is approved and the artifacts must be fixed. <!-- outside date -->
+- The owner's second ruling on the look: the owner looked at the redrawn `atmosphere-after.png` and
+  the live demo on 2027-01-02 and said the after pictures look better, but that some weird
+  artifacts remain in the clouds: a regular stippled dot pattern along the edges and interiors of
+  the small clouds in the upper sky, and some ragged rims. Those artifacts must go. <!-- outside date -->
 - The owner's earlier ruling: the flat cloud layer is rejected; the marched, heaped volumetric
   clouds stay at High and Ultra, visibly simplified.
 - Sixty frames a second at High is the floor for a look the owner accepts. Where the artifact-free
@@ -54,8 +64,8 @@ helpers; readings list the load when it could be noted.
 | --- | --- | --- | --- | --- | --- |
 | Original: 32 steps, full-size history, 9000 pines, bloom + AO + local exposure + sharpen | 19-20 | 97-101 | up to 83 ms slowest | 12.45M | 111 |
 | Flat layer cut: 0 steps, 4500 pines, bloom + local exposure + vignette | 58.6-59.4 | 10.4 | p95 15.4 ms | 6.2M | 100 |
-| 8 steps, half-size history, linear read, 4500 pines, same finishing chain | 56.0 | 22.1 | p95 32.4 ms | 6.17M | 102 |
-| 16 steps, half-size history, Catmull-Rom read, same pines and chain | 51.8 | 26.9 | p95 33.3 ms | 6.24M | 98 |
+| 8 steps, half-size history, ordered starts, 4500 pines, same finishing chain | 56.0 | 22.1 | p95 32.4 ms | 6.17M | 102 |
+| 16 steps, half-size history, random starts, linear read, same pines and chain | 51.8 | 26.9 | p95 33.3 ms | 6.24M | 98 |
 | 20 steps, same | 48.2 | 30.1 | p95 33.5 ms | 6.29M | 83 |
 | 24 steps, same | 44.7 | 32.4 | p95 33.7 ms | 6.27M | 82 |
 
@@ -99,6 +109,33 @@ and from 8 up the full-size history is over budget. Drawing the history at half 
 march and the history passes: at 8 steps the two cloud passes cost 3.1 and 2.6 ms in the quiet
 reading, against about 7 ms each at 8 steps full size.
 
+### What drew the stipple and what removed it
+
+| Change | Held picture, thin cloud high-pass std and darkest dip | Live picture, thin cloud high-pass std and darkest dip |
+| --- | --- | --- |
+| 8 steps, half size, ordered starts, linear read | coarse square speckle (owner's first artifacts) | coarse square speckle |
+| 16 steps, half size, ordered starts, sharp Catmull-Rom read | 13.84, -82.7 | 3.70, -46.0 |
+| 16 steps, half size, random starts, linear read | 7.85, -43.2 | 2.70, -25.2 |
+| 16 steps, half size, random starts, linear read, keep bounds 0.45 to 0.8 | 7.85, -43.2 | 2.63, -22.9 |
+
+The high-pass figures are the red channel minus its 5 by 5 mean over a thin upper cloud (1600x900,
+DPR 1). The ordered start pattern's squares leave a ripple that repeats across the sky when the
+history averages sixteen or fewer marches of sixteen steps; a fresh random start in each pixel and
+frame leaves no grid. A sharp Catmull-Rom history read sharpens the half-size history's own grain as
+well as its edges, which showed as dots; one linear read over the drawn corner hides the grain. The
+keep-rule discards the history where one frame's opacity differs much from the average; its old
+bounds of 0.25 to 0.55 treated the spread of a sixteen-step march at a cloud edge as a change of
+the cloud, and the wider bounds leave the average in place.
+
+What remains is the live view's grain. The demo's day passes in 60 s, so the sun's light changes
+about 1 per cent per frame; the engine caps the light change across the frames that a history
+averages at 3 per cent, which leaves about three marches per texel at the opening sunset. The live
+picture's thin clouds therefore show the sampling grain of three sixteen-step marches (about 10 to
+15 levels at the worst on close zoom), where the held picture averages 64. A day slowed five times
+to 300 s did not increase the marches the history averages (2.29 against 2.63 in the same measure),
+since the engine spends the longer window on more blocks per round, and it changed the live cloud
+cost; the demo keeps its 60 s day.
+
 ### The time of day control
 
 The shared panel's state and messages are covered by `examples/lib/hour-panel.test.ts`. The
@@ -110,20 +147,19 @@ its High references are redrawn.
 
 The owner rejected the flat layer as less nice and ruled for simpler volumetric clouds. The first
 cut at 8 steps and half size drew clouds with coarse square speckle, smeared edges and straight
-seams. With 8 steps a ray's result changes much from frame to frame; the history's block turns and
-its opacity rule let that noise show, and the linear upscale drew it as dots and square patches.
-High now runs 16 steps and the sky reads the half-size history through the Catmull-Rom filter, so the
-march's noise is halved per frame and the edges stay sharp. The clouds keep their heaped form, light
-and placement; against the original they lose fine towers and their edges are a little softer. The
-cut of 4500 pines and the dropped AO and sharpening move the ground and crowns slightly; bloom, local
-exposure and the vignette stay.
+seams. High now runs 16 steps; a half-size history takes a random start in each pixel and frame; the
+sky reads the history with one linear sample over the drawn corner; and the opacity keep-rule
+tolerates one march's spread. The regular stipple is gone from the held picture and much reduced in
+the live view. The clouds keep their heaped form, light and placement; against the original they
+lose fine towers and their edges are a little softer. The cut of 4500 pines and the dropped AO and
+sharpening move the ground and crowns slightly; bloom, local exposure and the vignette stay.
 
 Full-size before and after pictures sit in the coordinator's pairs folder outside the repository as
-`atmosphere-before.png` and the redrawn `atmosphere-after.png`, sent to the owner: the original
-32-step look against the 16-step look at half size. The pair moves 5.6, 3.2 and 1.4 levels on
-average over the picture (9.0, 4.5 and 1.9 in the sky rows), with 11.7 per cent of pixels past 8
-levels and 7.1 per cent past 26 overall (19.0 and 11.7 per cent in the sky), against the 8-step
-picture's 33.9 and 19.0 per cent past 8 and 26 in the sky.
+`atmosphere-before.png` and the redrawn `atmosphere-after.png`: the original 32-step look against
+the 16-step look at half size. The pair moves 5.6, 3.2 and 1.3 levels on average over the picture
+(8.9, 4.5 and 1.9 in the sky rows), with 11.7 per cent of pixels past 8 levels and 7.0 per cent past
+26 overall (19.1 and 11.6 per cent in the sky), against the 8-step picture's 33.9 and 19.0 per cent
+past 8 and 26 in the sky.
 
 ## Decision
 
@@ -135,10 +171,13 @@ picture's 33.9 and 19.0 per cent past 8 and 26 in the sky.
   size, which at resolution 1 is the whole canvas. Taking the history's size for the drawn corner
   mapped the clouds from the top-left of the sky whenever the render scale was below 1 at
   resolution 1.
-- The sky reads the drawn corner of the history at every render scale. A history smaller than the
-  picture is read through the Catmull-Rom filter over that corner, which keeps the cloud edges
-  sharper than one linear read; a history as large as the picture reads its own texels with one
-  linear sample.
+- The sky reads the drawn corner of the history with one linear sample at every render scale. A
+  sharp upscale of a half-size history sharpens its grain into dots on thin cloud.
+- A history smaller than the picture takes a random start in each pixel and frame, so its few
+  averaged marches leave no repeating grid; a history as large as the picture and a view with no
+  history keep the ordered start pattern.
+- The opacity keep-rule's bounds are 0.45 and 0.8, so a few-step march's spread at a cloud edge does
+  not hide the history's average behind one frame's own march.
 - Scope the setting to the camera's history; the planar mirrors' histories keep their own size, and
   environment maps keep their own 16-step march. With resolution 1 the cloud tests (`clouds-volume`,
   `clouds-ultra`, `clouds-physical`, `clouds-layers*`, `clouds-near-tower`, `clouds-environment`,
@@ -158,11 +197,13 @@ picture's 33.9 and 19.0 per cent past 8 and 26 in the sky.
 - The demo's `demos.ts` summary names the Time of day panel; the environment guide and
   `.dev/examples.md` describe Auto and Manual instead of a pointer that moves the hour. The Scale
   row in `.dev/examples.md` lists `shared-textures`.
-- The 16-step look keeps 51.8 fps at High on this machine, below the 60 fps floor; the 8-step cut
-  keeps 56.0. The owner decides whether the artifact-free look stays or a cheaper one returns.
+- The 16-step look keeps 51.8 fps at High on this computer, below the 60 fps floor; the 8-step cut
+  keeps 56.0. The owner decides whether the artifact-free look stays, whether a cheaper one returns,
+  and whether the live view's remaining grain is acceptable. More march steps cut the grain and
+  cost frames: 24 steps read 44.7 fps.
 - The camera's cloud step and the history's size have unit tests in
   `crates/null3d-render/src/cloud_history.rs`; the reduced-scale test fails before the step takes
-  the drawn corner. The 48 cloud image tests at resolution 1 and `demo-time-of-day` draw the same
+  the drawn corner. The 51 cloud image tests at resolution 1 and `demo-time-of-day` draw the same
   references.
 - `demo-atmosphere` references for WebGPU and WebGL2 at High and the docs picture
   `concepts/lighting/atmosphere.webp` are redrawn. SwiftShader references are owed to CI.

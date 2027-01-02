@@ -172,16 +172,25 @@ const START_LEVELS: u32 = 6u;
 /// The share of a step, from 0 up to 1, at which the march of the pixel at whole-number column and
 /// row `pixel` starts in frame `frame`.
 ///
-/// The four pixels of each aligned square of two take the four quarters of the range, in the
-/// order of a 2 x 2 ordered dither, and the same holds for the four squares of each square of four,
-/// and so on for six levels. A hash of each square's place turns or mirrors its order, so the
-/// pattern has no grid of its own and no direction: its noise is fine and even, as blue noise's is.
-/// Below the levels, the pixel's own hash fills the bits, so no two pixels start alike.
-///
-/// Each frame adds the golden ratio's fraction to every start, so a pixel's starts over the frames
-/// spread evenly over the step, and their average converges quickly. A frame of 0 gives the
+/// With `pattern`, the four pixels of each aligned square of two take the four quarters of the
+/// range, in the order of a 2 x 2 ordered dither, and the same holds for the four squares of each
+/// square of four, and so on for six levels. A hash of each square's place turns or mirrors its
+/// order, so the pattern has no grid of its own and no direction: its noise is fine and even, as
+/// blue noise's is. Below the levels, the pixel's own hash fills the bits, so no two pixels start
+/// alike. Each frame adds the golden ratio's fraction to every start, so a pixel's starts over the
+/// frames spread evenly over the step, and their average converges quickly. A frame of 0 gives the
 /// pattern alone, which a view that keeps no history marches with.
-fn cloud_start(pixel: vec2u, frame: u32) -> f32 {
+///
+/// Without `pattern`, each pixel takes a random start of its own in every frame. A history at the
+/// picture's size averages enough steps that the pattern's residual ripple is small; a history
+/// drawn at half the size averages sixteen marches of a few steps, and the pattern's own squares
+/// leave a ripple that repeats across the sky as a stipple. Random starts leave no grid: the few
+/// frames' error is noise that the history smooths.
+fn cloud_start(pixel: vec2u, frame: u32, pattern: bool) -> f32 {
+    if !pattern {
+        let seed = null3d::noise::pixel_hash(pixel) ^ (frame * 0x9e3779b9u);
+        return null3d::noise::to_unit(null3d::noise::pcg(seed));
+    }
     var bits = 0u;
     for (var level = 0u; level < START_LEVELS; level++) {
         let turn = null3d::noise::pixel_hash(pixel >> vec2u(level + 1u)) >> (3u * level);
@@ -1052,8 +1061,11 @@ fn cloud_accumulate(
                 prior.a = now.a;
             }
             // A lobe that was born or died changes the opacity too far for the history to follow, so
-            // its old value gives way to this frame's instead of trailing as a ghost.
-            let keep = 1.0 - smoothstep(0.25, 0.55, abs(prior.a - now.a));
+            // its old value gives way to this frame's instead of trailing as a ghost. The bounds sit
+            // well above the spread of one march of a few steps at a cloud's edge: a tighter rule
+            // reads that spread as a change of the cloud and hides the history's average behind each
+            // frame's own march, which shows as dots along thin cloud.
+            let keep = 1.0 - smoothstep(0.45, 0.8, abs(prior.a - now.a));
             blended = mix(now, mix(prior, now, share), keep);
         }
     }
@@ -1070,19 +1082,14 @@ fn cloud_kept(d: vec3f, position: vec2f) -> vec4f {
 }
 
 /// The clouds that the camera's cloud step left at `uv` in the drawn corner, as `cloud_march`
-/// gives them: the history that the opaque pass's group binds. `picture` is the drawn corner's
-/// size in pixels. The history may be smaller than the picture, so the sky reads the history's
-/// corner with the Catmull-Rom filter, which keeps the clouds' edges sharper than one linear read,
-/// and scales it back up. A history as large as the picture reads its own texels.
-fn cloud_stored(uv: vec2f, picture: vec2f) -> vec4f {
+/// gives them: the history that the opaque pass's group binds. The history may be smaller than the
+/// picture, so the sky reads its drawn corner and scales it back up with one linear read. A sharp
+/// filter here would sharpen the history's own grain as well as its edges, which shows as dots on
+/// thin cloud.
+fn cloud_stored(uv: vec2f) -> vec4f {
     let frame = cloud_values();
     let corner = frame.size.xy;
     let origin = cloud_corner_origin(corner, frame);
-    let texel = origin + uv * corner;
-    let kept = select(
-        cloud_history_at(texel / frame.size.zw),
-        cloud_history_filtered(texel, origin, corner),
-        corner.x < picture.x,
-    );
-    return vec4f(max(kept.rgb, vec3f(0.0)), 1.0 - clamp(kept.a, 0.0, 1.0));
+    let kept = cloud_history_at((origin + uv * corner) / frame.size.zw);
+    return vec4f(kept.rgb, 1.0 - kept.a);
 }

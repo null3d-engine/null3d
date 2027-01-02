@@ -88,7 +88,7 @@ fn fs_panorama(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // map to the next. It reads the field's full detail: the map lights the scene, and the average
     // of the field's own texels across the map keeps the clouds' gaps, where a coarse level's even
     // haze would let less light through.
-    let start = cloud_start(vec2u(position.xy), 0u);
+    let start = cloud_start(vec2u(position.xy), 0u, true);
     let steps = min(u32(params.cloud_steps), 16u);
     let clouds = cloud_march(direction, light, field, steps, start, 0.0);
     return pack((base * (1.0 - clouds.w) + clouds.rgb) * params.gain);
