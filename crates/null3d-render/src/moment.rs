@@ -516,3 +516,205 @@ mod tests {
         assert_eq!(made, 2, "the second frame makes no table again");
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::dof::DOF_COLOR;
+    use crate::frame_graph::test_graph::{
+        IDS, dof_frame, frame_graph, operands, set_dof, set_step, shown, steps,
+    };
+    use crate::grading::Grading;
+    use crate::graph::RenderScale;
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    #[test]
+    fn declaring_again_keeps_the_moment_layers_anti_aliasing_out_of_a_cycle() {
+        let canvas = (320, 180);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default(), shown()]);
+        frames.set_transparent(true);
+        set_step(&mut frames, |steps| &mut steps.moment, Some(()));
+        let mut list = DrawList::with_capacity(65536);
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        frames.sync(&[View::default(), shown()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert!(frames.features().moment.draws());
+        let source = frames.step_sources(|steps| &mut steps.moment).scene;
+        // A setting that declares the passes again finds the layer's steps declared already.
+        frames.declare_again();
+        frames.sync(&[View::default(), shown()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(frames.step_sources(|steps| &mut steps.moment).scene, source);
+    }
+
+    #[test]
+    fn the_moment_layers_anti_aliasing_reads_the_last_pass_before_it() {
+        let canvas = (320, 180);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default(), shown()]);
+        frames.set_transparent(true);
+        set_step(&mut frames, |steps| &mut steps.moment, Some(()));
+        set_dof(&mut frames, Some(dof_frame()));
+        let mut list = DrawList::with_capacity(65536);
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        frames.sync(&[View::default(), shown()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert!(frames.features().moment.draws());
+        assert!(frames.features().dof.draws());
+        let read = frames.step_sources(|steps| &mut steps.moment).scene;
+        let last = frames.sampled_id(DOF_COLOR).unwrap();
+        assert_eq!(read, last);
+    }
+
+    #[test]
+    fn the_moment_layer_draws_its_two_passes_then_the_composite_and_the_anti_aliasing() {
+        let canvas = (320, 180);
+        for (format, antialias) in [
+            (format::RGBA16_FLOAT, Antialias::Msaa),
+            (format::CANVAS, Antialias::Msaa),
+            (format::RGBA16_FLOAT, Antialias::Fxaa),
+        ] {
+            let multisampled = antialias == Antialias::Msaa;
+            let mut frames = frame_graph(format, antialias, true, false);
+            frames.sync(&[View::default(), shown()]);
+            frames.set_transparent(true);
+            let mut list = DrawList::with_capacity(65536);
+            let mut pipelines = PipelineCache::default();
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            let without = steps(&frames);
+            let keys = pipelines.keys().len();
+
+            // The layer needs targets of 16-bit floats.
+            frames.set_float16_targets(false);
+            assert!(frames.moment_targets(frames.scene_targets()).is_none());
+            frames.set_float16_targets(true);
+            assert!(frames.moment_targets(frames.scene_targets()).is_some());
+
+            // The layer waits for its pipelines: the composite, the anti-aliasing's three steps,
+            // and the depth copy of a multisampled scene.
+            set_step(&mut frames, |steps| &mut steps.moment, Some(()));
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            assert!(
+                !frames.features().moment.draws(),
+                "the layer waits for its pipelines"
+            );
+            assert_eq!(
+                pipelines.keys().len(),
+                keys + 4 + usize::from(multisampled),
+                "the layer asks for the depth copy only for a multisampled scene"
+            );
+            pipelines.create_new(&mut list, 2).unwrap();
+            frames.request_pipelines(&mut pipelines, 2, 2);
+            assert!(frames.features().moment.draws());
+            frames.sync(&[View::default(), shown()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            assert!(frames.features().moment.declared());
+            let with: Vec<String> = steps(&frames).into_iter().flatten().collect();
+            let at = |name: &str| with.iter().position(|n| n == name);
+            let transparent = at("Transparent").unwrap();
+            let moment = at(PASS).unwrap();
+            let colour = at(COLOUR_PASS).unwrap();
+            let composite = at(COMPOSITE_PASS).unwrap();
+            let edges = at(EDGES_PASS).unwrap();
+            let blend = at(BLEND_PASS).unwrap();
+            let resolve = at(RESOLVE_PASS).unwrap();
+            assert!(
+                transparent < moment
+                    && moment < colour
+                    && colour < composite
+                    && composite < edges
+                    && edges < blend
+                    && blend < resolve,
+                "the layer's steps run in order: {with:?}"
+            );
+            // The final pass reads the anti-aliased image, and another view keeps its passes.
+            assert!(resolve < at("Final").unwrap());
+            assert!(at("Transparent1").is_some());
+
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            list.clear();
+            frames
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            let groups: Vec<(u32, u32)> = operands(&list, Op::CreateBindGroup)
+                .iter()
+                .map(|group| (group[0], group[1]))
+                .filter(|&(id, _)| {
+                    (IDS.steps.moment.first_group..IDS.steps.moment.first_group + MomentIds::GROUPS)
+                        .contains(&id)
+                })
+                .collect();
+            let mut expected = vec![(IDS.steps.moment.first_group, bind_layout::MOMENT_COMPOSITE)];
+            if multisampled {
+                expected.push((
+                    IDS.steps.moment.first_group + 1,
+                    bind_layout::MOMENT_DEPTH_MS,
+                ));
+            }
+            expected.push((
+                IDS.steps.moment.first_group + 2,
+                bind_layout::MOMENT_SMAA_EDGES,
+            ));
+            expected.push((
+                IDS.steps.moment.first_group + 3,
+                bind_layout::MOMENT_SMAA_BLEND,
+            ));
+            expected.push((
+                IDS.steps.moment.first_group + 4,
+                bind_layout::MOMENT_SMAA_RESOLVE,
+            ));
+            assert_eq!(groups, expected);
+            // The layer made its two lookup tables and their sampler at its first frame.
+            assert!(
+                operands(&list, Op::CreateTexture)
+                    .iter()
+                    .any(|op| op[0] == IDS.steps.moment.area),
+                "the area table is made"
+            );
+            assert!(
+                operands(&list, Op::CreateTexture)
+                    .iter()
+                    .any(|op| op[0] == IDS.steps.moment.search),
+                "the search table is made"
+            );
+
+            // Unused again, the layer and its targets are gone.
+            set_step(&mut frames, |steps| &mut steps.moment, None);
+            frames.sync(&[View::default(), shown()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            assert_eq!(steps(&frames), without);
+        }
+    }
+}

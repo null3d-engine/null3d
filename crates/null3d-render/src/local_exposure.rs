@@ -606,3 +606,129 @@ mod tests {
         assert!(library.contains(&format!("const SOFT_TEXELS: f32 = {SOFT_TEXELS}.0;")));
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::frame_graph::FrameGraph;
+    use crate::frame_graph::test_graph::{IDS, exposure_frame, frame_graph, set_steps_with, steps};
+    use crate::grading::Grading;
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    #[test]
+    fn local_exposure_draws_after_the_meter_and_before_the_final_pass_and_nothing_while_off() {
+        use crate::local_exposure::STEPS;
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        let frame =
+            |frames: &mut FrameGraph, list: &mut DrawList, pipelines: &mut PipelineCache| {
+                list.clear();
+                frames.request_pipelines(pipelines, 0, 0);
+                frames.prepare(list, canvas, RenderScale::FULL).unwrap();
+                let mut arena = UploadArena::default();
+                arena.begin_frame().unwrap();
+                frames
+                    .upload(
+                        list,
+                        &mut arena,
+                        Output::default(),
+                        Grading::default(),
+                        Capsules::NONE,
+                        None,
+                        0,
+                    )
+                    .unwrap();
+                frames
+                    .record(
+                        list,
+                        |_| [0.0; 4],
+                        |_| false,
+                        |_, _| Ok(()),
+                        |_| Ok(()),
+                        |_| Ok(()),
+                        |_| Ok(()),
+                    )
+                    .unwrap();
+                null3d_gpu::drawlist::decode(list.words())
+                    .map(|command| command.unwrap())
+                    .map(|command| (command.op, command.operands.to_vec()))
+                    .collect::<Vec<_>>()
+            };
+        let atlas_of = |commands: &[(Op, Vec<u32>)]| {
+            let group = commands
+                .iter()
+                .find(|(op, words)| {
+                    *op == Op::CreateBindGroup && words[0] == IDS.canvas.final_pass.group
+                })
+                .expect("the final pass's group");
+            let entry = group.1[3..].chunks(5).find(|entry| entry[0] == 14);
+            entry.expect("binding 14")[2]
+        };
+        let targets = |commands: &[(Op, Vec<u32>)]| {
+            commands
+                .iter()
+                .filter(|(op, _)| *op == Op::BeginRenderPass)
+                .map(|(_, words)| words[0])
+                .collect::<Vec<_>>()
+        };
+
+        frames
+            .features_mut()
+            .exposure
+            .set(Some(exposure_frame(crate::exposure::Meter::Downsample)));
+        let off = frame(&mut frames, &mut list, &mut pipelines);
+        let keys = pipelines.keys().len();
+        let bound = frames.upload_bound();
+        assert_eq!(atlas_of(&off), IDS.canvas.final_pass.blank_outline);
+        frames.features_mut().local_exposure.set(None);
+        assert_eq!(frames.upload_bound(), bound);
+
+        // On, its steps draw between the meter's texel and the canvas, and the plan stays.
+        let plan = steps(&frames);
+        frames
+            .features_mut()
+            .local_exposure
+            .set(Some(LocalExposure::default()));
+        assert!(!frames.still_eligible());
+        assert!(!frames.may_fold());
+        let on = frame(&mut frames, &mut list, &mut pipelines);
+        assert_eq!(pipelines.keys().len(), keys + STEPS);
+        assert_eq!(steps(&frames), plan);
+        let first = IDS.steps.local_exposure.first_texture;
+        let drawn = targets(&on);
+        assert_eq!(
+            drawn[drawn.len() - 5..],
+            [IDS.steps.exposure.texel, first, first + 1, first + 2, 0]
+        );
+        assert_eq!(atlas_of(&on), first + 2);
+
+        // Off again, the frame is the one from before.
+        frames.features_mut().local_exposure.set(None);
+        let again = frame(&mut frames, &mut list, &mut pipelines);
+        assert_eq!(targets(&again), targets(&off));
+        assert_eq!(atlas_of(&again), IDS.canvas.final_pass.blank_outline);
+    }
+
+    #[test]
+    fn the_8_bit_path_draws_no_local_exposure() {
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
+        frames.sync(&[View::default()]);
+        set_steps_with(&mut frames, |settings| {
+            settings.set_local_exposure(Some(LocalExposure::default()));
+        });
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 0, 0);
+        assert!(!frames.features().local_exposure.draws());
+        assert!(
+            pipelines.keys().iter().all(|key| {
+                key.template != null3d_gpu::drawlist::template::LOCAL_EXPOSURE_LIGHT
+            })
+        );
+    }
+}

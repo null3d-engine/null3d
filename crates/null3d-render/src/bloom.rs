@@ -1494,3 +1494,262 @@ mod tests {
         assert_eq!(std::mem::size_of::<FinalBlock>(), 16);
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::format;
+    use null3d_gpu::drawlist::template::CUSTOM_FIRST as CUSTOM;
+
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::frame_graph::FrameGraph;
+    use crate::frame_graph::test_graph::{frame_graph, operands, set_bloom, set_steps_with, steps};
+    use crate::grading::Grading;
+    use crate::graph::Surface;
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    #[test]
+    fn bloom_runs_its_chain_between_the_scene_and_the_final_pass_only_while_it_is_on() {
+        let canvas = (1920, 1080);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let without = frames.graph().plan().unwrap().textures().len();
+        assert_eq!(steps(&frames).last().unwrap(), &["Final"]);
+
+        let chain = ChainFrame::default();
+        set_bloom(&mut frames, Some(chain));
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let names = steps(&frames);
+        let mut expected: Vec<Vec<String>> = BLOOM_DOWN
+            .iter()
+            .chain(BLOOM_UP[..LEVELS - 1].iter().rev())
+            .map(|name| vec![name.to_string()])
+            .collect();
+        expected.push(vec!["FinalBloom".into()]);
+        assert_eq!(names[names.len() - expected.len()..], expected[..]);
+        // Each level has a target of its own at its size, which its step down creates and its step
+        // up blends into.
+        let plan = frames.graph().plan().unwrap();
+        let textures = plan.textures();
+        assert_eq!(textures.len(), without + LEVELS);
+        let texture = |name: &str| plan.texture_of(frames.graph().find_resource(name).unwrap());
+        for (level, name) in BLOOM_LEVELS.iter().enumerate() {
+            let Some(Surface::Texture(index)) = texture(name) else {
+                panic!("bloom draws into textures")
+            };
+            assert_eq!(textures[usize::from(index)].size, level_size(512, level));
+        }
+
+        // A new render scale and the governor's step make no GPU object: the frame only uploads
+        // new settings.
+        let mut arena = UploadArena::default();
+        let output = Output::default();
+        arena.begin_frame().unwrap();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                output,
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        frames.set_scaling(true, RenderScale::from_thousandths(500));
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+        let only_uploads =
+            |frames: &mut FrameGraph, list: &mut DrawList, arena: &mut UploadArena| {
+                list.clear();
+                frames
+                    .prepare(list, canvas, RenderScale::from_thousandths(500))
+                    .unwrap();
+                arena.begin_frame().unwrap();
+                frames
+                    .upload(
+                        list,
+                        arena,
+                        output,
+                        Grading::default(),
+                        Capsules::NONE,
+                        None,
+                        0,
+                    )
+                    .unwrap();
+                let ops: Vec<Op> = null3d_gpu::drawlist::decode(list.words())
+                    .map(|command| command.unwrap().op)
+                    .collect();
+                assert!(ops.iter().all(|&op| op == Op::WriteBuffer), "{ops:?}");
+            };
+        // The scale switches the final pass's output on once, which compiles the graph again.
+        list.clear();
+        frames
+            .prepare(&mut list, canvas, RenderScale::from_thousandths(700))
+            .unwrap();
+        arena.begin_frame().unwrap();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                output,
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        only_uploads(&mut frames, &mut list, &mut arena);
+        let record = |frames: &mut FrameGraph, list: &mut DrawList| {
+            list.clear();
+            frames
+                .record(
+                    list,
+                    |_| [0.0; 4],
+                    |_| false,
+                    |_, _| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                )
+                .unwrap();
+            (
+                operands(list, Op::BeginRenderPass).len(),
+                operands(list, Op::SetViewport),
+            )
+        };
+        let (passes, viewports) = record(&mut frames, &mut list);
+        // The scene's corner, then each level's: the base first, with half the drawn rows, the
+        // default weights' widest level, and the base again for its step up. The two widest levels
+        // have no weight, so they do not draw.
+        assert_eq!(viewports[0][2..4], [960, 540]);
+        assert_eq!(viewports[1][2..4], [480, 270]);
+        assert_eq!(viewports[8][2..4], [4, 3]);
+        // The two-step pass draws the first step's whole render size, after bloom's levels.
+        assert_eq!(viewports.last().unwrap()[2..4], [960, 540]);
+        assert_eq!(viewports.len(), 2 + 15);
+
+        // The governor's halving draws each level into a corner of half the size, and drops the
+        // last level's two steps.
+        set_bloom(
+            &mut frames,
+            Some(ChainFrame {
+                halvings: 1,
+                ..chain
+            }),
+        );
+        only_uploads(&mut frames, &mut list, &mut arena);
+        let (halved, viewports) = record(&mut frames, &mut list);
+        assert_eq!(halved, passes - 2);
+        assert_eq!(viewports[1][2..4], [240, 135]);
+        assert_eq!(viewports[7][2..4], [4, 3]);
+
+        // A smaller base declares the chain again with one level fewer.
+        set_bloom(
+            &mut frames,
+            Some(ChainFrame {
+                size: 256,
+                halvings: 0,
+            }),
+        );
+        frames.sync(&[View::default()]);
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let plan = frames.graph().plan().unwrap();
+        // The chain's levels, and the two-step pass's own target, which the declarations hold
+        // whenever the render scale can drop.
+        assert_eq!(plan.textures().len(), without + LEVELS - 1 + 1);
+        assert!(frames.graph().find_pass(BLOOM_DOWN[LEVELS - 1]).is_none());
+
+        // Off again, the steps and their targets are gone.
+        set_bloom(&mut frames, None);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(frames.graph().plan().unwrap().textures().len(), without + 1);
+    }
+
+    #[test]
+    fn bloom_draws_after_the_first_frame_only_once_its_pipelines_are_built() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut pipelines = PipelineCache::default();
+        let mut list = DrawList::with_capacity(4096);
+        frames.request_pipelines(&mut pipelines, 0, 0);
+        pipelines.create_new(&mut list, 1).unwrap();
+        // The sketch turns bloom on in frame 5, after the thread that draws drew frame 3.
+        set_bloom(&mut frames, Some(ChainFrame::default()));
+        frames.request_pipelines(&mut pipelines, 3, 3);
+        pipelines.create_new(&mut list, 5).unwrap();
+        assert!(
+            !frames.features().bloom.draws(),
+            "bloom waits for its pipelines"
+        );
+        frames
+            .prepare(&mut list, (320, 180), RenderScale::FULL)
+            .unwrap();
+        assert_eq!(steps(&frames).last().unwrap(), &["Final"]);
+        frames.request_pipelines(&mut pipelines, 4, 4);
+        assert!(!frames.features().bloom.draws());
+        frames.request_pipelines(&mut pipelines, 5, 5);
+        assert!(
+            frames.features().bloom.draws(),
+            "bloom draws once a frame drew them built"
+        );
+        // As a frame does, the passes are declared after the pipelines are asked for.
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, (320, 180), RenderScale::FULL)
+            .unwrap();
+        assert_eq!(steps(&frames).last().unwrap(), &["FinalBloom"]);
+        set_bloom(&mut frames, None);
+        frames.request_pipelines(&mut pipelines, 6, 6);
+        assert!(!frames.features().bloom.draws());
+        set_bloom(&mut frames, Some(ChainFrame::default()));
+        frames.request_pipelines(&mut pipelines, 6, 6);
+        assert!(
+            frames.features().bloom.draws(),
+            "built pipelines draw at once"
+        );
+        // A new tone curve has a final build of its own, which bloom waits for too: a final pass
+        // that draws nothing would leave the canvas without its frame.
+        frames.set_tone_curve(Some(CUSTOM));
+        frames.request_pipelines(&mut pipelines, 6, 6);
+        assert!(
+            !frames.features().bloom.draws(),
+            "the curve's build is not built"
+        );
+        pipelines.create_new(&mut list, 7).unwrap();
+        frames.request_pipelines(&mut pipelines, 7, 7);
+        assert!(frames.features().bloom.draws());
+    }
+
+    #[test]
+    fn the_8_bit_path_draws_no_bloom() {
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
+        frames.sync(&[View::default()]);
+        set_steps_with(&mut frames, |settings| {
+            settings.set_bloom(Some(Bloom::default()));
+        });
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+        assert!(!frames.features().bloom.draws());
+        let mut list = DrawList::with_capacity(1024);
+        frames
+            .prepare(&mut list, (64, 64), RenderScale::FULL)
+            .unwrap();
+        assert!(frames.graph().find_pass("BloomDown0").is_none());
+        assert_eq!(steps(&frames), [vec!["Opaque", "Resolve"]]);
+    }
+}

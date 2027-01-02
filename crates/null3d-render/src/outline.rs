@@ -273,3 +273,204 @@ mod tests {
         assert!(mask.draws() && !mask.outlines());
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::{DrawList, Op, pass_flags};
+
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::frame::UploadArena;
+    use crate::frame_graph::test_graph::{IDS, frame_graph, operands, steps};
+    use crate::grading::Grading;
+    use crate::graph::{LoadOp, RenderScale, StoreOp};
+    use crate::output::{Antialias, Output};
+    use crate::pipelines::PipelineCache;
+    use crate::view::View;
+
+    #[test]
+    fn outlines_run_their_mask_with_the_scene_depth_only_while_something_is_outlined() {
+        for (scene_color, gpu_culling) in [(format::RGBA16_FLOAT, true), (format::CANVAS, false)] {
+            let mut frames = frame_graph(scene_color, Antialias::Msaa, gpu_culling, true);
+            frames.sync(&[View::default()]);
+            let mut list = DrawList::with_capacity(4096);
+            frames
+                .prepare(&mut list, (320, 180), RenderScale::FULL)
+                .unwrap();
+            let without = steps(&frames);
+            let textures = frames.graph().plan().unwrap().textures().len();
+
+            // Outlines on with nothing outlined change nothing.
+            frames.set_outline(Some(Outline::default()), false);
+            frames
+                .prepare(&mut list, (320, 180), RenderScale::FULL)
+                .unwrap();
+            assert_eq!(steps(&frames), without);
+
+            frames.set_outline(Some(Outline::default()), true);
+            frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+            frames
+                .prepare(&mut list, (320, 180), RenderScale::FULL)
+                .unwrap();
+            let names = steps(&frames);
+            let tail: Vec<&str> = names[names.len() - 2..]
+                .iter()
+                .map(|step| step[0].as_str())
+                .collect();
+            assert_eq!(
+                tail,
+                ["OutlineMask", "FinalOutline"],
+                "the final pass runs in place of the resolve pass, after the mask pass"
+            );
+            let graph = frames.graph();
+            let plan = graph.plan().unwrap();
+            let opaque = plan.step_of(graph.find_pass("Opaque").unwrap()).unwrap();
+            let depth = plan.attachments(&plan.steps()[opaque])[1];
+            assert_eq!(depth.store, StoreOp::Store, "the mask pass needs the depth");
+            let mask = plan
+                .step_of(graph.find_pass("OutlineMask").unwrap())
+                .unwrap();
+            let mask = plan.attachments(&plan.steps()[mask]);
+            assert_eq!(
+                (mask[0].format, mask[0].load, mask[1].load, mask[1].depth),
+                (MASK_FORMAT, LoadOp::Clear, LoadOp::Load, true)
+            );
+            assert!(mask[0].resolve.is_some(), "the multisampled mask resolves");
+            list.clear();
+            let background = [0.25f32, 0.5, 0.75, 1.0].map(f32::to_bits);
+            frames
+                .record(
+                    &mut list,
+                    |_| [0.25, 0.5, 0.75, 1.0],
+                    |_| false,
+                    |_, _| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                )
+                .unwrap();
+            let passes = operands(&list, Op::BeginRenderPass);
+            let cleared_to_zero: Vec<_> =
+                passes.iter().filter(|pass| pass[3..7] == [0; 4]).collect();
+            assert_eq!(cleared_to_zero.len(), 1, "only the mask clears to zero");
+            let flags = cleared_to_zero[0][8];
+            assert_eq!(
+                flags & (pass_flags::CLEAR_COLOR | pass_flags::CLEAR_DEPTH),
+                pass_flags::CLEAR_COLOR,
+                "the mask clears its color and keeps the scene's depth"
+            );
+            assert_eq!(
+                passes[0][3..7],
+                background,
+                "the scene clears to the background"
+            );
+
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            list.clear();
+            let output = Output::default();
+            frames
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    output,
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            let groups = operands(&list, Op::CreateBindGroup);
+            assert_eq!(
+                groups.len(),
+                1,
+                "the final pass binds the mask in its own group"
+            );
+            // Binding 11 is the outline mask; binding 12 is the automatic exposure's texel, which
+            // every build binds, so filter for the mask alone.
+            let outline_entries: Vec<_> = groups[0][3..]
+                .chunks(5)
+                .filter(|entry| entry[0] == 11)
+                .map(|entry| entry[2])
+                .collect();
+            assert_eq!(outline_entries.len(), 1);
+            assert_ne!(
+                outline_entries[0], IDS.canvas.final_pass.blank_outline,
+                "the mask, not the blank texture"
+            );
+
+            // Nothing outlined: the mask pass and the mask are gone.
+            frames.set_outline(Some(Outline::default()), false);
+            frames
+                .prepare(&mut list, (320, 180), RenderScale::FULL)
+                .unwrap();
+            assert_eq!(steps(&frames), without);
+            assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
+        }
+    }
+
+    #[test]
+    fn the_tone_mask_runs_only_on_the_hdr_path_while_a_material_keeps_its_display_color() {
+        for (scene_color, gpu_culling) in [(format::RGBA16_FLOAT, true), (format::CANVAS, false)] {
+            let mut frames = frame_graph(scene_color, Antialias::Msaa, gpu_culling, true);
+            frames.sync(&[View::default()]);
+            let mut list = DrawList::with_capacity(4096);
+            frames
+                .prepare(&mut list, (320, 180), RenderScale::FULL)
+                .unwrap();
+            let without = steps(&frames);
+
+            frames.set_tone_mask(true);
+            frames
+                .prepare(&mut list, (320, 180), RenderScale::FULL)
+                .unwrap();
+            let names = steps(&frames);
+            if scene_color == format::CANVAS {
+                assert_eq!(
+                    names, without,
+                    "the 8-bit path applies the flag in the material's shader"
+                );
+                continue;
+            }
+            let tail: Vec<&str> = names[names.len() - 2..]
+                .iter()
+                .map(|step| step[0].as_str())
+                .collect();
+            assert_eq!(
+                tail,
+                ["OutlineMask", "FinalOutline"],
+                "the final pass reads the mask that the tone view draws"
+            );
+            assert!(frames.tone_mask_draws());
+
+            frames.set_tone_mask(false);
+            frames
+                .prepare(&mut list, (320, 180), RenderScale::FULL)
+                .unwrap();
+            assert_eq!(steps(&frames), without);
+            assert!(!frames.tone_mask_draws());
+        }
+
+        // The two-step pass's first step applies the tone curve, so it reads the mask. A change of
+        // the mask declares the passes again, and the plan that names the read always runs with
+        // the pass that writes it.
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, true);
+        frames.sync(&[View::default()]);
+        frames.set_scaling(true, RenderScale::FULL);
+        let mut list = DrawList::with_capacity(4096);
+        frames
+            .prepare(&mut list, (320, 180), RenderScale::FULL)
+            .unwrap();
+        frames.set_tone_mask(true);
+        frames
+            .prepare(&mut list, (320, 180), RenderScale::FULL)
+            .unwrap();
+        assert!(frames.tone_mask_draws());
+        frames.set_tone_mask(false);
+        frames
+            .prepare(&mut list, (320, 180), RenderScale::FULL)
+            .unwrap();
+        assert!(!frames.tone_mask_draws());
+    }
+}

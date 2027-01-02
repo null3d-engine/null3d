@@ -697,3 +697,1218 @@ fn create_objects(list: &mut DrawList, ids: FullscreenIds) -> Result<(), RecordE
     create_texel(list, ids.blank_color, format::RGBA16_FLOAT)?;
     create_texel(list, ids.blank_depth, format::R32_FLOAT)
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::resource_kind;
+
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::effects::{self, Effect, EffectJoins, EffectMaps};
+    use crate::frame::CanvasOutput;
+    use crate::frame_graph::test_graph::{
+        IDS, compute, fallback, frame_graph, fullscreen, history_compute, operands, probe_frame,
+        step_of, steps, stopped_pass,
+    };
+    use crate::frame_graph::{FrameGraph, Role, fullscreen_target_format};
+    use crate::grading::Grading;
+    use crate::graph::PassKind;
+    use crate::output::{Antialias, Output, SceneColor};
+    use crate::pipelines::BuildsAhead;
+    use crate::view::{Compute, ComputeBuffers, PassSource, ViewId, ViewTarget};
+
+    /// A compute pass of template 80 that fills the two buffers of an instance draw.
+    fn compute_buffers() -> View {
+        View::compute(
+            Compute {
+                template: 80,
+                workgroup: [64, 1, 1],
+                dispatch: Some([1, 1, 1]),
+                format: 0,
+                after_scene: false,
+                values: [0.0; effects::EFFECT_FLOATS],
+                maps: EffectMaps::NONE,
+                buffers: Some(ComputeBuffers {
+                    counts: 41,
+                    instances: 42,
+                    instances_bytes: 4096,
+                }),
+                history: false,
+                layers: 1,
+                steps: 1,
+                reset: 0,
+                added: 0,
+            },
+            ViewTarget {
+                shown: false,
+                ..ViewTarget::default()
+            },
+        )
+    }
+
+    #[test]
+    fn passes_upload_the_layers_that_the_texture_work_of_their_frame_left() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut views = [
+            View::default(),
+            compute_buffers(),
+            fullscreen(PassSource::SceneColor, true),
+        ];
+        let float = EffectMaps::layer_float(0);
+        views[1].compute_pass_mut().unwrap().values[float] = -1.0;
+        views[2].fullscreen_pass_mut().unwrap().values[float] = -1.0;
+        frames.sync(&views);
+        // The frame's texture work finishes the uploads after the passes were declared.
+        views[1].compute_pass_mut().unwrap().values[float] = 3.0;
+        views[2].fullscreen_pass_mut().unwrap().values[float] = 4.0;
+        frames.set_post_values(&[], &views);
+        let own = &frames.declared_views();
+        assert_eq!(own[1].compute_pass().unwrap().values[float], 3.0);
+        assert_eq!(own[2].fullscreen_pass().unwrap().values[float], 4.0);
+    }
+
+    /// Records a frame of a pass that fills an instance draw's buffers, with `value` as its first
+    /// uniform, and returns how many dispatches its list holds and the value that the pass's block
+    /// uploads, if the frame uploads it. `on` switches the pass, `builds` says what builds ahead, and
+    /// `pipelines_built` is the newest frame that drew with every pipeline built.
+    fn buffer_pass_frame(
+        frames: &mut FrameGraph,
+        view: &mut View,
+        (frame, on, value): (u32, bool, f32),
+        (builds, pipelines_built): (BuildsAhead, u32),
+    ) -> (usize, Option<f32>) {
+        view.target_mut().enabled = on;
+        view.target_mut().pace((64, 48), !builds.ahead, false);
+        view.compute_pass_mut().unwrap().values[0] = value;
+        let views = [View::default(), *view];
+        frames.sync(&views);
+        frames.set_post_values(&[], &views);
+        frames.set_frame_draws(!builds.ahead);
+        frames.set_compute_builds(frame, builds, pipelines_built);
+        let mut list = DrawList::with_capacity(256);
+        frames.request_buffer_passes(&mut list, &views).unwrap();
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        frames
+            .record(
+                &mut list,
+                |_| [0.0; 4],
+                |_| true,
+                |_: &mut DrawList, _: Role| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        let uploaded = frames.compute_passes().uploaded_value(1);
+        (operands(&list, Op::Dispatch).len(), uploaded)
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_was_on_only_while_its_pipeline_built_runs_once_after() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // The scene draws since frame 9, and the pass comes in frame 10, for that frame only. The
+        // frame records its dispatch, which does nothing while the pipeline builds.
+        let mut frame = |at: (u32, bool, f32), built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (scene, built))
+        };
+        assert_eq!(frame((10, true, 3.0), 9), (1, Some(3.0)));
+        assert_eq!(frame((11, false, 5.0), 9), (0, Some(3.0)));
+        assert_eq!(frame((12, false, 5.0), 9), (0, Some(3.0)));
+        // The first frame that knows the pipeline as built runs it, with the values of its turn.
+        assert_eq!(frame((13, false, 5.0), 11), (1, Some(3.0)));
+        assert_eq!(frame((14, false, 5.0), 13), (0, Some(3.0)));
+        // A later turn needs no second run.
+        assert_eq!(frame((15, true, 7.0), 14), (1, Some(7.0)));
+        assert_eq!(frame((16, false, 7.0), 15), (0, Some(7.0)));
+    }
+
+    #[test]
+    fn a_pass_of_buffers_owes_no_run_once_a_turn_came_with_its_pipeline_built() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        let mut frame = |at: (u32, bool, f32), built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+        };
+        assert_eq!(frame((10, true, 0.0), 9), 1);
+        assert_eq!(frame((11, true, 0.0), 9), 1);
+        assert_eq!(frame((12, true, 0.0), 11), 1);
+        assert_eq!(frame((13, false, 0.0), 12), 0);
+    }
+
+    #[test]
+    fn a_pass_of_buffers_in_the_first_frame_owes_no_run() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        for start in [0, 100] {
+            let mut frame = |at: (u32, bool, f32), built| {
+                buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+            };
+            // The first frame that draws waits for its pipelines.
+            assert_eq!(frame((start + 1, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 2, false, 0.0), 0), 0);
+            // The pass's pipeline is there in each later frame, whatever else still builds.
+            assert_eq!(frame((start + 3, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 4, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 5, false, 0.0), start + 4), 0);
+            // A new device builds every pipeline again, and its first frame waits for them.
+            frames.reset_gpu();
+        }
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_joins_while_the_first_pipelines_build_owes_a_run() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // Pipelines for other presets still build after the first drawn frame, so no frame has
+        // drawn with every pipeline built. A lost device starts that again.
+        for start in [0, 100] {
+            let mut frame = |at: (u32, bool, f32), built| {
+                buffer_pass_frame(&mut frames, &mut view, at, (scene, built)).0
+            };
+            assert_eq!(frame((start + 1, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 10, true, 0.0), 0), 1);
+            assert_eq!(frame((start + 11, false, 0.0), 0), 0);
+            assert_eq!(frame((start + 12, false, 0.0), start + 11), 1);
+            assert_eq!(frame((start + 13, false, 0.0), start + 12), 0);
+            frames.reset_gpu();
+        }
+    }
+
+    #[test]
+    fn a_pass_of_buffers_that_owes_a_run_runs_on_a_new_device() {
+        let scene = BuildsAhead::default();
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        // The pass is on for one frame, and the device goes while its pipeline builds.
+        let first = buffer_pass_frame(&mut frames, &mut view, (10, true, 3.0), (scene, 9));
+        assert_eq!(first, (1, Some(3.0)));
+        frames.reset_gpu();
+        // The new device's first frame waits for the pipeline and runs the pass with its values.
+        let next = buffer_pass_frame(&mut frames, &mut view, (11, false, 5.0), (scene, 0));
+        assert_eq!(next, (1, Some(3.0)));
+        let later = buffer_pass_frame(&mut frames, &mut view, (12, false, 5.0), (scene, 11));
+        assert_eq!(later.0, 0);
+    }
+
+    #[test]
+    fn a_frame_that_builds_ahead_takes_no_turn_of_a_pass_of_buffers() {
+        let ahead = BuildsAhead {
+            ahead: true,
+            stalled: true,
+        };
+        let scene = BuildsAhead {
+            ahead: false,
+            stalled: true,
+        };
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = compute_buffers();
+        let mut frame = |at: (u32, bool, f32), builds, built| {
+            buffer_pass_frame(&mut frames, &mut view, at, (builds, built)).0
+        };
+        frame((10, true, 0.0), ahead, 9);
+        assert_eq!(frame((11, false, 0.0), scene, 10), 0, "nothing is owed");
+        // The thread that draws holds the pipeline that the frame ahead created, so the pass's
+        // first turn creates it again and counts it as not built.
+        assert_eq!(frame((12, true, 0.0), scene, 11), 1);
+        assert_eq!(frame((13, false, 0.0), scene, 11), 0);
+        assert_eq!(frame((14, false, 0.0), scene, 12), 1);
+        assert_eq!(frame((15, false, 0.0), scene, 14), 0);
+    }
+
+    #[test]
+    fn a_compute_pass_that_fills_buffers_runs_though_no_texture_reads_it() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        frames.sync(&[View::default(), compute_buffers()]);
+        let pass = frames
+            .graph()
+            .find_pass("Opaque1")
+            .expect("the pass is declared");
+        assert_eq!(frames.graph().pass_kind(pass), PassKind::Compute);
+        // Nothing reads the pass's view target, but the draw reads the buffers, which the graph
+        // does not model: the pass still runs.
+        assert!(!frames.graph().is_culled(pass));
+        let mut list = DrawList::with_capacity(256);
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        // Group 0 binds the pass's block, the draw's count word and its rows.
+        let group = operands(&list, Op::CreateBindGroup)
+            .into_iter()
+            .find(|group| group[1] == bind_layout::COMPUTE_INSTANCE_BUFFERS)
+            .expect("the pass takes the buffer layout");
+        assert_eq!(group[2], 3);
+        assert_eq!(group[4], resource_kind::BUFFER);
+        assert_eq!(group[9], resource_kind::BUFFER);
+        assert_eq!(group[10], 41);
+        assert_eq!(group[14], resource_kind::BUFFER);
+        assert_eq!(group[15], 42);
+        assert_eq!(group[17], 4096);
+        list.clear();
+        frames
+            .record(
+                &mut list,
+                |_| [0.0; 4],
+                |_| true,
+                |_: &mut DrawList, _: Role| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(operands(&list, Op::BeginComputePass).len(), 1);
+        assert_eq!(operands(&list, Op::Dispatch).len(), 1);
+    }
+
+    #[test]
+    fn the_all_compute_hook_runs_once_after_every_compute_step_and_before_the_first_render_step() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        frames.sync(&[View::default(), compute_buffers()]);
+        let mut list = DrawList::with_capacity(256);
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        // The final pass asks for its pipeline before it records, as the thread that draws does.
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+        let mut calls = Vec::new();
+        list.clear();
+        frames
+            .record(
+                &mut list,
+                |_| [0.0; 4],
+                |_| false,
+                |_: &mut DrawList, _: Role| Ok(()),
+                |_| Ok(()),
+                |list| {
+                    calls.push(list.len());
+                    Ok(())
+                },
+                |_| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(calls.len(), 1, "the hook records once in a frame");
+        let at = calls[0];
+        // The compute step's commands are all before the hook, and the first render pass is after
+        // it: it is the one place where every compute write is final for every reader.
+        let commands: Vec<_> = null3d_gpu::drawlist::decode(list.words())
+            .map(|command| command.unwrap())
+            .collect();
+        let mut word_of = 0usize;
+        let mut last_end = None;
+        let mut first_render = None;
+        for command in &commands {
+            if command.op == Op::EndComputePass && word_of < at {
+                last_end = Some(word_of);
+            }
+            if command.op == Op::BeginRenderPass && first_render.is_none() {
+                first_render = Some(word_of);
+            }
+            word_of += command.operands.len() + 1;
+        }
+        let last_end = last_end.expect("the compute step ends before the hook");
+        assert!(last_end < at, "the hook follows every compute step");
+        let first_render = first_render.expect("the frame draws");
+        assert!(
+            at <= first_render,
+            "the hook records before the first render pass"
+        );
+    }
+
+    #[test]
+    fn a_compute_pass_fills_a_storage_texture_that_the_camera_samples_in_the_same_frame() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        frames.sync(&[View::default(), compute(true)]);
+        let mut list = DrawList::with_capacity(256);
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        let pass = frames
+            .graph()
+            .find_pass("Opaque1")
+            .expect("the pass is declared");
+        assert_eq!(frames.graph().pass_kind(pass), PassKind::Compute);
+        // The camera's opaque pass samples the target, so the compute pass runs before it.
+        let pass_step = step_of(&frames, "Opaque1").expect("a texture shows the pass");
+        assert!(pass_step < step_of(&frames, "Opaque").unwrap());
+        // The plan gives the target the storage usage that the shader writes through, and the
+        // sampling usage that materials read it with.
+        let target = frames
+            .view_target(ViewId::from_index(1))
+            .expect("the frame makes the target");
+        let created = operands(&list, Op::CreateTexture)
+            .into_iter()
+            .find(|texture| texture[0] == target)
+            .expect("the plan makes the target");
+        assert_ne!(created[5] & texture_usage::STORAGE_BINDING, 0);
+        assert_ne!(created[5] & texture_usage::TEXTURE_BINDING, 0);
+        assert_eq!(created[4], format::RGBA16_FLOAT);
+        // The frame creates the pass's pipeline and its group, and dispatches it over the target.
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        let pipeline = IDS.compute.first_pipeline + 1;
+        // A texture pass names its target's format: a code of 0 would take the instance buffers'
+        // layout on the GPU side.
+        assert!(
+            operands(&list, Op::CreateComputePipeline)
+                .iter()
+                .any(|made| made.as_slice() == [pipeline, 80, format::RGBA16_FLOAT])
+        );
+        assert!(
+            operands(&list, Op::CreateBindGroup)
+                .iter()
+                .any(|group| group[0] == IDS.compute.first_group + 1
+                    && group[1] == bind_layout::COMPUTE_RGBA16_FLOAT
+                    && group[10] == target)
+        );
+        list.clear();
+        // The render steps ask for pipelines that this test never builds, so it records the
+        // compute step alone: skipping a role leaves a render step out, and a compute step has none.
+        frames
+            .record(
+                &mut list,
+                |_| [0.0; 4],
+                |_| true,
+                |_: &mut DrawList, _: Role| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(operands(&list, Op::BeginComputePass).len(), 1);
+        assert_eq!(
+            operands(&list, Op::SetComputePipeline),
+            vec![vec![pipeline]]
+        );
+        // 64 x 48 texels over workgroups of 8 x 8, once along z.
+        assert_eq!(operands(&list, Op::Dispatch), vec![vec![8, 6, 1]]);
+        assert_eq!(frames.written(1 << 1), 1 << 1, "it writes its target");
+        // A pass that nothing shows or reads costs nothing, and writes nothing.
+        frames.sync(&[View::default(), compute(false)]);
+        for _ in 0..2 {
+            frames
+                .prepare(&mut list, (64, 48), RenderScale::FULL)
+                .unwrap();
+            assert_eq!(step_of(&frames, "Opaque1"), None);
+        }
+        assert_eq!(frames.written(1 << 1), 0, "the graph left it out");
+    }
+
+    #[test]
+    fn a_fallback_pass_draws_each_run_into_a_state_and_reads_the_other() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, false, false);
+        let view = fallback(2);
+        frames.sync(&[View::default(), view]);
+        frames.request_fullscreen_pipelines(
+            &mut PipelineCache::default(),
+            0,
+            &[View::default(), view],
+        );
+        let mut list = DrawList::with_capacity(512);
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        let target = frames
+            .view_target(ViewId::from_index(1))
+            .expect("the frame makes the target");
+        let created = operands(&list, Op::CreateTexture)
+            .into_iter()
+            .find(|texture| texture[0] == target)
+            .expect("the plan makes the target");
+        assert_eq!(created[3], 2, "two states, one layer each");
+        assert_ne!(created[5] & texture_usage::COPY_SRC, 0);
+        assert_ne!(created[5] & texture_usage::COPY_DST, 0);
+        // Its own scratch texture reads the state that a run does not write, and the two views
+        // draw into one state each.
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        let scratch = IDS.fullscreen.first_scratch + 1;
+        assert!(operands(&list, Op::CreateTexture).iter().any(|texture| {
+            texture[0] == scratch && texture[3] == 1 && texture[5] & texture_usage::COPY_DST != 0
+        }));
+        let views: Vec<_> = operands(&list, Op::CreateTextureView)
+            .into_iter()
+            .filter(|view| view[1] == target)
+            .collect();
+        assert_eq!(
+            views,
+            vec![
+                vec![IDS.fullscreen.first_view + 2 * 32, target, 0, 0],
+                vec![IDS.fullscreen.first_view + 3 * 32, target, 0, 1],
+            ]
+        );
+        assert!(
+            operands(&list, Op::CreateBindGroup)
+                .iter()
+                .any(|group| group[0] == IDS.fullscreen.first_group + 1 && group[10] == scratch)
+        );
+        // Two runs copy the state before into the scratch and draw the next state: first state 1
+        // copied and state 0 drawn, then the other way.
+        list.clear();
+        frames
+            .record(
+                &mut list,
+                |_| [0.0; 4],
+                |_| true,
+                |_: &mut DrawList, _: Role| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        let copies: Vec<_> = operands(&list, Op::CopyTextureToTexture)
+            .into_iter()
+            .filter(|copy| copy[0] == target)
+            .collect();
+        assert_eq!(copies.len(), 2);
+        assert_eq!(copies[0][4], 1, "the first run copies state 1");
+        assert_eq!(copies[1][4], 0, "the second run copies state 0");
+        let draws: Vec<_> = operands(&list, Op::BeginRenderPass)
+            .into_iter()
+            .filter(|pass| {
+                pass[0] == IDS.fullscreen.first_view + 2 * 32
+                    || pass[0] == IDS.fullscreen.first_view + 3 * 32
+            })
+            .collect();
+        assert_eq!(
+            draws.iter().map(|pass| pass[0]).collect::<Vec<_>>(),
+            vec![
+                IDS.fullscreen.first_view + 2 * 32,
+                IDS.fullscreen.first_view + 3 * 32
+            ]
+        );
+        assert_eq!(operands(&list, Op::Draw).len(), 2);
+        assert_eq!(
+            frames.read_layer(1, u32::MAX),
+            1,
+            "two runs leave the second state"
+        );
+    }
+
+    #[test]
+    fn a_history_pass_swaps_its_two_states_and_readers_sample_the_last_one() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        frames.sync(&[View::default(), history_compute(true, 3, 1)]);
+        let mut list = DrawList::with_capacity(512);
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        // The target holds both states as two layers, and a copy or a clear may read it.
+        let target = frames
+            .view_target(ViewId::from_index(1))
+            .expect("the frame makes the target");
+        let created = operands(&list, Op::CreateTexture)
+            .into_iter()
+            .find(|texture| texture[0] == target)
+            .expect("the plan makes the target");
+        assert_eq!(created[3], 2, "two states, one layer each");
+        assert_ne!(created[5] & texture_usage::RENDER_ATTACHMENT, 0);
+        assert_ne!(created[5] & texture_usage::COPY_SRC, 0);
+        // The pass takes the layout that binds the state of the run before. Two state textures hold
+        // the states, and each state's group writes one and reads the other.
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        let states: Vec<_> = operands(&list, Op::CreateTexture)
+            .into_iter()
+            .filter(|texture| {
+                texture[0] == IDS.compute.first_state + 2
+                    || texture[0] == IDS.compute.first_state + 3
+            })
+            .collect();
+        assert_eq!(states.len(), 2, "a texture for each state");
+        assert_ne!(states[0][5] & texture_usage::STORAGE_BINDING, 0);
+        assert_ne!(states[0][5] & texture_usage::COPY_SRC, 0);
+        let views: Vec<_> = operands(&list, Op::CreateBindView)
+            .into_iter()
+            .filter(|view| {
+                view[0] == IDS.compute.first_view + 2 || view[0] == IDS.compute.first_view + 3
+            })
+            .collect();
+        assert_eq!(
+            views,
+            vec![
+                vec![
+                    IDS.compute.first_view + 2,
+                    IDS.compute.first_state + 2,
+                    0,
+                    1
+                ],
+                vec![
+                    IDS.compute.first_view + 3,
+                    IDS.compute.first_state + 3,
+                    0,
+                    1
+                ]
+            ],
+            "each view covers all the layers of its state's texture"
+        );
+        let groups: Vec<_> = operands(&list, Op::CreateBindGroup)
+            .into_iter()
+            .filter(|group| {
+                group[0] == IDS.compute.first_group + 1
+                    || group[0] == IDS.compute.first_history_group + 1
+            })
+            .collect();
+        assert_eq!(groups.len(), 2);
+        for group in &groups {
+            assert_eq!(group[1], bind_layout::COMPUTE_HISTORY_RGBA16_FLOAT);
+        }
+        assert_eq!(
+            groups[0][10],
+            (IDS.compute.first_view + 2),
+            "the first state writes its own view"
+        );
+        assert_eq!(
+            groups[0][15],
+            (IDS.compute.first_view + 3),
+            "and reads the second state"
+        );
+        assert_eq!(groups[1][10], (IDS.compute.first_view + 3));
+        assert_eq!(groups[1][15], (IDS.compute.first_view + 2));
+        // Three runs alternate the groups, and leave the first state for the frame's readers: each
+        // run writes the state that the one before read.
+        list.clear();
+        frames
+            .record(
+                &mut list,
+                |_| [0.0; 4],
+                |_| true,
+                |_: &mut DrawList, _: Role| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(operands(&list, Op::Dispatch), vec![vec![8, 6, 1]; 3]);
+        let bound: Vec<_> = operands(&list, Op::SetBindGroup)
+            .into_iter()
+            .filter(|group| group[0] == 0)
+            .collect();
+        assert_eq!(
+            bound,
+            vec![
+                vec![0, IDS.compute.first_group + 1, 0],
+                vec![0, IDS.compute.first_history_group + 1, 0],
+                vec![0, IDS.compute.first_group + 1, 0],
+            ]
+        );
+        // Once the runs have finished, both states reach the target's blocks, which readers sample.
+        let copies: Vec<_> = operands(&list, Op::CopyTextureToTexture)
+            .into_iter()
+            .filter(|copy| copy[5] == target)
+            .collect();
+        assert_eq!(
+            copies,
+            vec![
+                vec![
+                    IDS.compute.first_state + 2,
+                    0,
+                    0,
+                    0,
+                    0,
+                    target,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    48,
+                    1
+                ],
+                vec![
+                    IDS.compute.first_state + 3,
+                    0,
+                    0,
+                    0,
+                    0,
+                    target,
+                    0,
+                    0,
+                    0,
+                    1,
+                    64,
+                    48,
+                    1
+                ],
+            ]
+        );
+        let view = frames.declared_views()[1];
+        let pass = view.compute_pass().expect("the view keeps its pass");
+        assert_eq!(
+            frames.compute_passes().reader_layer(1, pass),
+            0,
+            "three runs leave the first state"
+        );
+    }
+
+    #[test]
+    fn a_reset_clears_both_states_before_the_pass_runs() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = history_compute(true, 1, 1);
+        view.compute_pass_mut()
+            .expect("a compute view has a pass")
+            .reset = 1;
+        frames.sync(&[View::default(), view]);
+        let mut list = DrawList::with_capacity(256);
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        let target = frames
+            .view_target(ViewId::from_index(1))
+            .expect("the frame makes the target");
+        let clears: Vec<_> = operands(&list, Op::ClearTexture)
+            .into_iter()
+            .filter(|clear| clear[0] == target)
+            .collect();
+        assert_eq!(
+            clears,
+            vec![vec![target, 0, 2]],
+            "a clear of both states comes before the frame's passes"
+        );
+    }
+
+    #[test]
+    fn a_full_screen_pass_fills_a_share_of_the_render_size_before_the_camera_that_shows_it() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        frames.set_scaling(true, RenderScale::from_thousandths(500));
+        frames.sync(&[View::default(), fullscreen(PassSource::None, true)]);
+        // A device's first frame counts the second step's build as built, so the frame may drop.
+        frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+        let mut list = DrawList::with_capacity(256);
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::from_thousandths(500))
+            .unwrap();
+        let pass = frames
+            .graph()
+            .find_pass("Opaque1")
+            .expect("the pass is declared");
+        assert_eq!(frames.graph().pass_kind(pass), PassKind::Fullscreen);
+        assert_eq!(frames.graph().pass_size(pass), Size::Scaled(1));
+        assert_eq!(
+            Size::Scaled(1).viewport((64, 48), RenderScale::from_thousandths(500)),
+            (16, 12)
+        );
+        // The pass's shader fills the texture that the frame made, not a share of the canvas.
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        frames.upload_fullscreen(&mut list, &mut arena).unwrap();
+        assert_eq!(
+            frames.fullscreen_passes().drawn(1),
+            Some([16.0, 12.0, 12.0, 1.0])
+        );
+        assert!(
+            frames.graph().find_pass("Culling1").is_none(),
+            "a pass culls nothing"
+        );
+        assert!(frames.graph().find_pass("Transparent1").is_none());
+        let pass_step = step_of(&frames, "Opaque1").expect("a texture shows the pass");
+        assert!(pass_step < step_of(&frames, "Opaque").unwrap());
+        assert!(frames.view_target(ViewId::from_index(1)).is_some());
+        assert_eq!(frames.written(1 << 1), 1 << 1, "it writes its target");
+        // A pass that nothing shows or reads does not run, and writes nothing.
+        frames.sync(&[View::default(), fullscreen(PassSource::None, false)]);
+        for _ in 0..2 {
+            frames
+                .prepare(&mut list, (64, 48), RenderScale::FULL)
+                .unwrap();
+            assert_eq!(step_of(&frames, "Opaque1"), None);
+        }
+        assert_eq!(frames.written(1 << 1), 0, "the graph left it out");
+    }
+
+    #[test]
+    fn a_full_screen_pass_that_reads_the_scene_runs_after_it_for_the_effect_that_reads_it() {
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, true, false);
+        let views = [View::default(), fullscreen(PassSource::SceneColor, true)];
+        frames.sync(&views);
+        let mut list = DrawList::with_capacity(256);
+        frames
+            .prepare(&mut list, (64, 64), RenderScale::FULL)
+            .unwrap();
+        // Shown alone, it still runs, after the camera's passes, so a material shows the frame
+        // before; the 8-bit path's final pass takes the place of the resolve pass.
+        let pass_step = step_of(&frames, "Opaque1").expect("a shown pass runs");
+        assert!(pass_step > step_of(&frames, "Opaque").unwrap());
+        assert_eq!(step_of(&frames, "Resolve"), None);
+        assert!(step_of(&frames, "Final").is_some());
+
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let effect = Effect {
+            template: 64,
+            depth: false,
+            bloom: None,
+            values: [0.0; effects::EFFECT_FLOATS],
+            maps: EffectMaps {
+                views: 1 << 1,
+                ..EffectMaps::NONE
+            },
+        };
+        frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
+        frames.sync(&[View::default(), fullscreen(PassSource::SceneColor, false)]);
+        frames
+            .prepare(&mut list, (64, 64), RenderScale::FULL)
+            .unwrap();
+        let pass_step = step_of(&frames, "Opaque1").expect("the effect reads the pass");
+        let effect_step = steps(&frames)
+            .iter()
+            .position(|step| step.iter().any(|pass| pass.starts_with("Effect")))
+            .expect("the effect runs");
+        assert!(step_of(&frames, "Transparent").is_none_or(|camera| camera < pass_step));
+        assert!(pass_step < effect_step);
+    }
+
+    #[test]
+    fn a_fullscreen_target_holds_the_alpha_that_its_shader_writes() {
+        // The packed HDR format has no alpha channel, so a full-screen pass's target takes
+        // rgba16float there. The 8-bit path's sRGB target already has one.
+        assert_eq!(
+            fullscreen_target_format(SceneColor::from_format(format::RG11B10_UFLOAT)),
+            format::RGBA16_FLOAT
+        );
+        assert_eq!(
+            fullscreen_target_format(SceneColor::from_format(format::RGBA8_UNORM_SRGB)),
+            format::RGBA8_UNORM_SRGB
+        );
+        assert_eq!(
+            fullscreen_target_format(SceneColor::from_format(format::RGBA16_FLOAT)),
+            format::RGBA16_FLOAT
+        );
+    }
+
+    #[test]
+    fn a_fullscreen_target_takes_a_format_with_alpha_where_the_scene_color_packs() {
+        // The packed HDR scene color has no alpha channel, so the plan gives a full-screen pass's
+        // target rgba16float instead: a shader that writes an alpha has a channel to write it to.
+        let mut frames = frame_graph(format::RG11B10_UFLOAT, Antialias::Fxaa, true, false);
+        frames.sync(&[View::default(), fullscreen(PassSource::SceneColor, true)]);
+        let mut list = DrawList::with_capacity(512);
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        let target = frames
+            .view_target(ViewId::from_index(1))
+            .expect("the view's target");
+        let created = operands(&list, Op::CreateTexture)
+            .into_iter()
+            .find(|texture| texture[0] == target)
+            .expect("the plan makes the target");
+        assert_eq!(created[4], format::RGBA16_FLOAT);
+    }
+
+    #[test]
+    fn a_compute_reader_in_the_same_step_samples_the_copied_state() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let a = history_compute(true, 1, 1);
+        let mut b = compute(true);
+        b.compute_pass_mut().unwrap().maps.views = 1 << 1;
+        frames.sync(&[View::default(), a, b]);
+        let (_p, _u, recorded) = probe_frame(&mut frames, (64, 48));
+        eprintln!("P1 steps: {:?}", steps(&frames));
+        let target = frames.view_target(ViewId::from_index(1)).unwrap();
+        let commands: Vec<(Op, Vec<u32>)> = null3d_gpu::drawlist::decode(recorded.words())
+            .map(|command| command.unwrap())
+            .map(|command| (command.op, command.operands.to_vec()))
+            .collect();
+        for (index, (op, words)) in commands.iter().enumerate() {
+            if matches!(
+                op,
+                Op::Dispatch
+                    | Op::CopyTextureToTexture
+                    | Op::BeginComputePass
+                    | Op::EndComputePass
+                    | Op::SetComputePipeline
+            ) {
+                eprintln!("command {index}: {op:?} {words:?}");
+            }
+        }
+        let copy = commands
+            .iter()
+            .position(|(op, words)| *op == Op::CopyTextureToTexture && words[5] == target)
+            .expect("the history pass's states reach its target");
+        let last_dispatch = commands
+            .iter()
+            .rposition(|(op, _)| *op == Op::Dispatch)
+            .unwrap();
+        eprintln!(
+            "P1 A step {:?}, B step {:?}; A's copy at {copy}, B's dispatch at {last_dispatch}",
+            step_of(&frames, "Opaque1"),
+            step_of(&frames, "Opaque2")
+        );
+        assert!(
+            copy < last_dispatch,
+            "the reader's dispatch (at {last_dispatch}) comes before the copy of the newest state into the target (at {copy})"
+        );
+    }
+
+    #[test]
+    fn a_canvas_resize_keeps_a_stopped_fixed_size_pass_at_its_newest_state() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = history_compute(true, 2, 1);
+        view.target_mut().size = Some((16, 16));
+        frames.sync(&[View::default(), view]);
+        probe_frame(&mut frames, (64, 48));
+        assert_eq!(
+            frames.read_layer(1, u32::MAX),
+            1,
+            "two runs leave the second state"
+        );
+        let mut stopped = view;
+        stopped.compute_pass_mut().unwrap().steps = 0;
+        frames.sync(&[View::default(), stopped]);
+        probe_frame(&mut frames, (64, 48));
+        assert_eq!(
+            frames.read_layer(1, u32::MAX),
+            1,
+            "a stopped pass keeps its newest state"
+        );
+        let target = frames.view_target(ViewId::from_index(1)).unwrap();
+        let (prepared, _u, _r) = probe_frame(&mut frames, (128, 96));
+        let remade = operands(&prepared, Op::CreateTexture)
+            .iter()
+            .any(|texture| texture[0] == target);
+        eprintln!(
+            "the fixed-size target {target} remade at the resize: {remade}; now {:?}; textures made: {}",
+            frames.view_target(ViewId::from_index(1)),
+            frames.made_textures()
+        );
+        assert_eq!(
+            frames.read_layer(1, u32::MAX),
+            1,
+            "a canvas resize moves a stopped fixed-size pass's readers to its older state"
+        );
+    }
+
+    #[test]
+    fn a_history_pass_that_goes_takes_its_states_with_it() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let [first, second] = [2, 3].map(|state| IDS.compute.first_state + state);
+        let views = [2, 3].map(|state| IDS.compute.first_view + state);
+        let shown = history_compute(true, 1, 1);
+        // What a frame of the views destroys of the states, and whether it makes them.
+        let mut frame = |pass: View| {
+            frames.sync(&[View::default(), pass]);
+            let lists = probe_frame(&mut frames, (64, 48));
+            let lists = [lists.0, lists.1, lists.2];
+            let of = |op: Op| lists.iter().flat_map(move |list| operands(list, op));
+            let destroyed: Vec<u32> = of(Op::DestroyTexture)
+                .map(|texture| texture[0])
+                .filter(|id| [first, second].contains(id) || views.contains(id))
+                .collect();
+            let made = of(Op::CreateTexture).filter(|texture| texture[0] == first);
+            (destroyed, made.count())
+        };
+        assert_eq!(frame(shown), (vec![], 1));
+        assert_eq!(frame(shown), (vec![], 0));
+        // A pass that is switched off keeps them, as it may go on.
+        assert_eq!(frame(history_compute(false, 1, 1)), (vec![], 0));
+        assert_eq!(frame(shown), (vec![], 0));
+        let states = vec![views[0], first, views[1], second];
+        assert_eq!(frame(View::removed()), (states.clone(), 0));
+        assert_eq!(frame(View::removed()), (vec![], 0), "once");
+        // The same pass finds its old states no more.
+        assert_eq!(frame(shown), (vec![], 1));
+        // A pass like the one before it that takes its place between two frames finds none either.
+        let mut next = shown;
+        next.compute_pass_mut().unwrap().added = 1;
+        assert_eq!(frame(next), (states.clone(), 1));
+        assert_eq!(frame(next), (vec![], 0));
+        assert_eq!(frame(shown), (states.clone(), 1));
+        // Nor do the states stay when the page cleared them before the pass went.
+        let mut cleared = history_compute(false, 1, 1);
+        cleared.compute_pass_mut().unwrap().reset = 1;
+        assert_eq!(frame(cleared), (vec![], 0));
+        assert_eq!(frame(View::removed()), (states.clone(), 0));
+        assert_eq!(frame(shown), (vec![], 1));
+        // A pass without history that takes the place needs none either.
+        assert_eq!(frame(compute(true)), (states, 0));
+    }
+
+    #[test]
+    fn a_canvas_resize_keeps_the_states_of_a_fixed_size_pass() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut view = history_compute(true, 1, 1);
+        view.target_mut().size = Some((16, 16));
+        frames.sync(&[View::default(), view]);
+        probe_frame(&mut frames, (64, 48));
+        let (_p, uploaded, _r) = probe_frame(&mut frames, (64, 48));
+        assert!(
+            operands(&uploaded, Op::CreateTexture)
+                .iter()
+                .all(|texture| texture[0] != IDS.compute.first_state + 2
+                    && texture[0] != IDS.compute.first_state + 3),
+            "a still canvas keeps the states"
+        );
+        let (prepared, uploaded, _r) = probe_frame(&mut frames, (128, 96));
+        let target = frames.view_target(ViewId::from_index(1)).unwrap();
+        eprintln!(
+            "target remade at the resize: {}",
+            operands(&prepared, Op::CreateTexture)
+                .iter()
+                .any(|texture| texture[0] == target)
+        );
+        let remade: Vec<_> = operands(&uploaded, Op::CreateTexture)
+            .into_iter()
+            .filter(|texture| {
+                texture[0] == IDS.compute.first_state + 2
+                    || texture[0] == IDS.compute.first_state + 3
+            })
+            .collect();
+        assert!(
+            remade.is_empty(),
+            "a canvas resize made a fixed-size pass's states again, so its field starts from empty: {remade:?}"
+        );
+    }
+
+    #[test]
+    fn a_pass_resized_while_off_copies_states_of_its_new_size() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let view = history_compute(true, 1, 1);
+        frames.sync(&[View::default(), view]);
+        probe_frame(&mut frames, (64, 48));
+        // The pass was on in a frame, which the renderer marks as it paces the views.
+        let mut off = view;
+        off.target_mut().was_on = true;
+        off.target_mut().enabled = false;
+        frames.sync(&[View::default(), off]);
+        let (_p2, u2, _r2) = probe_frame(&mut frames, (128, 96));
+        frames.sync(&[View::default(), view]);
+        let (_p3, u3, r3) = probe_frame(&mut frames, (128, 96));
+        let states: Vec<_> = [&u2, &u3]
+            .iter()
+            .flat_map(|list| operands(list, Op::CreateTexture))
+            .filter(|texture| texture[0] == IDS.compute.first_state + 2)
+            .collect();
+        let copies: Vec<_> = operands(&r3, Op::CopyTextureToTexture)
+            .into_iter()
+            .filter(|copy| copy[0] == IDS.compute.first_state + 2)
+            .collect();
+        eprintln!(
+            "P4 state 0 made after the first frame: {states:?}; its copies once on again: {copies:?}"
+        );
+        let copied = copies.first().map(|copy| (copy[10], copy[11]));
+        assert!(copied.is_some(), "the pass copies its states once on again");
+        assert!(
+            states
+                .iter()
+                .any(|texture| Some((texture[1], texture[2])) == copied),
+            "the copy of {copied:?} texels reads a state texture made at the first frame's size"
+        );
+    }
+
+    #[test]
+    fn a_canvas_resize_keeps_a_stopped_fixed_size_fallback_at_its_newest_state() {
+        // WebGL2's form of probe P2: two runs, then the pass stops, then the canvas resizes.
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, false, false);
+        let mut view = fallback(2);
+        view.target_mut().size = Some((16, 16));
+        frames.sync(&[View::default(), view]);
+        frames.request_fullscreen_pipelines(
+            &mut PipelineCache::default(),
+            0,
+            &[View::default(), view],
+        );
+        probe_frame(&mut frames, (64, 48));
+        assert_eq!(
+            frames.read_layer(1, u32::MAX),
+            1,
+            "two runs leave the second state"
+        );
+        let mut stopped = view;
+        stopped.fullscreen_pass_mut().unwrap().steps = 0;
+        frames.sync(&[View::default(), stopped]);
+        probe_frame(&mut frames, (64, 48));
+        assert_eq!(
+            frames.read_layer(1, u32::MAX),
+            1,
+            "a stopped pass keeps its newest state"
+        );
+        let target = frames.view_target(ViewId::from_index(1)).unwrap();
+        let (prepared, _u, _r) = probe_frame(&mut frames, (128, 96));
+        let remade = operands(&prepared, Op::CreateTexture)
+            .iter()
+            .any(|texture| texture[0] == target);
+        eprintln!(
+            "the fixed-size fallback target {target} remade at the resize: {remade}; now {:?}; textures made: {}; reader layer {}",
+            frames.view_target(ViewId::from_index(1)),
+            frames.made_textures(),
+            frames.read_layer(1, u32::MAX)
+        );
+        assert!(
+            !remade,
+            "the fixed-size target keeps its texture through a canvas resize"
+        );
+        assert_eq!(
+            frames.read_layer(1, u32::MAX),
+            1,
+            "a canvas resize moves a stopped fixed-size WebGL2 pass's readers to its older state"
+        );
+    }
+
+    #[test]
+    fn a_canvas_resize_keeps_a_running_fixed_size_fallback_on_its_newest_state() {
+        // WebGL2's form of probe P3: one run a frame, then the canvas resizes. Each run must read
+        // the state that the frame before left, as the compute path does. The resize comes after
+        // an odd count of runs, so a run that starts again from the first state reads the other.
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, false, false);
+        let mut view = fallback(1);
+        view.target_mut().size = Some((16, 16));
+        frames.sync(&[View::default(), view]);
+        frames.request_fullscreen_pipelines(
+            &mut PipelineCache::default(),
+            0,
+            &[View::default(), view],
+        );
+        probe_frame(&mut frames, (64, 48));
+        let target = frames.view_target(ViewId::from_index(1)).unwrap();
+        for (frame, canvas) in [(2, (64, 48)), (3, (64, 48)), (4, (128, 96))] {
+            let newest = frames.read_layer(1, u32::MAX);
+            let (prepared, _u, recorded) = probe_frame(&mut frames, canvas);
+            let remade = operands(&prepared, Op::CreateTexture)
+                .iter()
+                .any(|texture| texture[0] == target);
+            let copies: Vec<_> = operands(&recorded, Op::CopyTextureToTexture)
+                .into_iter()
+                .filter(|copy| copy[0] == target)
+                .collect();
+            eprintln!(
+                "frame {frame} at {canvas:?}: newest before {newest}; target remade {remade}; textures made {}; the run's copies {copies:?}; newest after {}",
+                frames.made_textures(),
+                frames.read_layer(1, u32::MAX)
+            );
+            assert!(
+                !remade,
+                "the fixed-size target keeps its texture through a canvas resize"
+            );
+            assert_eq!(
+                copies.first().map(|copy| copy[4]),
+                Some(newest),
+                "frame {frame}: the run reads an older state, not the one that the frame before left"
+            );
+        }
+    }
+
+    /// A move between MSAA and FXAA, as the first effect that needs HDR color makes, keeps a
+    /// history pass's states on WebGPU: a stopped pass's readers keep the newest state, and a
+    /// running pass goes on from it rather than from empty.
+    #[test]
+    fn a_canvas_mode_change_keeps_a_history_pass_s_states() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        let view = history_compute(true, 1, 1);
+        let stopped = stopped_pass(&mut frames, view);
+        let newest = frames.read_layer(1, u32::MAX);
+        frames.set_canvas(CanvasOutput {
+            scene_color: SceneColor::from_format(format::RGBA16_FLOAT),
+            antialias: Antialias::Fxaa,
+            transparent: false,
+        });
+        frames.sync(&[View::default(), stopped]);
+        probe_frame(&mut frames, (64, 48));
+        assert_eq!(
+            frames.read_layer(1, u32::MAX),
+            newest,
+            "a stopped pass's readers keep the newest state"
+        );
+        frames.sync(&[View::default(), view]);
+        let (_p, uploaded, recorded) = probe_frame(&mut frames, (64, 48));
+        assert!(
+            operands(&uploaded, Op::CreateTexture)
+                .iter()
+                .all(|texture| texture[0] != IDS.compute.first_state + 2
+                    && texture[0] != IDS.compute.first_state + 3),
+            "the pass keeps its state textures"
+        );
+        assert_eq!(
+            operands(&recorded, Op::Dispatch).len(),
+            1,
+            "the pass runs on"
+        );
+        assert_ne!(
+            frames.read_layer(1, u32::MAX),
+            newest,
+            "its run reads the newest state and writes the other"
+        );
+    }
+}

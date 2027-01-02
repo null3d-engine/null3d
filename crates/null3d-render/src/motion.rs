@@ -817,3 +817,62 @@ mod tests {
         assert!(view.set(false, None) && !view.draws());
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use crate::frame_graph::test_graph::{frame_graph, pass_names};
+    use crate::output::Antialias;
+    use crate::view::View;
+
+    #[test]
+    fn the_motion_passes_run_only_while_the_motion_view_draws() {
+        for (scene_color, gpu_culling) in [(format::RGBA16_FLOAT, true), (format::CANVAS, false)] {
+            let mut frames = frame_graph(scene_color, Antialias::Msaa, gpu_culling, true);
+            frames.sync(&[View::default()]);
+            let mut list = DrawList::with_capacity(4096);
+            let without = pass_names(&mut frames, &mut list);
+            let textures = frames.graph().plan().unwrap().textures().len();
+
+            // The view adds nothing until its step's pipeline is built.
+            frames.set_motion(true, None);
+            assert_eq!(pass_names(&mut frames, &mut list), without);
+            assert!(!frames.motion_draws());
+
+            frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+            let names = pass_names(&mut frames, &mut list);
+            let motion: Vec<&str> = names
+                .iter()
+                .map(String::as_str)
+                .filter(|name| name.starts_with("Motion"))
+                .collect();
+            let expected: &[&str] = if gpu_culling {
+                &["MotionCulling", "Motion", "MotionView"]
+            } else {
+                &["Motion", "MotionView"]
+            };
+            assert_eq!(motion, expected);
+            let at = |name: &str| names.iter().position(|step| step == name).unwrap();
+            assert!(
+                at("Opaque") < at("Motion"),
+                "the motion pass tests the scene's depth"
+            );
+            assert!(frames.motion_draws());
+
+            // A device that cannot draw the target with MSAA shows the camera's motion alone.
+            frames.allow_motion(true, false);
+            let names = pass_names(&mut frames, &mut list);
+            assert!(names.iter().any(|name| name == "MotionView"));
+            assert!(!names.iter().any(|name| name == "Motion"));
+            assert!(!frames.motion_draws());
+
+            // With the view off again, the frame is as it was, with no texture of the motion.
+            frames.allow_motion(true, true);
+            frames.set_motion(false, None);
+            assert_eq!(pass_names(&mut frames, &mut list), without);
+            assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
+            assert!(!frames.motion_draws());
+        }
+    }
+}

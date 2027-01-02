@@ -232,3 +232,159 @@ impl FrameStep for WeightedLayer {
         }
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::{Op, pass_flags};
+
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::frame_graph::test_graph::{IDS, frame_graph, operands, set_step, shown, steps};
+    use crate::grading::Grading;
+    use crate::graph::RenderScale;
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    #[test]
+    fn the_weighted_layer_draws_after_the_transparent_pass_only_while_it_is_used() {
+        let canvas = (320, 180);
+        for (format, antialias) in [
+            (format::RGBA16_FLOAT, Antialias::Msaa),
+            (format::CANVAS, Antialias::Msaa),
+            (format::RGBA16_FLOAT, Antialias::Fxaa),
+        ] {
+            let multisampled = antialias == Antialias::Msaa;
+            let mut frames = frame_graph(format, antialias, true, false);
+            frames.sync(&[View::default(), shown()]);
+            frames.set_transparent(true);
+            let mut list = DrawList::with_capacity(8192);
+            let mut pipelines = PipelineCache::default();
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            let without = steps(&frames);
+            let keys = pipelines.keys().len();
+
+            // The layer needs targets of 16-bit floats.
+            frames.set_float16_targets(false);
+            assert!(frames.weighted_targets(frames.scene_targets()).is_none());
+            frames.set_float16_targets(true);
+            assert!(frames.weighted_targets(frames.scene_targets()).is_some());
+
+            // The layer waits for its own pipelines.
+            set_step(&mut frames, |steps| &mut steps.weighted, Some(()));
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            assert!(
+                !frames.features().weighted.draws(),
+                "the layer waits for its pipelines"
+            );
+            assert_eq!(
+                pipelines.keys().len(),
+                keys + if multisampled { 2 } else { 1 },
+                "the layer asks for the depth copy only for a multisampled scene"
+            );
+            pipelines.create_new(&mut list, 2).unwrap();
+            frames.request_pipelines(&mut pipelines, 2, 2);
+            assert!(frames.features().weighted.draws());
+            frames.sync(&[View::default(), shown()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            assert!(frames.features().weighted.declared());
+            let with: Vec<String> = steps(&frames).into_iter().flatten().collect();
+            let at = |name: &str| with.iter().position(|n| n == name);
+            let transparent = at("Transparent").unwrap();
+            let layer = at(PASS).unwrap();
+            let composite = at(COMPOSITE_PASS).unwrap();
+            assert!(transparent < layer && layer < composite);
+            // Other views keep their own passes and draw no layer.
+            assert!(at("Transparent1").is_some());
+
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            list.clear();
+            frames
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            let first = IDS.steps.weighted.first_group;
+            let groups: Vec<(u32, u32)> = operands(&list, Op::CreateBindGroup)
+                .iter()
+                .map(|group| (group[0], group[1]))
+                .filter(|&(id, _)| (first..first + WeightedIds::GROUPS).contains(&id))
+                .collect();
+            let mut expected = vec![(
+                IDS.steps.weighted.first_group,
+                bind_layout::WEIGHTED_COMPOSITE,
+            )];
+            if multisampled {
+                expected.push((
+                    IDS.steps.weighted.first_group + 1,
+                    bind_layout::WEIGHTED_DEPTH_MS,
+                ));
+            }
+            assert_eq!(groups, expected);
+
+            // The layer's pass clears both sums to nothing and stores them for the composite.
+            list.clear();
+            frames
+                .record(
+                    &mut list,
+                    |_| [0.5; 4],
+                    |_| false,
+                    |_, _| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                )
+                .unwrap();
+            let pairs: Vec<_> = operands(&list, Op::BeginRenderPass)
+                .into_iter()
+                .filter(|pass| pass.len() == 12)
+                .collect();
+            assert_eq!(
+                pairs.len(),
+                1,
+                "one render pass draws into two color targets"
+            );
+            let pair = &pairs[0];
+            assert_ne!(pair[9], null3d_gpu::drawlist::NO_TARGET);
+            assert_eq!(
+                pair[1],
+                null3d_gpu::drawlist::NO_TARGET,
+                "the sums have one sample"
+            );
+            assert_eq!(&pair[3..7], &[0f32.to_bits(); 4]);
+            let flags = pair[8];
+            assert_eq!(
+                flags & (pass_flags::CLEAR_COLOR | pass_flags::STORE_COLOR),
+                pass_flags::CLEAR_COLOR | pass_flags::STORE_COLOR
+            );
+            // A multisampled scene's pass starts its own depth, which it copies first; another
+            // tests the scene's depth.
+            assert_eq!(flags & pass_flags::CLEAR_DEPTH != 0, multisampled);
+            let copies = operands(&list, Op::SetBindGroup)
+                .iter()
+                .filter(|group| group[1] == IDS.steps.weighted.first_group + 1)
+                .count();
+            assert_eq!(copies, usize::from(multisampled));
+
+            // Unused again, the layer and its targets are gone.
+            set_step(&mut frames, |steps| &mut steps.weighted, None);
+            frames.sync(&[View::default(), shown()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            assert_eq!(steps(&frames), without);
+        }
+    }
+}

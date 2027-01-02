@@ -332,6 +332,25 @@ A size on the host has 64 bits, so the 4 GiB case cannot wrap there. The build-t
 - A recorder that steps only the frame callbacks and the sketch's clock makes each slow, stepped frame look late. The governor then lowers the render scale every second or two. Each step moves the whole picture by part of a pixel.
 - In the Baked light demo, that showed as a jump about every 1.9 s of video. The scale stepped 4 times in 8 s: from 1 to 0.95, 0.9, 0.85 and 0.9. With the clock of the thread that draws stepped too, the scale stayed at 1, and none of the 480 frames changed.
 
+## Add a renderer feature
+
+This is the list for a feature that draws passes of its own, such as a post effect or a layer. [D-180](decisions/D-180-renderer-feature-modules.md) says why the code has this shape. `dof.rs` is a good example to copy.
+
+1. Write the shader, and name it in `crates/null3d-shaders/shaders.toml`. A shader that loads on first use takes a `first_use` table there. Set `hdr = true` in that table when the feature moves the 8-bit path to HDR color.
+2. Add one line per template to the `named!` macro in `crates/null3d-gpu/src/drawlist.rs`, and one row per template to `packages/engine/src/gpu/templates.ts`. A template that only WebGPU draws goes in `webgpu/templates.ts`. `template-parity.test.ts` finds a missing row.
+3. Write the feature's module in `crates/null3d-render/src`, and name it in `lib.rs`. It holds these parts:
+   - the ids, with a `take` function that counts them from an `IdRow`;
+   - the settings type, and an `impl SceneSettings` block with the setters, the getter and the function that works out a frame;
+   - the pass, which implements `Feature` and then `FrameStep`, or `FinalStep` when it draws into targets of its own before the final pass.
+4. Add one field of the settings type to `SceneSettings` (`frame.rs`).
+5. Add one line to the `frame_steps!` list (`frame_step.rs`).
+6. For a `FrameStep`, add one `declare_step`, one `request_step` and one `upload_step` call to `frame_graph.rs`, each at the feature's place in the frame. When the feature writes the scene's color, name its output in the function that the next pass reads from, such as `color_output`.
+7. Write the tests in the module. `mod tests` checks the pass alone. `mod graph_tests` checks its place among the other passes, with the helpers of `frame_graph/test_graph.rs`. Check that the feature costs nothing while it is off: no pass, no texture, no pipeline and no upload.
+8. Add a case to `crates/null3d-render/tests/frame_record.rs`, and write the two snapshot files again.
+9. Add the setter to `null3d-wasm` and to the engine's TypeScript, then the docs, the skills and an image test. Run the size check and the GPU check.
+
+A feature that shares the screen texture goes through `screen.rs`, and a pass that takes the picture to the canvas goes through `canvas_passes.rs`. The next section says how.
+
 ## Textures of the frame plan
 
 - A feature whose passes the frame graph records itself implements `FrameStep` (`frame_step.rs`) in its own module, and takes one line in the `frame_steps!` list ([D-180](decisions/D-180-renderer-feature-modules.md)). The volumetric fog, depth of field, motion blur, bloom, the subsurface blur, temporal anti-aliasing, the copy of the opaque depth and the three blended layers do. The module declares its passes, finds its textures, uploads its blocks and records its draws. Its `layout` must change whenever its passes need another declaration, such as for another texture size. Without that, the graph keeps the old passes.
