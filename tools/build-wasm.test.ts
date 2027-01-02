@@ -19,6 +19,7 @@ import {
 	baseTreeDamaged,
 	buildCodeHash,
 	buildLog,
+	CORE_WASM_OPT_ARGS,
 	cargoHomeRemap,
 	checkHeapStart,
 	checkNoMachineFolders,
@@ -381,6 +382,41 @@ describe('keepOnlyArtifacts', () => {
 			rmSync(base, { recursive: true, force: true });
 			rmSync(`${base}.prune.lock`, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('CORE_WASM_OPT_ARGS', () => {
+	/** A module whose export calls a function with a loop, which has no other caller. */
+	const MODULE = `(module
+		(memory (export "memory") 1)
+		(func $fill (param $at i32) (param $end i32)
+			(loop $next
+				(i32.store8 (local.get $at) (i32.const 7))
+				(local.set $at (i32.add (local.get $at) (i32.const 1)))
+				(br_if $next (i32.lt_u (local.get $at) (local.get $end)))))
+		(func (export "run") (param $end i32)
+			(call $fill (i32.const 0) (local.get $end))))`;
+
+	/** How many functions are left in the module after wasm-opt with `options`. */
+	function functionsAfter(options: readonly string[]): number {
+		const folder = mkdtempSync(join(tmpdir(), 'null3d-wasm-opt-'));
+		try {
+			const source = join(folder, 'module.wat');
+			writeFileSync(source, MODULE);
+			const text = execFileSync(
+				join(import.meta.dir, '../node_modules/.bin/wasm-opt'),
+				[...options, source, '-S', '-o', '-'],
+				{ encoding: 'utf8' },
+			);
+			return text.match(/^ \(func /gm)?.length ?? 0;
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
+	}
+
+	it('keep a function with one caller apart, which -O3 alone moves into its caller', () => {
+		expect(functionsAfter(['-O3'])).toBe(1);
+		expect(functionsAfter(CORE_WASM_OPT_ARGS)).toBe(2);
 	});
 });
 

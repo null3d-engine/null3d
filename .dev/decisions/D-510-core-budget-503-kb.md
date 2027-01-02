@@ -111,6 +111,29 @@ The first shape of the code took 550,417 bytes on WebGPU and 541,363 on WebGL2 w
 
 The code cannot load on its first use. The limits hold from the first mesh of a scene, and the core is one file.
 
+## Functions with one caller stay apart
+
+wasm-opt moves each function with a single caller into that caller by default, however large it is. The long functions that result compress badly. With `--one-caller-inline-max-function-size=0` it leaves them apart. The compiler has already moved the calls that its own rules favor, and wasm-opt still moves small functions. `CORE_WASM_OPT_ARGS` in `tools/build-wasm.ts` holds the options.
+
+One compile of the threaded cores at `5fc684edfa`, on a Linux computer with 4 cores, went through wasm-opt 132 with each set of options. Each figure is the file's exact byte count after Brotli at quality 11.
+
+| Options of wasm-opt | WebGL2 | WebGPU |
+| --- | --- | --- |
+| `-O3` | 581,951 | 595,135 |
+| `-O3`, and functions with one caller stay apart | 570,385 | 583,813 |
+| The same, but those of size 15 or less move | 570,682 | 584,339 |
+| The same, but those of size 50 or less move | 570,647 | 584,474 |
+| The same, but those of size 400 or less move | 575,201 | not measured |
+| `-Os`, and functions with one caller stay apart | 571,641 | not measured |
+| `-Os` | 581,505 | not measured |
+| `-Oz` | 582,852 | not measured |
+| `-O3` twice | 580,811 | not measured |
+| `-O3` and `--merge-similar-functions` | 581,856 | not measured |
+| `-O3` and `--reorder-functions` | 582,384 | not measured |
+| `-O3` and `--gufa` | 582,946 | not measured |
+
+The shipped files of that build take 570,385 and 569,560 bytes on WebGL2, with and without threads, and 583,813 and 583,382 on WebGPU. The step of wasm-opt takes about half the time. The budgets stay as they are.
+
 ## Look
 
 No look changes. This is a download-size gate, and the same bytes draw the same picture.
