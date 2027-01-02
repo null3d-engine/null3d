@@ -5,7 +5,14 @@
 import { describe, expect, it } from 'bun:test';
 import { HAND_OVER_GROUPS, handOverSwitches } from '@null3d/impostors';
 import { SQUARE } from './plan';
-import { CARD_HAND_OVER_PIXELS, cardHandOver, handOverGroups, treesAtShare } from './trees';
+import {
+	CARD_HAND_OVER_PIXELS,
+	cardHandOver,
+	handOverGroups,
+	LEAF_CASTER_REACH,
+	TREE_SHARE,
+	treesAtShare,
+} from './trees';
 
 /** A stand-in for a tree's stand: only its place in the plan matters to the split. */
 const stands = (count: number): number[] => Array.from({ length: count }, (_, k) => k);
@@ -109,5 +116,15 @@ describe("the square's stone beds", () => {
 	it('stand no tree twice', () => {
 		const trees = treesAtShare(1);
 		expect(new Set(trees).size).toBe(trees.length);
+	});
+});
+
+describe('the High tree values', () => {
+	it('stands 72 per cent of the plan trees at High and keeps the other presets as they were', () => {
+		expect(TREE_SHARE).toEqual({ low: 0.3, medium: 0.55, high: 0.72, ultra: 1 });
+	});
+
+	it('reaches leaf shadows to 36 m at High and 60 m on every other preset', () => {
+		expect(LEAF_CASTER_REACH).toEqual({ low: 60, medium: 60, high: 36, ultra: 60 });
 	});
 });

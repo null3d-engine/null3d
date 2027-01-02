@@ -136,7 +136,7 @@ import { contextOf, type Part } from './without';
 export const TREE_SHARE: Record<QualityPreset, number> = {
 	low: 0.3,
 	medium: 0.55,
-	high: 0.8,
+	high: 0.72,
 	ultra: 1,
 };
 
@@ -173,10 +173,16 @@ const BANK_COLOR = '#8d7a43';
  */
 export const CASTER_LAYER = (1 << 31) >>> 0;
 /**
- * How far from the camera a tree's shadow falls from its own leaves, in meters. Past it the tree's
- * card casts, since a far shadow map's texels are wider than a spray of leaves.
+ * How far from the camera a tree's shadow falls from its own leaves, in meters, by preset. Past it
+ * the tree's card casts, since a far shadow map's texels are wider than a spray of leaves. High
+ * reaches a shorter distance so fewer leaf meshes draw into its shadow cascades.
  */
-const LEAF_CASTER_REACH = 60;
+export const LEAF_CASTER_REACH: Record<QualityPreset, number> = {
+	low: 60,
+	medium: 60,
+	high: 36,
+	ultra: 60,
+};
 /** How much farther the leaves cast than the cards start, as a share, so no tree loses its shadow. */
 const CASTER_OVERLAP = 1.1;
 
@@ -1298,7 +1304,8 @@ export async function createTrees(
 		fit.drawn((zoom) => handOverCards(cards, earliest * zoom));
 		// The shadows come from batches of their own, which only the sun sees: the real leaves close
 		// to the camera, and the cards from there on.
-		const reach = (zoom: number) => Math.min(LEAF_CASTER_REACH, earliest * zoom);
+		const reach = (zoom: number) =>
+			Math.min(LEAF_CASTER_REACH[ctx.quality.preset], earliest * zoom);
 		for (const [part, material] of [
 			[wood, woodMaterial],
 			[leaves, leavesMaterial],
