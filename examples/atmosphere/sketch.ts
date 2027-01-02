@@ -41,14 +41,15 @@ const PANEL_EVERY = 0.25;
 export default defineSketch(async (ctx) => {
 	const { scene, assets, post, time, quality, page } = ctx;
 	reportLoading(ctx);
-	// The heaped cloud march with the clouds' history drawn at half the render size, so the sky
-	// stays inside a frame's budget at this size. Low and Medium keep the engine's flat layer.
+	// The heaped cloud march with the clouds' history drawn at half the render size. High keeps
+	// enough steps per ray that the thin clouds of the upper sky show no dither pattern from the
+	// march's own steps. Low and Medium keep the engine's flat layer.
 	const applyClouds = () =>
 		quality.set(
 			quality.preset === 'ultra'
-				? { cloudSteps: 32, cloudResolution: 0.5 }
+				? { cloudSteps: 48, cloudResolution: 0.5 }
 				: quality.preset === 'high'
-					? { cloudSteps: 16, cloudResolution: 0.5 }
+					? { cloudSteps: 32, cloudResolution: 0.5 }
 					: { cloudSteps: 0, cloudResolution: 1 },
 		);
 	applyClouds();
