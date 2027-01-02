@@ -1,6 +1,6 @@
 # D-598: Thinner trees and shorter leaf shadows at High on the Island
 
-Status: decided by the owner on 2027-01-02 and built in the Island scene on main. <!-- outside date -->
+Status: decided by the owner on 2027-01-02 and built in the Island scene. <!-- outside date -->
 
 Summary: At High, the Island stands 72 per cent of its planned trees instead of 80 per cent. Its
 trees also cast leaf shadows from their own leaves to 36 m instead of 60 m. The other presets keep
@@ -41,9 +41,13 @@ fall is the figure to read.
 | 2 | 211.9 | 180.2 |
 
 The GPU time fell about 20 per cent across the two runs. At a typical 70 to 100 ms frame on the
-route this is about 10 to 15 ms. A `?without=trees` probe showed why the trees were the target: at
-175 s it removed 12.8 million of 23.63 million triangles, and at 225 s 3.85 million of 16.20
-million. The cut does not meet the 60 fps floor alone.
+route this is about 10 to 15 ms. A `?without=trees` probe showed why the trees were the target. It
+ran on the main scene through the live dev server, with the camera made Manual after the scene
+settled, so its camera drifted a few seconds along the route. Its all-on totals therefore differ
+from the fixed-camera totals above: 23.63 million triangles at 175 s and 16.20 million at 225 s.
+Trees took 12.8 million of the 23.63 million at 175 s and 3.85 million of the 16.20 million at
+225 s. The probe gives the trees' share, not an absolute total. The cut does not meet the 60 fps
+floor alone.
 
 ## Look
 
