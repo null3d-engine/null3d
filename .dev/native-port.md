@@ -1860,16 +1860,19 @@ The work has this order:
 1. The table of classes names the share, its source and the phones. It is in the decision record, and
    `bench/native-h2/phones/classes.json` holds the same table for the tools.
 2. One runner takes a phone through the pass list, and one tool writes the table over all phones.
-3. The round runs on TestMu AI when the Android features are complete. Its 21 phones are of brands with
-   82.08% of Android devices, so it does not reach the goal alone.
-4. Google's device labs come after it, for Infinix, Tecno and more cheap phones. With them the brands
-   hold 91.01%. The table marks these phones as later, and names them as not run.
+3. The round runs on TestMu AI when the Android features are complete. TestMu AI gives 19 of its 21 phones
+   now. Their brands hold 71.97% of Android devices, so it does not reach the goal alone.
+4. Google's device labs come after it, for Infinix, Tecno and more cheap phones. The table marks those
+   phones as later, and names them as not run. With them the brands hold 80.90%, which is under the goal.
+
+TestMu AI does not give the HONOR and the realme phone of the list now. With both, the brands would hold
+91.01%.
 
 The 90% counts only phones that we support. Two figures decide a release: the brands' share of all
 Android devices, and the versions' share of the devices with Android 10 or later. Each must be over 90%
 with phones that passed. The versions of the set hold 93.9% of those devices, and 82.7% without the Oppo
 A96 with Android 11. Both figures still count old phones, because no public source counts only supported
-ones. So it is not proved that the set reaches the goal.
+ones.
 
 A share of brands is not a count of phones that were proved to work, and it also holds the old phones of
 a brand. The decision record gives the conditions of the figures.
@@ -2110,7 +2113,8 @@ These rules keep a row honest:
 
 The last command writes the table over all phones. It lists each class with its phones. A brand counts
 only when all its phones in the round pass, and the table gives no share before every phone passes. A
-phone that is marked as later is named as not run. `phone-service.mjs` in the runner's `lib/`
+phone that is marked as later is named as not run. A phone that the service does not give now is named
+too, and its brand counts for nothing. `phone-service.mjs` in the runner's `lib/`
 holds what the service does: the sign-in, the upload, and how a session opens and closes. `phones.test.ts` gives each line a broken
 run, which it must refuse.
 

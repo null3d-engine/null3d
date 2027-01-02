@@ -8,11 +8,14 @@ counts only phones that we support. iOS follows Android.
 
 Summary: A release of the native build needs a pass on current devices that stand for over 90% of the
 Android devices in use, Xiaomi and Huawei phones with Android among them. The set counts classes of
-phone, not models. TestMu AI reaches brands that hold 82.08%. Google's labs add Infinix and Tecno, which
-makes 91.01%. One phone of the set is older than 5 years, the Huawei P50 Pro, because TestMu AI offers no
-younger Huawei phone. No phone of the set has Android 10. Its versions hold 88.2% of all devices, and
-93.9% of those with Android 10 or later. No public source counts only the supported phones. So it is not
-proved that the set reaches the goal. The same rule then holds for iOS.
+phone, not models. **TestMu AI can give phones of brands that hold 71.97% now. With Infinix and Tecno from
+Google's labs it is 80.90%, so the set cannot reach the goal at present.** TestMu AI does not give the
+HONOR and the realme phone of the list now. With them the brands would hold 82.08%, and 91.01% with
+Google's labs.
+
+One phone of the set is older than 5 years, the Huawei P50 Pro, because TestMu AI offers no younger Huawei
+phone. No phone of the set has Android 10. Its versions hold 88.2% of all devices, and 93.9% of those with
+Android 10 or later. No public source counts only the supported phones. The same rule then holds for iOS.
 
 ## Question
 
@@ -99,8 +102,9 @@ The set is checked on two separate counts: the brands of its phones, and their A
 
 | Count | Share of Android devices | Source and age |
 | --- | ---: | --- |
-| TestMu AI: Samsung 30.37, Xiaomi 16.03, vivo 10.71, Oppo 9.15, Honor 5.32, realme 4.79, Motorola 2.14, Huawei 2.11, Google 0.78, OnePlus 0.68 | **82.08%** | [AppBrain](https://www.appbrain.com/stats/top-manufacturers), December 2026, over 100 million monthly users |
-| With Google's labs: the same, with Infinix 4.58 and Tecno 4.35 | **91.01%** | The same page |
+| TestMu AI now: Samsung 30.37, Xiaomi 16.03, vivo 10.71, Oppo 9.15, Motorola 2.14, Huawei 2.11, Google 0.78, OnePlus 0.68 | **71.97%** | [AppBrain](https://www.appbrain.com/stats/top-manufacturers), December 2026, over 100 million monthly users |
+| With Google's labs: the same, with Infinix 4.58 and Tecno 4.35 | **80.90%** | The same page |
+| The whole list: the same, with Honor 5.32 and realme 4.79 | **91.01%** | The same page |
 | Android 11 10.5, 12 9.6, 13 11.8, 14 15.3, 15 14.7, 16 25.4, 17 0.9 | **88.2%** | Google's [figures for Android Studio](https://dl.google.com/android/studio/metadata/distributions.json), 1 October 2026 |
 | Vulkan 1.1 or later, which the app needs | 88.77% | Google's [dashboard](https://developer.android.com/about/dashboards), 28 days to 24 November 2025, phones and other handhelds |
 <!-- outside date -->
@@ -110,12 +114,28 @@ versions' share of the devices with Android 10 or later. Each must be over 90% w
 
 | State of the list | Brands | Versions, of Android 10 or later |
 | --- | ---: | ---: |
-| TestMu AI | 82.08% | 93.9% |
-| With Google's labs | 91.01% | 93.9% |
+| TestMu AI now | 71.97% | 93.9% |
+| With Google's labs | 80.90% | 93.9% |
+| TestMu AI, when it gives HONOR and realme again | 82.08% | 93.9% |
+| The same with Google's labs | 91.01% | 93.9% |
 | Without the Oppo A96 with Android 11 | The same | 82.7% |
 
-So the phones of TestMu AI alone do not pass. Both public figures still count old phones, because no source
-counts only supported ones. So it is not proved that the set reaches the goal.
+**So a release cannot pass now, also when every phone that we can rent passes.** The brands miss the goal by
+9.10 points. Two phones make the gap:
+
+- **HONOR X9a 5G**, 5.32 points. TestMu AI's catalog has no HONOR phone, and none of its three data centers
+  lists one. The phone opened there before. It passed the small sketch, and it did not run the pass list.
+- **realme P3 5G**, 4.79 points. The catalog names it with Android 15 and 16 and marks it as not bookable.
+  Three tries to open it failed.
+
+Both stay on the list, and `classes.json` marks them as `not-now`. The table tool names them, keeps them in
+the count of phones, and counts nothing for their brands. When TestMu AI gives one again, take its mark
+away. A run that reaches the phone counts in any case.
+
+The choice of one service does not make this gap. The first round took both phones from TestMu AI, and the
+list of BrowserStack had no HONOR and no realme phone.
+
+Both public figures still count old phones, because no source counts only supported ones.
 
 The goal in the owner's words is "a good representative list of current devices that combined have over
 90% of the Android market share". On 20 December 2026 the question was: "Does your 90% target count only
@@ -128,7 +148,7 @@ system. The figures give this much about that group:
 
 - **Android versions.** Devices with Android 10 or later are 93.9% of all. The versions of the set hold
   88.2 of those 93.9 points, which is 93.9% of them. The part that is missing is Android 10.
-- **Brands.** The phones of TestMu AI hold 82.08%, and with Google's labs the brands hold 91.01%. Both
+- **Brands.** The phones of TestMu AI hold 71.97% now, and 80.90% with Google's labs. Both
   are shares of all devices, and no source gives the share inside the group.
 - **Age.** Both sources count old phones too, and no source gives their age. So old phones are still in
   each of these figures, and nobody can say how the shares change without them.
@@ -143,30 +163,29 @@ model with Android 11, because the vivo V20 left and no other phone of the list 
 was decided before any run. The GPU is the same, and its driver is older. Without this phone the
 versions hold 77.7% of all devices, and 82.7% of those with Android 10 or later.
 
-The 91.01% is the share of all the brands on the list. It holds only under these conditions:
+The brands' shares hold only under these conditions:
 
 - Huawei's 2.11 points rest on the one phone that the age rule would take out. Without it the brands hold
-  79.97% on TestMu AI, and 88.90% with Google's labs. So the goal depends on the exception.
+  69.86% on TestMu AI, and 78.79% with Google's labs. The whole list would hold 88.90%. So the goal depends
+  on the exception too.
 - AppBrain counts devices that run an app with its kit, tablets and TV sticks among them.
 - A brand counts in full, with its old and its cheap models, when the few phones of it pass.
 - Infinix and Tecno each have a second name on that page, "Infinix mobility limited" and "Tecno mobile
-  limited". Without the second names the sum is 89.71%. The page's figures for October 2026 give
-  90.87% with them and 89.65% without.
+  limited". Without the second names each sum with Google's labs is 1.30 points lower, and
+  the whole list holds 89.71%.
 <!-- outside date -->
 
-The 82.08% rests on one realme model, the P3 5G, which is the only one on TestMu AI. Three tries to open
-it failed: two with Android 16 and one with Android 15. Without realme the brands hold 77.29%. The phone
-with Android 15 stands in for the one with Android 16 after three tries, an hour apart or more, in which
-the service had no free phone. When neither
-opens, realme counts for nothing.
+realme rests on one model, the P3 5G. The phone with Android 15 stands in for the one with Android 16
+after three tries, an hour apart or more, in which the service had no free phone. When neither opens, realme
+counts for nothing.
 
-So the margin over 90% is thin, and it depends on how the names are counted. The way of counting
+So also the whole list passes 90% by a thin margin, which depends on how the names are counted. The way of counting
 was set before any run, and the result of a run does not change it.
 <!-- outside date -->
 
 No newer Vulkan figure than that of November 2025 is public. At most 88.77% of handhelds had Vulkan 1.1
 then, so no set of phones could reach 90% of all devices with this app. Of all devices, brand and
-version together hold for at least 79.21% and at most 88.2%. With Vulkan added, the least is 67.98%.
+version together hold for at least 69.10% and at most 80.90%. With Vulkan added, the least is 57.87%.
 <!-- outside date -->
 
 A game's own page in Play Console, "Reach and devices", gives joint shares, but only to its owner.
@@ -223,13 +242,12 @@ The P50 Pro was made with a Kirin 9000, which has a Mali-G78, and with a Snapdra
 Adreno 660. Nobody has read which one TestMu AI has. So the phone has a row of its own until a session
 names its GPU, and then it moves to the class of that GPU.
 
-T is TestMu AI. G is Google's labs, later. A star marks a phone that the service's page promises and its
-list for automatic tests does not yet show.
+T is TestMu AI. G is Google's labs, later. A star marks a phone that TestMu AI does not give now.
 
 | Class | Target | Memory | Phones |
 | --- | ---: | --- | --- |
 | Cheap Mali: G52 and G57 | 30 | 2 to 6 GB | Vivo Y22 (Android 14, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=53567), T); Infinix SMART 8 (Android 13, [Mali-G57](https://vulkan.gpuinfo.org/displayreport.php?id=30881), G, later); TECNO SPARK 10C (Android 12, [Mali-G57](https://vulkan.gpuinfo.org/displayreport.php?id=22150), G, later); Galaxy A06 (Android 15, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=44528), G, later); Galaxy A16 (Android 15, [Mali-G57 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=42840), G, later) |
-| Cheap Adreno: 610 and 619 | 30 | 4 to 8 GB | Samsung Galaxy Tab A9+ (Android 15, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=45634), T); Vivo T1 5G (Android 12, [Adreno 619](https://www.gsmarena.com/vivo_t1_5g-11351.php), T); Oppo A96 (Android 11, [Adreno 610](https://vulkan.gpuinfo.org/displayreport.php?id=15559), T); HONOR X9a 5G (Android 13, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=27178), T) |
+| Cheap Adreno: 610 and 619 | 30 | 4 to 8 GB | Samsung Galaxy Tab A9+ (Android 15, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=45634), T); Vivo T1 5G (Android 12, [Adreno 619](https://www.gsmarena.com/vivo_t1_5g-11351.php), T); Oppo A96 (Android 11, [Adreno 610](https://vulkan.gpuinfo.org/displayreport.php?id=15559), T); HONOR X9a 5G (Android 13, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=27178), T*) |
 | Old cheap PowerVR: GE8320 | 30 | 2 to 4 GB | Moto G22 (Android 12, [PowerVR GE8320](https://vulkan.gpuinfo.org/displayreport.php?id=19627), T) |
 | Cheap PowerVR with narrow stages: BXM-8-256 | 30 | 4 to 12 GB | Moto G54 5G (Android 15, [PowerVR BXM-8-256](https://vulkan.gpuinfo.org/displayreport.php?id=46943), T) |
 | Middle: Mali-G68, Adreno 642L, 710 and 810 | 30 | 6 to 8 GB | realme P3 5G (Android 16, [Adreno 810](https://vulkan.gpuinfo.org/displayreport.php?id=51486), T*); realme P3 5G (Android 15, [Adreno 810](https://vulkan.gpuinfo.org/displayreport.php?id=51486), T*, stand-in); OnePlus Nord CE 3 (Android 14, [Adreno 642L](https://vulkan.gpuinfo.org/displayreport.php?id=48878), T); Redmi Note 13 Pro (Android 14, [Adreno 710](https://vulkan.gpuinfo.org/displayreport.php?id=49549), T); Galaxy A35 5G (Android 14, [Mali-G68](https://vulkan.gpuinfo.org/displayreport.php?id=41475), G, later); Galaxy A36 5G (Android 16, [Adreno 710](https://vulkan.gpuinfo.org/displayreport.php?id=50147), G, later) |
@@ -273,7 +291,7 @@ The first sale of each model:
 | Google Pixel 11 | [20 August 2026](https://en.wikipedia.org/wiki/Pixel_11) | T |
 <!-- outside date -->
 
-The list has 21 phones of TestMu AI, and Google's labs add 7 later. TestMu AI does not have the Galaxy Tab
+The list has 21 phones of TestMu AI, and Google's labs add 7 later. TestMu AI gives 19 of the 21 now. TestMu AI does not have the Galaxy Tab
 S10 Plus and the Huawei Nova 11 SE, which the first round used, so both are out. No phone of the list has
 the Mali-G720 of that tablet now. The Oppo A96 has the Adreno 610 of the Nova 11 SE.
 
@@ -298,7 +316,7 @@ rented phone is left.
 **Every phone of the list stays in the count.** Three results stand beside pass and fail: the service never
 had the phone free, the service refused the app, or the app does not install or start. The last one is a
 failure of the app. While one of the 21 phones has not passed, the table gives no share and names the
-open classes. The one exception is realme, as [above](#what-the-90-counts).
+open classes. The exceptions are the HONOR and the realme phone, as [above](#what-the-90-counts).
 
 These classes stay thin in the first round:
 
@@ -307,6 +325,7 @@ These classes stay thin in the first round:
   as the Redmi 9A and Note 8, for use by hand only. Google has only
   the Xiaomi 14.
 - **Infinix and Tecno**, which hold 8.93%, have no phone.
+- **Honor and realme**, which hold 10.11%, have no phone that TestMu AI gives now.
 - **Huawei**, which holds 2.11%, has one phone, the P50 Pro, and it is older than 5 years.
 - **GPUs with no phone**: Mali-G57, Mali-G68, Mali-G720 and Xclipse 530.
 - **GPUs of the years between**: Mali-G610 and G615, and Adreno 730 when the Galaxy S22 is the
@@ -329,7 +348,7 @@ Each row comes from the service's own pages. Google's labs have run nothing.
 
 | Service | Round | What it adds | Price | How a test reaches the phone |
 | --- | --- | --- | --- | --- |
-| [TestMu AI](https://www.testmuai.com/list-of-real-devices/), once LambdaTest | First | Samsung, Google, Xiaomi, vivo, Oppo, realme, Honor, OnePlus, Motorola and one Huawei phone | [A paid plan](https://www.testmuai.com/pricing/) for one phone at a time, for apps and web pages together | Appium and the device log |
+| [TestMu AI](https://www.testmuai.com/list-of-real-devices/), once LambdaTest | First | Samsung, Google, Xiaomi, vivo, Oppo, OnePlus, Motorola and one Huawei phone | [A paid plan](https://www.testmuai.com/pricing/) for one phone at a time, for apps and web pages together | Appium and the device log |
 | Google's [Developer Device Platform](https://docs.cloud.google.com/developer-device-platform/device-catalog) | Later | Infinix and Tecno, and more cheap Galaxy A and Motorola phones | [15 cents a minute for streaming and 8.3 cents for automatic tests, and 20 cents for both from April 2027](https://cloud.google.com/products/developer-device-platform). 30 streaming minutes a month are free | Streaming gives ADB. An automatic test alone does not |
 <!-- outside date -->
 
@@ -382,7 +401,8 @@ other:
 | The web pages on a Pixel 9, a Galaxy S25, an iPhone and an iPad. The Pixel 9 alone takes about 49 minutes | 2.5 |
 | **The whole round** | **16** |
 
-Busy phones and repeats come on top. So a round takes two nights, or one phone for 16 hours without a
+Without the two phones that TestMu AI does not give now, the round is about 1.5 hours shorter. Busy phones
+and repeats come on top. So a round takes two nights, or one phone for 16 hours without a
 break. Google's 7 phones add about 6 hours later, and 48 dollars for streaming after the free minutes.
 
 TestMu AI also gives Chrome with WebGPU on its phones. It has the full mode on the Redmi Note 13 Pro,

@@ -51,6 +51,7 @@ interface Phone {
 	/** The class of the phone, which the table puts beside the phone's own facts. */
 	readonly class: string;
 	readonly service: string;
+	readonly listed: string;
 	readonly brand: string;
 	readonly firstSold: string;
 	readonly firstSoldSource: string;
@@ -59,6 +60,11 @@ interface Phone {
 const RESULTS = resolve(import.meta.dir, '../creek-frame/results');
 const read = (name: string) => readFileSync(resolve(RESULTS, name), 'utf8');
 const table = JSON.parse(readFileSync(resolve(import.meta.dir, 'classes.json'), 'utf8'));
+
+/** The same table as if the service gave every phone of it. */
+const allGiven = structuredClone(table);
+for (const { phones } of allGiven.classes)
+	for (const phone of phones) if (phone.listed === 'not-now') phone.listed = 'api';
 
 /** The time that a test of whole game pictures may take, in milliseconds. */
 const WHOLE_PICTURES_MS = scaledBudget(60_000);
@@ -1297,7 +1303,7 @@ describe('the table', () => {
 		const spare = phonesOf(table).find((phone: Phone) => phone.standsInFor);
 		const key = spare.standsInFor;
 		const count = (first: object | undefined, second: object | undefined) =>
-			coverage(table, {
+			coverage(allGiven, {
 				...every((one) => (later.has(one) ? undefined : rowWith())),
 				[key]: first,
 				[spare.key]: second,
@@ -1315,7 +1321,38 @@ describe('the table', () => {
 		expect(count(noPhone(3), noPhone(3)).brandShare).toBe(77.29);
 		// Three tries in one hour say only that the phone is in use.
 		expect(count(noPhone(3, 20), rowWith()).brandShare).toBeNull();
-		expect(tableOf(table, { [key]: noPhone(3) })).toContain('Never opened by the service');
+		expect(tableOf(allGiven, { [key]: noPhone(3) })).toContain('Never opened by the service');
+	});
+	test('a phone that the service does not give stays in the count, and its brand counts for nothing', () => {
+		const taken = (phone: Phone) => phone.listed !== 'not-now';
+		const row = (change: (key: string) => object | undefined, withLater: boolean) =>
+			Object.fromEntries(
+				phonesOf(table)
+					.filter((phone: Phone) => taken(phone) && (withLater || !phone.later))
+					.map((phone: Phone) => [phone.key, change(phone.key) ?? rowWith()]),
+			);
+		const now = coverage(
+			table,
+			row(() => undefined, false),
+		);
+		expect([now.passing, now.phones]).toEqual([19, 21]);
+		expect(now.brandShare).toBe(71.97);
+		expect(now.supportedVersionShare).toBe(93.9);
+		const rows = row(() => undefined, true);
+		const later = coverage(table, rows);
+		expect(later.brandShare).toBe(80.9);
+		expect(later.brandShareAtMost).toBe(80.9);
+		const text = tableOf(table, rows);
+		expect(text).toContain('so a release does not pass');
+		expect(text).toContain('Not given by the service now: HONOR X9a 5G');
+		expect(text).toContain('the brands stay under the goal');
+		// A run that reached the phone counts, whatever the list says.
+		const again = { ...rows, 'honor-x9a': rowWith() };
+		expect(coverage(table, again).brandShare).toBe(86.22);
+		expect(
+			coverage(table, { ...rows, 'honor-x9a': rowWith('sound', failed) }).brandShare,
+		).toBeNull();
+		expect(coverage(allGiven, {}).brandShareAtMost).toBe(91.01);
 	});
 	test('starts that fail again and again stop the row, also when someone sets them aside', () => {
 		const start = (closed: string, change: object) => ({
@@ -1415,10 +1452,10 @@ describe('the table', () => {
 				.filter((phone: Phone) => !phone.later && !phone.standsInFor)
 				.map((phone: Phone) => phone.key);
 			const rows = every((key) => (keys.includes(key) ? undefined : rowWith()));
-			const without = coverage(table, rows);
+			const without = coverage(allGiven, rows);
 			expect(without.brandShare).toBeNull();
 			expect(without.openClasses).toEqual([group.name]);
-			const text = tableOf(table, rows);
+			const text = tableOf(allGiven, rows);
 			const counted = phonesOf(table).filter((phone: Phone) => !phone.standsInFor);
 			expect(text).toContain(`${counted.length - keys.length} of`);
 			expect(text).toContain(group.name);

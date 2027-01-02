@@ -170,7 +170,7 @@
 					"service": "testmu",
 					"gpu": "Adreno 619",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=27178",
-					"listed": "api"
+					"listed": "not-now"
 				}
 			]
 		},
@@ -233,7 +233,7 @@
 					"service": "testmu",
 					"gpu": "Adreno 810",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=51486",
-					"listed": "page"
+					"listed": "not-now"
 				},
 				{
 					"key": "realme-p3-5g-android-15",
@@ -245,7 +245,7 @@
 					"service": "testmu",
 					"gpu": "Adreno 810",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=51486",
-					"listed": "page",
+					"listed": "not-now",
 					"standsInFor": "realme-p3-5g"
 				},
 				{
@@ -498,6 +498,7 @@
 	"listed": {
 		"api": "the service's own list for this account names the phone for automatic tests",
 		"page": "the service's public page marks the phone for automatic tests, and this account's list does not show it",
-		"seen": "a session opened on this phone, and it named its GPU"
+		"seen": "a session opened on this phone, and it named its GPU",
+		"not-now": "the service's catalog does not hold the phone, or marks it as not bookable"
 	}
 }

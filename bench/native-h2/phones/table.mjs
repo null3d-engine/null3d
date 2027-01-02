@@ -92,6 +92,13 @@ export function neverOpened(row) {
 	return apart.length >= CLOSED_TRIES;
 }
 
+/**
+ * Whether the list marks a phone as one that the service does not give now, and no run has reached it.
+ * A phone that ran counts all the same, so the mark cannot hide a failure.
+ */
+const notOffered = (phone, row) =>
+	phone.listed === 'not-now' && (rowState(row) === 'not run' || neverOpened(row));
+
 /** What a row says when its last try of some run did not open a session. */
 const CLOSED_STATES = {
 	app: 'app does not install or start',
@@ -169,8 +176,8 @@ export function tooOld(table, day) {
  *
  * A brand or an Android version counts only when every phone of it passes, because one good phone
  * says nothing for a cheaper one of the same brand. A share is null until every phone passes, so no
- * figure can hide a class that fails. Only a phone whose stand-in never opened either does not hold
- * the share back: then its brand counts for nothing. No source gives brand and version together, so
+ * figure can hide a class that fails. Two kinds of phone do not hold the share back, and their brand
+ * counts for nothing: one whose stand-in never opened either, and one that the service does not give. No source gives brand and version together, so
  * `jointAtLeast` is only the least that both can share. The list of versions holds only those that the
  * engine supports, so `supportedVersionShare` is the share among the devices that have one of them.
  */
@@ -178,19 +185,22 @@ export function coverage(table, rows) {
 	const good = (phone) => rowState(rows[phone.key]) === 'pass';
 	const waits = (phone) => phone.later && rowState(rows[phone.key]) === 'not run';
 	const listed = phonesOf(table);
-	const closed = (phone) => neverOpened(rows[phone.key]);
+	const gone = (phone) => notOffered(phone, rows[phone.key]);
+	const closed = (phone) => gone(phone) || neverOpened(rows[phone.key]);
 	const standIn = (phone) => listed.find((one) => one.standsInFor === phone.key);
 	const phones = listed
 		.filter((phone) => !phone.standsInFor && !waits(phone))
 		.map((phone) => (closed(phone) && standIn(phone)) || phone);
-	const needed = phones.filter((phone) => !(phone.standsInFor && closed(phone)));
+	const left = (phone) => gone(phone) || (phone.standsInFor && closed(phone));
+	const needed = phones.filter((phone) => !left(phone));
+	const lost = new Set(phones.filter(left).map((phone) => phone.brand));
 	const whole = (of) =>
 		[...new Set(needed.map(of))].filter((name) =>
 			needed.filter((phone) => of(phone) === name).every(good),
 		);
 	const complete = needed.every(good);
 	const share = (shares, names) => (complete ? sum(shares, names) : null);
-	const brands = whole((phone) => phone.brand);
+	const brands = whole((phone) => phone.brand).filter((name) => !lost.has(name));
 	const versions = whole((phone) => phone.osVersion.split('.')[0]);
 	const ofBrands = share(table.brands.shares, brands);
 	const supported = table.versions.shares;
@@ -202,7 +212,17 @@ export function coverage(table, rows) {
 		spares: listed
 			.filter((phone) => phone.standsInFor && !phones.includes(phone))
 			.map((phone) => `${phone.device}, Android ${phone.osVersion}`),
-		closed: listed.filter(closed).map((phone) => `${phone.device}, Android ${phone.osVersion}`),
+		closed: listed
+			.filter((phone) => closed(phone) && !gone(phone))
+			.map((phone) => `${phone.device}, Android ${phone.osVersion}`),
+		gone: listed.filter(gone).map((phone) => `${phone.device}, Android ${phone.osVersion}`),
+		brandShareAtMost: sum(table.brands.shares, [
+			...new Set(
+				listed
+					.filter((phone) => !phone.standsInFor && !lost.has(phone.brand))
+					.map((phone) => phone.brand),
+			),
+		]),
 		openClasses: table.classes
 			.filter(({ id }) => {
 				const own = phones.filter((phone) => phone.class === id);
@@ -245,6 +265,11 @@ function summaryOf(table, rows) {
 		);
 	if (all.spares.length > 0) lines.push(`Stand-ins that are not in use: ${all.spares.join('; ')}.`);
 	if (all.closed.length > 0) lines.push(`Never opened by the service: ${all.closed.join('; ')}.`);
+	if (all.gone.length > 0) lines.push(`Not given by the service now: ${all.gone.join('; ')}.`);
+	if (all.brandShareAtMost <= GOAL)
+		lines.push(
+			'Also when every other phone of the list passes, later phones included, the brands stay under the goal.',
+		);
 	if (all.openClasses.length > 0)
 		lines.push(`Classes with a phone that does not pass: ${all.openClasses.join('; ')}.`);
 	if (all.brandShare === null)
@@ -296,7 +321,7 @@ export function tableOf(table, rows) {
 			phone.osVersion,
 			phone.class,
 			...LINES.map((line) => MARKS[lineResult(row, line)]),
-			rowState(row),
+			notOffered(phone, row) ? 'not given by the service now' : rowState(row),
 			excusedIn(row).length,
 		];
 	});
