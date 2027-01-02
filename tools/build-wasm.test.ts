@@ -386,23 +386,23 @@ describe('keepOnlyArtifacts', () => {
 });
 
 describe('CORE_WASM_OPT_ARGS', () => {
-	/** A module whose export calls a function with a loop, which has no other caller. */
-	const MODULE = `(module
+	/** A module whose export calls a function with a loop over `stores` stores, its only caller. */
+	const moduleWith = (stores: number) => `(module
 		(memory (export "memory") 1)
 		(func $fill (param $at i32) (param $end i32)
 			(loop $next
-				(i32.store8 (local.get $at) (i32.const 7))
+				${Array.from({ length: stores }, (_, k) => `(i32.store8 offset=${k * 3} (local.get $at) (i32.const ${k + 1}))`).join('\n\t\t\t\t')}
 				(local.set $at (i32.add (local.get $at) (i32.const 1)))
 				(br_if $next (i32.lt_u (local.get $at) (local.get $end)))))
 		(func (export "run") (param $end i32)
 			(call $fill (i32.const 0) (local.get $end))))`;
 
-	/** How many functions are left in the module after wasm-opt with `options`. */
-	function functionsAfter(options: readonly string[]): number {
+	/** How many functions are left in such a module after wasm-opt with `options`. */
+	function functionsAfter(options: readonly string[], stores: number): number {
 		const folder = mkdtempSync(join(tmpdir(), 'null3d-wasm-opt-'));
 		try {
 			const source = join(folder, 'module.wat');
-			writeFileSync(source, MODULE);
+			writeFileSync(source, moduleWith(stores));
 			const text = execFileSync(
 				join(import.meta.dir, '../node_modules/.bin/wasm-opt'),
 				[...options, source, '-S', '-o', '-'],
@@ -414,9 +414,13 @@ describe('CORE_WASM_OPT_ARGS', () => {
 		}
 	}
 
-	it('keep a function with one caller apart, which -O3 alone moves into its caller', () => {
-		expect(functionsAfter(['-O3'])).toBe(1);
-		expect(functionsAfter(CORE_WASM_OPT_ARGS)).toBe(2);
+	it('keep a large function with one caller apart, which -O3 alone moves into its caller', () => {
+		expect(functionsAfter(['-O3'], 100)).toBe(1);
+		expect(functionsAfter(CORE_WASM_OPT_ARGS, 100)).toBe(2);
+	});
+
+	it('move a small function into its only caller', () => {
+		expect(functionsAfter(CORE_WASM_OPT_ARGS, 1)).toBe(1);
 	});
 });
 

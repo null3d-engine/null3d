@@ -322,10 +322,10 @@ const CORE_CARGO_ARGS = [
 /**
  * wasm-opt's options of a core that ships. By default, wasm-opt moves each function with a single
  * caller into that caller, however large it is, and the long functions that result compress badly.
- * The compiler has already moved the calls that its own rules favor. So a limit of 0 keeps the other
- * functions apart, which makes each core about 11 KB smaller after Brotli (D-510).
+ * The limit keeps the large ones apart, which makes each core about 10 KB smaller after Brotli. The
+ * small ones still move, because a frame calls some of them many times (D-510).
  */
-export const CORE_WASM_OPT_ARGS = ['-O3', '--one-caller-inline-max-function-size=0'];
+export const CORE_WASM_OPT_ARGS = ['-O3', '--one-caller-inline-max-function-size=100'];
 
 interface Variant {
 	name: (typeof CORE_BUILDS)[number];
