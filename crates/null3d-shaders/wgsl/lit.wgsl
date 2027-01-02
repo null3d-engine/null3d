@@ -3342,15 +3342,21 @@ fn shade_unlit(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     }
 #endif
 #endif
-    var finished = finish_exposed_material(
-        material_row,
-        fogged(s.emissive * engine_frame.output.exposure, input.relativePosition, material_row),
-        pixel.xy,
-    );
+    var finished: vec4f;
 #ifdef TONE_MAP
-    // An overlay draws the material with these builds on both paths, over the finished picture.
+    // An overlay draws the material with these builds on both paths, over the finished picture. Its
+    // frame sets the code for every pixel alike, so an overlay's pixel pays for no fog, curve or
+    // vignette.
     if engine_frame.output.tone_mapping == null3d::tonemap::OVERLAY {
         finished = null3d::tonemap::finish_overlay(s.emissive);
+    } else {
+#endif
+        finished = finish_exposed_material(
+            material_row,
+            fogged(s.emissive * engine_frame.output.exposure, input.relativePosition, material_row),
+            pixel.xy,
+        );
+#ifdef TONE_MAP
     }
 #endif
 #ifdef ALPHA_COVERAGE

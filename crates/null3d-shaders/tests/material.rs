@@ -2757,6 +2757,31 @@ fn the_light_hooks_build_with_a_sway_and_a_cut_shape() {
 }
 
 #[test]
+fn an_unlit_surface_on_an_overlay_skips_the_fog_and_the_tone_curve() {
+    // An overlay draws an unlit material with the builds that hold the tone curve. Its pixels take
+    // the overlay's branch, and the fog, the curve and the vignette stay in the other one.
+    let built = compile_with(GLOW, None, &[permutation::TONE_MAP]).expect("the surface builds");
+    let sources: Vec<&str> = built
+        .variants
+        .iter()
+        .filter(|(name, _)| name.contains("tone_map"))
+        .filter_map(|(_, variant)| variant.wgsl.as_ref())
+        .map(|build| &*build.source)
+        .collect();
+    assert!(!sources.is_empty());
+    for source in sources {
+        let start = source.find("fn shade_unlit").expect("the unlit shading");
+        let body = &source[start..];
+        let body = &body[..body.find("\n}").expect("the end of the function")];
+        let (before, after) = body.split_once("else").expect("two branches");
+        assert!(before.contains("finish_overlay"), "{body}");
+        assert!(!before.contains("finish_exposed_material"), "{body}");
+        assert!(!before.contains("fogged"), "{body}");
+        assert!(after.contains("finish_exposed_material"), "{body}");
+    }
+}
+
+#[test]
 fn an_unlit_surface_shows_its_own_color_and_skips_the_lighting() {
     // Every shading build finishes the material's own color, and none of them calls the lighting:
     // the template's lit path is left out of the builds that the material draws with.
