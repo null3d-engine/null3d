@@ -125,7 +125,6 @@ use crate::frame::{
     unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, PrepassColor, Role, ShadowPasses, TilePasses};
-use crate::frame_step::StepView;
 use crate::graph::{GraphError, RenderGraph, RenderScale};
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
@@ -1592,28 +1591,10 @@ impl CpuCulledRenderer {
             &mut self.pipelines,
             self.graph.scene_targets(),
         );
-        self.graph
-            .set_bloom(self.settings.bloom(), self.settings.bloom_chain());
-        let view = StepView {
-            scene: input.scene,
-            parity: input.parity(),
-            canvas: input.canvas,
-            needs: self.sorted.needs(),
-        };
+        let scatters = !self.scattering.buckets.is_empty();
+        let view = (self.settings).step_view(input, self.sorted.needs(), scatters);
         self.graph.set_steps(&self.settings, &view);
-        self.graph.set_motion_blur(self.settings.motion_blur_frame(
-            input.scene,
-            input.parity(),
-            input.canvas,
-        ));
         self.settings.prepare_effect_maps();
-        self.graph.set_taa(self.settings.taa_frame(
-            input.scene,
-            input.parity(),
-            input.canvas,
-            input.render_scale,
-            input.draws,
-        ));
         self.graph.set_clouds(self.settings.cloud_frame(
             input.scene,
             input.parity(),
@@ -1629,17 +1610,13 @@ impl CpuCulledRenderer {
         );
         self.graph.set_tone_curve(self.settings.tone_curve());
         self.graph.set_grading(self.settings.grades());
-        self.graph.set_sharpen(self.settings.sharpen());
+        self.graph.set_sharpens(self.settings.sharpen().is_some());
         self.graph
             .set_outline(self.settings.outline(), !self.outlined.buckets.is_empty());
         self.graph
             .set_tone_mask(!self.tone.buckets.is_empty() && self.graph.hdr_color());
         self.graph.set_still_enabled(self.settings.still_enabled());
         self.graph.set_still(self.settings.still());
-        self.graph.set_subsurface(
-            self.settings.subsurface_frame(input.canvas),
-            !self.scattering.buckets.is_empty(),
-        );
         self.graph.set_transmission(self.sorted.transmits());
         let motion = self.settings.motion_wanted();
         let motion_frame = match (motion, self.culling.frame(ViewId::CAMERA)) {

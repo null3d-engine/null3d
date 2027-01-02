@@ -79,6 +79,7 @@ pub mod background;
 pub mod bloom;
 pub mod bounce;
 pub mod camera;
+mod canvas_passes;
 pub mod capsule;
 mod caster_shapes;
 mod cells;

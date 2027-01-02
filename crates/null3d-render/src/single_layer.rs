@@ -251,3 +251,306 @@ impl FrameStep for SingleLayer {
         }
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::{Op, pass_flags};
+
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::frame_graph::Role;
+    use crate::frame_graph::test_graph::{IDS, frame_graph, operands, set_step, shown, steps};
+    use crate::grading::Grading;
+    use crate::graph::RenderScale;
+    use crate::output::{Antialias, Output};
+    use crate::view::{View, ViewId};
+
+    #[test]
+    fn the_one_sample_layer_draws_before_the_transparent_pass_only_while_it_is_used() {
+        let canvas = (320, 180);
+        // What the builder records for the layer's surfaces and for the camera's transparent
+        // pass, as pipelines that no cache makes.
+        const LAYER_DRAWS: u32 = 9001;
+        const TRANSPARENT_DRAWS: u32 = 9002;
+        for format in [format::RGBA16_FLOAT, format::CANVAS] {
+            let hdr = format != format::CANVAS;
+            let mut frames = frame_graph(format, Antialias::Msaa, true, false);
+            let views = [View::default(), shown()];
+            frames.sync(&views);
+            frames.set_transparent(true);
+            // The layer's surfaces read the copy of the opaque depth, as the splats do.
+            frames.set_material_scene(true);
+            set_step(&mut frames, |steps| &mut steps.depth_copy, Some(()));
+            let mut list = DrawList::with_capacity(16384);
+            let mut pipelines = PipelineCache::default();
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            pipelines.create_new(&mut list, 2).unwrap();
+            frames.request_pipelines(&mut pipelines, 2, 2);
+            frames.sync(&views);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            let without = steps(&frames);
+            let keys = pipelines.keys().len();
+
+            // The HDR path's layer needs targets of 16-bit floats; the 8-bit path's takes the
+            // scene color's own format, which every device draws into.
+            let scene = frames.scene_targets();
+            frames.set_float16_targets(false);
+            assert_eq!(frames.single_targets(scene).is_some(), !hdr);
+            frames.set_float16_targets(true);
+            let layer_targets = frames.single_targets(scene).unwrap();
+            assert_eq!(
+                layer_targets,
+                PassTargets {
+                    color_format: if hdr { format::RGBA16_FLOAT } else { format },
+                    depth_format: DEPTH_FORMAT,
+                    samples: 1,
+                    permutation: scene.permutation,
+                    mask_format: format::NONE,
+                },
+                "the layer's surfaces keep the scene's shader builds"
+            );
+
+            // The layer waits for its own pipelines: the composite and the depth copy.
+            set_step(&mut frames, |steps| &mut steps.single, Some(()));
+            frames.request_pipelines(&mut pipelines, 2, 2);
+            assert!(
+                !frames.features().single.draws(),
+                "the layer waits for its pipelines"
+            );
+            assert_eq!(pipelines.keys().len(), keys + 2);
+            let composite = pipelines
+                .keys()
+                .iter()
+                .find(|key| key.template == template::SINGLE_COMPOSITE)
+                .copied()
+                .unwrap();
+            assert_eq!(
+                (
+                    composite.color_format,
+                    composite.depth_format,
+                    composite.samples
+                ),
+                (format, DEPTH_FORMAT, 4),
+                "the composite draws in the transparent pass's targets"
+            );
+            assert_eq!(
+                composite.state
+                    & (null3d_gpu::drawlist::state_flags::NO_DEPTH_TEST
+                        | null3d_gpu::drawlist::state_flags::NO_DEPTH_WRITE),
+                null3d_gpu::drawlist::state_flags::NO_DEPTH_TEST
+                    | null3d_gpu::drawlist::state_flags::NO_DEPTH_WRITE
+            );
+            let copy = pipelines
+                .keys()
+                .iter()
+                .find(|key| key.template == template::SINGLE_DEPTH)
+                .copied()
+                .unwrap();
+            assert_eq!(
+                (copy.color_format, copy.depth_format, copy.samples),
+                (layer_targets.color_format, DEPTH_FORMAT, 1)
+            );
+            pipelines.create_new(&mut list, 3).unwrap();
+            frames.request_pipelines(&mut pipelines, 3, 3);
+            assert!(frames.features().single.draws());
+            frames.sync(&views);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            assert!(frames.features().single.declared());
+
+            // The plan: the opaque render pass, the depth copy's, the layer's of one sample, then
+            // the transparent pass with the composite in one render pass.
+            let with = steps(&frames);
+            let step_of = |name: &str| {
+                with.iter()
+                    .position(|step| step.iter().any(|pass| pass == name))
+                    .unwrap()
+            };
+            let (copy_step, layer, transparent) = (
+                step_of(crate::depth_copy::PASS),
+                step_of(PASS),
+                step_of("Transparent"),
+            );
+            assert!(step_of("Opaque") < copy_step);
+            assert!(copy_step < layer && layer < transparent);
+            assert_eq!(with[layer], [PASS]);
+            assert_eq!(
+                step_of(COMPOSITE_PASS),
+                transparent,
+                "the composite joins the camera's transparent render pass"
+            );
+            let in_transparent = &with[transparent];
+            assert!(
+                in_transparent.iter().position(|pass| pass == "Transparent")
+                    < in_transparent
+                        .iter()
+                        .position(|pass| pass == COMPOSITE_PASS)
+            );
+            // Other views keep their own passes and draw no layer.
+            assert!(with.iter().flatten().any(|pass| pass == "Transparent1"));
+
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            list.clear();
+            frames
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            let first = IDS.steps.single.first_group;
+            let groups: Vec<(u32, u32)> = operands(&list, Op::CreateBindGroup)
+                .iter()
+                .map(|group| (group[0], group[1]))
+                .filter(|&(id, _)| (first..first + SingleIds::GROUPS).contains(&id))
+                .collect();
+            assert_eq!(
+                groups,
+                [
+                    (first, bind_layout::VIEW_COPY),
+                    (first + 1, bind_layout::WEIGHTED_DEPTH_MS)
+                ]
+            );
+
+            list.clear();
+            frames
+                .record(
+                    &mut list,
+                    |_| [0.5; 4],
+                    |_| false,
+                    |list, role| {
+                        let marker = match role {
+                            Role::Step(StepId::Single, 0) => LAYER_DRAWS,
+                            Role::Transparent(ViewId::CAMERA) => TRANSPARENT_DRAWS,
+                            _ => return Ok(()),
+                        };
+                        list.push(Op::SetPipeline, &[marker])?;
+                        Ok(())
+                    },
+                    |_| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                )
+                .unwrap();
+            // Each render pass's begin operands, with its commands up to its end.
+            type Commands = Vec<(Op, Vec<u32>)>;
+            let mut passes: Vec<(Vec<u32>, Commands)> = Vec::new();
+            for command in null3d_gpu::drawlist::decode(list.words()) {
+                let command = command.unwrap();
+                match command.op {
+                    Op::BeginRenderPass => passes.push((command.operands.to_vec(), Vec::new())),
+                    _ => {
+                        if let Some((_, inside)) = passes.last_mut() {
+                            inside.push((command.op, command.operands.to_vec()));
+                        }
+                    }
+                }
+            }
+            let holding = |pipeline: u32| {
+                passes
+                    .iter()
+                    .find(|(_, inside)| {
+                        inside
+                            .iter()
+                            .any(|(op, words)| *op == Op::SetPipeline && words[0] == pipeline)
+                    })
+                    .unwrap()
+            };
+            // The layer's render pass draws one sample: it resolves nothing. It clears its color
+            // to transparent black and stores it for the composite, and clears its own depth,
+            // which no later pass reads, so it stores none.
+            let (begin, inside) = holding(LAYER_DRAWS);
+            assert_eq!(begin[1], null3d_gpu::drawlist::NO_TARGET);
+            assert_ne!(begin[2], null3d_gpu::drawlist::NO_TARGET);
+            assert_eq!(&begin[3..7], &[0f32.to_bits(); 4]);
+            let flags = begin[8];
+            assert_eq!(
+                flags
+                    & (pass_flags::CLEAR_COLOR | pass_flags::STORE_COLOR | pass_flags::CLEAR_DEPTH),
+                pass_flags::CLEAR_COLOR | pass_flags::STORE_COLOR | pass_flags::CLEAR_DEPTH
+            );
+            assert_eq!(flags & pass_flags::STORE_DEPTH, 0);
+            assert_eq!(
+                begin[begin.len() - 1],
+                scope::SINGLE,
+                "the layer's render pass has a GPU scope of its own"
+            );
+            // The depth copy draws first, then the layer's surfaces.
+            let copy_at = inside
+                .iter()
+                .position(|(op, words)| *op == Op::SetBindGroup && words[1] == first + 1)
+                .unwrap();
+            let surfaces_at = inside
+                .iter()
+                .position(|(op, words)| *op == Op::SetPipeline && words[0] == LAYER_DRAWS)
+                .unwrap();
+            assert!(copy_at < surfaces_at);
+            // The transparent render pass loads the multisampled targets, draws the surfaces,
+            // then the composite.
+            let (begin, inside) = holding(TRANSPARENT_DRAWS);
+            assert_eq!(
+                begin[8] & (pass_flags::CLEAR_COLOR | pass_flags::CLEAR_DEPTH),
+                0
+            );
+            let surfaces_at = inside
+                .iter()
+                .position(|(op, words)| *op == Op::SetPipeline && words[0] == TRANSPARENT_DRAWS)
+                .unwrap();
+            let composite_at = inside
+                .iter()
+                .position(|(op, words)| *op == Op::SetBindGroup && words[1] == first)
+                .unwrap();
+            assert!(surfaces_at < composite_at);
+            let composites = passes
+                .iter()
+                .flat_map(|(_, inside)| inside)
+                .filter(|(op, words)| *op == Op::SetBindGroup && words[1] == first)
+                .count();
+            assert_eq!(composites, 1);
+
+            // Unused again, the layer and its targets are gone.
+            set_step(&mut frames, |steps| &mut steps.single, None);
+            frames.sync(&views);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            assert!(!frames.features().single.declared());
+            assert_eq!(steps(&frames), without);
+        }
+
+        // A scene of one sample blends at one sample already: it never draws the layer, and asks
+        // for none of its pipelines.
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        frames.sync(&[View::default()]);
+        frames.set_transparent(true);
+        assert!(frames.single_targets(frames.scene_targets()).is_none());
+        set_step(&mut frames, |steps| &mut steps.single, Some(()));
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        assert!(
+            !pipelines
+                .keys()
+                .iter()
+                .any(|key| key.template == template::SINGLE_COMPOSITE)
+        );
+        let mut list = DrawList::with_capacity(8192);
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        assert!(!frames.features().single.draws());
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert!(!frames.features().single.declared());
+        assert!(!steps(&frames).iter().flatten().any(|pass| pass == PASS));
+    }
+}

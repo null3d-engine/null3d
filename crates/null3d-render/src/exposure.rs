@@ -496,6 +496,7 @@ impl Feature for ExposurePass {
         pipelines.all_built(ids.into_iter(), pipelines_built)
     }
 
+    #[optimize(size)]
     fn upload(
         &mut self,
         list: &mut DrawList,
@@ -573,6 +574,7 @@ impl FinalStep for ExposurePass {
 
     /// The histogram's compute pass, or the downsample's two render passes and the copy of the new
     /// texel into the stored one.
+    #[optimize(size)]
     fn record(&self, list: &mut DrawList) -> Result<(), RecordError> {
         let Some((meter, grid)) = self.current else {
             return Ok(());
@@ -654,6 +656,44 @@ pub(crate) fn grid_of(meter: Meter, corner: (u32, u32)) -> (u32, u32) {
     }
 }
 
+/// What the sketch and the quality settings ask of automatic exposure.
+#[derive(Debug, Default)]
+pub(crate) struct ExposureSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<AutoExposure>,
+    /// Its meter.
+    meter: Meter,
+}
+
+impl SceneSettings {
+    /// The automatic exposure's settings while it adapts: while the sketch turns it on and no debug
+    /// view draws.
+    pub fn auto_exposure(&self) -> Option<AutoExposure> {
+        self.exposure.asked.filter(|_| !self.debug_view.is_debug())
+    }
+
+    /// Turns automatic exposure on with its settings, or off with `None`, from the next recorded
+    /// frame on.
+    pub fn set_auto_exposure(&mut self, auto_exposure: Option<AutoExposure>) {
+        self.exposure.asked = auto_exposure;
+    }
+
+    /// Sets the meter of automatic exposure, which the quality settings set, from the next
+    /// recorded frame on.
+    pub fn set_exposure_meter(&mut self, meter: Meter) {
+        self.exposure.meter = meter;
+    }
+
+    /// What the meter of automatic exposure draws with in the frame, or `None` while it is off.
+    pub(crate) fn exposure_frame(&self) -> Option<ExposureFrame> {
+        Some(ExposureFrame {
+            settings: self.auto_exposure()?,
+            meter: self.exposure.meter,
+            seconds: self.clock[1],
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::graph::RenderScale;
@@ -712,12 +752,7 @@ mod tests {
         arena.begin_frame().unwrap();
         let mut pipelines = PipelineCache::default();
         pass.request_pipelines(&frame(meter), &mut pipelines, 0);
-        let input = StepInput {
-            canvas: (1920, 1080),
-            scale: RenderScale::FULL,
-            textures_made: false,
-            draws: true,
-        };
+        let input = StepInput::drawn((1920, 1080));
         pass.upload(&mut list, &mut arena, input, &frame(meter), 7)
             .unwrap();
         pass.record(&mut list).unwrap();
@@ -886,5 +921,159 @@ mod tests {
         assert!(histogram.contains(&format!("@workgroup_size({WORKGROUP}, {WORKGROUP})")));
         let downsample = include_str!("../../null3d-shaders/wgsl/exposure.wgsl");
         assert!(downsample.contains(&format!("{CELLS} x {CELLS} cells")));
+    }
+}
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::frame_graph::FrameGraph;
+    use crate::frame_graph::test_graph::{IDS, exposure_frame, frame_graph, set_steps_with, steps};
+    use crate::grading::Grading;
+    use crate::graph::RenderScale;
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    #[test]
+    fn the_exposure_meter_runs_before_the_final_pass_and_costs_nothing_while_off() {
+        use crate::exposure::Meter;
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 1).unwrap();
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let without = steps(&frames);
+        let keys = pipelines.keys().len();
+        let bound = frames.upload_bound();
+        let record = |frames: &mut FrameGraph, list: &mut DrawList| {
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            list.clear();
+            frames
+                .upload(
+                    list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            frames
+                .record(
+                    list,
+                    |_| [0.0; 4],
+                    |_| false,
+                    |_, _| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                    |_| Ok(()),
+                )
+                .unwrap();
+            null3d_gpu::drawlist::decode(list.words())
+                .map(|command| command.unwrap())
+                .map(|command| (command.op, command.operands.to_vec()))
+                .collect::<Vec<_>>()
+        };
+
+        // Off, the frame declares, asks for, uploads and records nothing of the meter, and the
+        // final pass binds the blank texel with its flag clear.
+        frames.features_mut().exposure.set(None);
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        assert_eq!(pipelines.keys().len(), keys);
+        assert_eq!(frames.upload_bound(), bound);
+        let commands = record(&mut frames, &mut list);
+        assert!(
+            !commands
+                .iter()
+                .any(|(op, _)| *op == Op::Dispatch || *op == Op::CopyTextureToTexture)
+        );
+        assert_eq!(steps(&frames), without);
+
+        // On, the histogram's compute pass runs just before the final pass's render pass, and the
+        // final pass binds the meter's texel at binding 12.
+        frames
+            .features_mut()
+            .exposure
+            .set(Some(exposure_frame(Meter::Histogram)));
+        assert!(
+            frames
+                .create_step_pipelines(&mut list, 2, BuildsAhead::default(), 1)
+                .unwrap()
+        );
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        assert!(
+            !frames.features().exposure.draws(),
+            "the meter waits for its pipelines"
+        );
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        assert!(frames.features().exposure.draws());
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(steps(&frames), without, "the plan stays as it was");
+        let commands = record(&mut frames, &mut list);
+        let place = |op: Op| commands.iter().rposition(|(o, _)| *o == op).unwrap();
+        let final_pass = commands
+            .iter()
+            .rposition(|(op, operands)| *op == Op::BeginRenderPass && operands[0] == 0)
+            .expect("the final pass draws into the canvas");
+        assert!(place(Op::Dispatch) < final_pass);
+        assert!(place(Op::EndComputePass) < final_pass);
+        let final_group = commands
+            .iter()
+            .find(|(op, operands)| {
+                *op == Op::CreateBindGroup && operands[0] == IDS.canvas.final_pass.group
+            })
+            .expect("the final pass's group");
+        let texel = final_group.1[3..]
+            .chunks(5)
+            .find(|entry| entry[0] == 12)
+            .expect("binding 12");
+        assert_eq!(texel[2], IDS.steps.exposure.texel);
+
+        // Off again, the final pass binds the blank texel.
+        frames.features_mut().exposure.set(None);
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        let commands = record(&mut frames, &mut list);
+        let final_group = commands
+            .iter()
+            .find(|(op, operands)| {
+                *op == Op::CreateBindGroup && operands[0] == IDS.canvas.final_pass.group
+            })
+            .expect("the final pass's group again");
+        let texel = final_group.1[3..]
+            .chunks(5)
+            .find(|entry| entry[0] == 12)
+            .expect("binding 12");
+        assert_eq!(texel[2], IDS.canvas.final_pass.blank_outline);
+        assert!(!commands.iter().any(|(op, _)| *op == Op::Dispatch));
+    }
+
+    #[test]
+    fn the_8_bit_path_meters_no_exposure() {
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
+        frames.sync(&[View::default()]);
+        set_steps_with(&mut frames, |settings| {
+            settings.set_auto_exposure(Some(crate::exposure::AutoExposure::default()));
+            settings.set_exposure_meter(crate::exposure::Meter::Downsample);
+        });
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 0, 0);
+        assert!(!frames.features().exposure.draws());
+        assert!(
+            pipelines.keys().is_empty()
+                || pipelines.keys().iter().all(|key| {
+                    key.template != null3d_gpu::drawlist::template::EXPOSURE_LUMINANCE
+                })
+        );
     }
 }

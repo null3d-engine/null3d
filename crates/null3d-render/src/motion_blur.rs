@@ -25,19 +25,44 @@
 //! still-camera accumulation's comparison leaves out the values that follow the frame's time.
 
 use null3d_core::handle::Handle;
+use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{
     DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
 };
+use null3d_gpu::pass_role::PassRole;
 
 use crate::bloom::bytes_of;
 use crate::camera::Mat4;
-use crate::frame::{RecordError, UploadArena, create_shared_objects};
-use crate::graph::{RenderScale, Size};
+use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
+use crate::frame_graph::{Declare, Planned, SCENE_DEPTH};
+use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
+use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
 use crate::motion::{IDENTITY, JumpTest};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::scope;
 use crate::taa::{self, LastView};
+use crate::triangle_pass::draw_triangle;
 use crate::view::MAX_VIEWS;
+
+/// The steps' passes, in order.
+pub(crate) const PASSES: [&str; STEPS] = [
+    "MotionBlurSetup",
+    "MotionBlurLongest",
+    "MotionBlurTiles",
+    "MotionBlurSpread",
+    "MotionBlurGather",
+];
+/// The target that each step creates.
+pub(crate) const TARGETS: [&str; STEPS] = [
+    "motionBlurStreaks",
+    "motionBlurLongest",
+    "motionBlurTiles",
+    "motionBlurSpread",
+    COLOR,
+];
+/// The gather's target, which the chain after it reads in place of the color before it.
+pub(crate) const COLOR: &str = "motionBlurColor";
 
 /// The steps: the setup, the two that keep the longest streaks, the spread and the gather.
 pub(crate) const STEPS: usize = 5;
@@ -350,74 +375,20 @@ pub(crate) struct MotionBlurPass {
     created: bool,
     /// The textures that the steps' bind groups read, or `None` before the first group exists.
     bound: Option<MotionBlurSources>,
+    /// The drawn corner of the setup's target in the frame that the steps last uploaded for.
+    size: (u32, u32),
+    /// The areas of the frame's image that the setup leaves out.
+    covered: Areas,
 }
 
+/// Areas of the canvas: for each its left and top texel, then its width and height. The count says
+/// how many of them the frame has.
+pub(crate) type Areas = ([[u32; 4]; MAX_VIEWS], usize);
+
 impl MotionBlurPass {
-    /// Motion blur's steps, with GPU objects from `ids`, for a scene of `samples`. They read the
-    /// depth's samples where `multisampled` says that the path has multisampled textures.
-    pub(crate) fn new(ids: MotionBlurIds, samples: u32, multisampled: bool) -> Self {
-        Self {
-            ids,
-            averaged: samples > 1,
-            multisampled: samples > 1 && multisampled,
-            pipelines: [None; STEPS],
-            created: false,
-            bound: None,
-        }
-    }
-
-    /// Bytes a frame may copy into its arena: the whole uniform buffer.
-    pub(crate) const UPLOAD_BYTES: usize = BUFFER_BYTES;
-
-    /// Asks `pipelines` for the steps' pipelines, once.
-    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache) {
-        for (step, slot) in self.pipelines.iter_mut().enumerate() {
-            if slot.is_none() {
-                *slot = Some(pipelines.id(pipeline(step, self.multisampled)));
-            }
-        }
-    }
-
-    /// The ids of the steps' pipelines that the pass asked for.
-    pub(crate) fn pipeline_ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.pipelines.iter().flatten().copied()
-    }
-
-    /// Makes the buffer and the sampler when the GPU lacks them, uploads the blocks for `frame`,
-    /// and binds the steps to `sources` when they changed or the frame
-    /// made the plan's textures again. Every frame uploads, because the shutter's share follows the
-    /// frame's time.
-    pub(crate) fn prepare(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-        size: ((u32, u32), RenderScale),
-        frame: MotionBlurFrame,
-        sources: MotionBlurSources,
-        textures_made: bool,
-    ) -> Result<(), RecordError> {
-        let ids = self.ids;
-        if !self.created {
-            create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
-            self.created = true;
-        }
-        let mut staged = [0u8; BUFFER_BYTES];
-        let shutter = std::mem::offset_of!(Block, shutter);
-        for (step, bytes) in staged.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
-            let block = block(step, size, &frame, self.averaged);
-            bytes[..std::mem::size_of::<Block>()].copy_from_slice(bytes_of(&block));
-        }
-        let timed = std::array::from_fn::<_, STEPS, _>(|step| {
-            let start = step * BLOCK + shutter;
-            start..start + std::mem::size_of::<[f32; 4]>()
-        });
-        let (at, bytes) = arena.push_masked(&staged, &timed)?;
-        list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
-        if textures_made || self.bound != Some(sources) {
-            self.bind(list, sources)?;
-            self.bound = Some(sources);
-        }
-        Ok(())
+    /// Gives the steps the areas where other views lie over the camera's image in this frame.
+    pub(crate) fn cover(&mut self, areas: Areas) {
+        self.covered = areas;
     }
 
     /// Records each step's bind group: the setup reads the motion and the depth, each reducing step
@@ -479,54 +450,168 @@ impl MotionBlurPass {
         }
         Ok(())
     }
+}
 
-    /// Records step `step` inside the render pass that the render graph began into its target,
-    /// which also limits it to the drawn corner of `size` texels. The setup leaves out `covered`, the
-    /// areas where other views lie over the camera's image: its target clears to zeros, a still
-    /// surface in front of everything. So those views stay as they are, and no streak reaches them.
-    pub(crate) fn record(
+impl Feature for MotionBlurPass {
+    /// The whole uniform buffer.
+    const UPLOAD_BYTES: usize = BUFFER_BYTES;
+    type Ids = MotionBlurIds;
+    type Frame = MotionBlurFrame;
+    type Sources = MotionBlurSources;
+
+    fn new(ids: MotionBlurIds, device: StepDevice) -> Self {
+        Self {
+            ids,
+            averaged: device.scene_samples > 1,
+            multisampled: device.depth_samples() > 1,
+            pipelines: [None; STEPS],
+            created: false,
+            bound: None,
+            size: (1, 1),
+            covered: ([[0; 4]; MAX_VIEWS], 0),
+        }
+    }
+
+    fn frame(_settings: &SceneSettings, view: &StepView<'_>) -> Option<MotionBlurFrame> {
+        view.motion_blur
+    }
+
+    #[optimize(size)]
+    fn sources(textures: &Planned<'_>) -> MotionBlurSources {
+        MotionBlurSources {
+            color: textures.focused_color(),
+            depth: textures.id(SCENE_DEPTH),
+            motion: textures.motion(),
+            streaks: std::array::from_fn(|step| textures.id(TARGETS[step])),
+        }
+    }
+
+    #[optimize(size)]
+    fn request_pipelines(
+        &mut self,
+        _frame: &MotionBlurFrame,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let multisampled = self.multisampled;
+        for (step, slot) in self.pipelines.iter_mut().enumerate() {
+            slot.get_or_insert_with(|| pipelines.id(pipeline(step, multisampled)));
+        }
+        pipelines.all_built(self.pipelines.into_iter().flatten(), pipelines_built)
+    }
+
+    /// Every frame uploads the blocks, because the shutter's share follows the frame's time.
+    #[optimize(size)]
+    fn upload(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        input: StepInput,
+        frame: &MotionBlurFrame,
+        sources: MotionBlurSources,
+    ) -> Result<(), RecordError> {
+        let ids = self.ids;
+        let size = (input.canvas, input.scale);
+        self.size = Size::Full.viewport(input.canvas, input.scale);
+        if !self.created {
+            create_shared_objects(list, (ids.buffer, BUFFER_BYTES as u32), ids.sampler)?;
+            self.created = true;
+        }
+        let mut staged = [0u8; BUFFER_BYTES];
+        let shutter = std::mem::offset_of!(Block, shutter);
+        for (step, bytes) in staged.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
+            let block = block(step, size, frame, self.averaged);
+            bytes[..std::mem::size_of::<Block>()].copy_from_slice(bytes_of(&block));
+        }
+        let timed = std::array::from_fn::<_, STEPS, _>(|step| {
+            let start = step * BLOCK + shutter;
+            start..start + std::mem::size_of::<[f32; 4]>()
+        });
+        let (at, bytes) = arena.push_masked(&staged, &timed)?;
+        list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
+        if input.textures_made || self.bound != Some(sources) {
+            self.bind(list, sources)?;
+            self.bound = Some(sources);
+        }
+        Ok(())
+    }
+
+    fn reset_gpu(&mut self) {
+        self.forget_sources();
+        self.created = false;
+    }
+
+    fn forget_sources(&mut self) {
+        self.bound = None;
+    }
+}
+
+impl FrameStep for MotionBlurPass {
+    const ID: StepId = StepId::MotionBlur;
+
+    /// A longer streak needs wider tiles, whose targets have another size.
+    fn layout(frame: &MotionBlurFrame) -> u32 {
+        u32::from(frame.halvings)
+    }
+
+    /// The setup reads the scene's depth and the motion target, each step after it the target
+    /// before it, and the gather the scene's color as the lens leaves it, the streaks and the tiles.
+    #[optimize(size)]
+    fn declare(frame: &MotionBlurFrame, graph: &mut Declare<'_>) {
+        if graph.camera_size().is_none() {
+            return;
+        }
+        for (step, name) in PASSES.into_iter().enumerate() {
+            let pass =
+                Pass::new(name, PassKind::Fullscreen).size(target_size(step, frame.halvings));
+            let pass = match step {
+                0 => graph.reads_motion(pass.reads(SCENE_DEPTH)),
+                1..=3 => pass.reads(TARGETS[step - 1]),
+                _ => pass
+                    .reads(graph.focused_color())
+                    .reads(TARGETS[0])
+                    .reads(TARGETS[3]),
+            };
+            graph.add(pass.creates(TARGETS[step], Target::color(FORMAT)));
+        }
+    }
+
+    /// The streaks start from zeros, a still surface in front of everything.
+    fn starts_empty(_pass: u8) -> bool {
+        true
+    }
+
+    /// The setup leaves out the areas where other views lie over the camera's image: its target
+    /// starts from zeros, so those views stay as they are, and no streak reaches them.
+    #[optimize(size)]
+    fn record(
         &self,
         list: &mut DrawList,
-        step: usize,
-        size: (u32, u32),
-        covered: impl Iterator<Item = [u32; 4]>,
+        pass: u8,
+        _builder: BuilderPart<'_>,
     ) -> Result<(), RecordError> {
+        let step = usize::from(pass);
         let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
+        let group = self.ids.first_group + u32::from(pass);
+        let (mut areas, count) = self.covered;
+        if step != 0 || count == 0 {
+            return draw_triangle(list, pipeline, group);
+        }
         list.push(Op::SetPipeline, &[pipeline])?;
-        list.push(
-            Op::SetBindGroup,
-            &[0, self.ids.first_group + step as u32, 0],
-        )?;
-        let mut areas = [[0; 4]; MAX_VIEWS];
-        let mut count = 0;
-        if step == 0 {
-            for (area, covers) in areas.iter_mut().zip(covered) {
-                *area = covers;
-                count += 1;
-            }
-        }
-        if count == 0 {
-            list.push(Op::Draw, &[3, 1, 0, 0])?;
-            return Ok(());
-        }
-        for_each_uncovered(size, &mut areas[..count], |area| {
+        list.push(Op::SetBindGroup, &[0, group, 0])?;
+        for_each_uncovered(self.size, &mut areas[..count], |area| {
             list.push(Op::SetScissor, &area)?;
             list.push(Op::Draw, &[3, 1, 0, 0])
         })?;
         Ok(())
     }
 
-    /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
-    /// replaced the GPU. The pipelines keep their ids, which the cache creates again.
-    pub(crate) fn reset_gpu(&mut self) {
-        self.forget_sources();
-        self.created = false;
+    fn label(pass: u8) -> (PassRole, u32) {
+        (PassRole::MotionBlur, u32::from(pass))
     }
 
-    /// Forgets the textures that the bind groups name, as the frame made the plan's textures again.
-    /// A pass that sits out that frame then binds the new ones at its next draw.
-    pub(crate) fn forget_sources(&mut self) {
-        self.bound = None;
+    fn scope(pass: u8) -> u32 {
+        scope::of(scope::MOTION_BLUR, u32::from(pass))
     }
 }
 
@@ -575,6 +660,7 @@ fn for_each_uncovered<E>(
 
 /// The block of step `step` for a canvas at a render scale. `averaged` says that a texel
 /// of the motion target averages several samples.
+#[optimize(size)]
 fn block(
     step: usize,
     (canvas, scale): ((u32, u32), RenderScale),
@@ -621,6 +707,94 @@ fn block(
         depth: crate::dof::depth_terms(&frame.inverse_projection),
         reproject: frame.reproject,
         shutter: [frame.open, 0.0, 0.0, 0.0],
+    }
+}
+
+/// What the sketch and the quality settings ask of motion blur, and what the camera saw.
+#[derive(Debug)]
+pub(crate) struct MotionBlurSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<MotionBlur>,
+    /// The taps of its gather, or 0 for none.
+    samples: u32,
+    /// What the camera saw in the last recorded frame.
+    history: BlurHistory,
+}
+
+impl Default for MotionBlurSettings {
+    fn default() -> Self {
+        Self {
+            asked: None,
+            samples: SAMPLE_COUNTS[1],
+            history: BlurHistory::default(),
+        }
+    }
+}
+
+impl MotionBlurSettings {
+    /// Forgets what the camera saw, so the next recorded frame draws no motion blur.
+    pub(crate) fn cut(&mut self) {
+        self.history.forget();
+    }
+}
+
+impl SceneSettings {
+    /// Motion blur's settings while it draws: while the sketch turns it on, its gather has taps, and
+    /// no debug view draws.
+    pub fn motion_blur(&self) -> Option<MotionBlur> {
+        self.motion_blur
+            .asked
+            .filter(|_| self.motion_blur.samples > 0 && !self.debug_view.is_debug())
+    }
+
+    /// Turns motion blur on with its settings, or off with `None`, from the next recorded frame on.
+    pub fn set_motion_blur(&mut self, blur: Option<MotionBlur>) {
+        self.motion_blur.asked = blur;
+    }
+
+    /// Sets the taps of motion blur's gather, one of [`SAMPLE_COUNTS`] or 0, which
+    /// draws none, from the next recorded frame on. A count above 0 changes only the gather's block,
+    /// so it makes no GPU object.
+    pub fn set_motion_blur_samples(&mut self, samples: u32) {
+        self.motion_blur.samples = samples;
+    }
+
+    /// What motion blur draws with in this frame of `scene`'s positions of `parity`, for the
+    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
+    /// It keeps what the camera sees for the next frame. Call it once per recorded frame, before
+    /// the camera's view takes the offset of temporal anti-aliasing.
+    pub(crate) fn motion_blur_frame(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+    ) -> Option<MotionBlurFrame> {
+        let Some(blur) = self.motion_blur() else {
+            self.motion_blur.history.forget();
+            return None;
+        };
+        let (_, inverse_projection) = self.camera_projection(canvas)?;
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let view = self.views.first()?;
+        let (object, _) = view.camera()?;
+        let camera = view.transform(scene, parity, aspect)?;
+        let seconds = self.clock[1];
+        let reproject = self.motion_blur.history.advance(
+            object,
+            &camera.view_proj,
+            camera.cell.absolute(),
+            [2, 6, 10].map(|k| -camera.view[k]),
+            [camera.projection[0], camera.projection[5]],
+            seconds,
+        );
+        Some(MotionBlurFrame::new(
+            blur,
+            self.motion_blur.samples,
+            canvas,
+            inverse_projection,
+            reproject,
+            seconds,
+        ))
     }
 }
 
@@ -869,13 +1043,12 @@ mod tests {
             let mut list = DrawList::with_capacity(4096);
             let mut arena = UploadArena::default();
             arena.begin_frame().unwrap();
-            pass.prepare(
+            pass.upload(
                 &mut list,
                 &mut arena,
-                ((1920, 1080), RenderScale::FULL),
-                frame,
+                StepInput::drawn((1920, 1080)),
+                &frame,
                 sources,
-                false,
             )
             .unwrap();
             // The values that follow the frame's time do not end a still view's rest.
@@ -885,11 +1058,11 @@ mod tests {
                 .map(|c| (c.op, c.operands.to_vec()))
                 .collect::<Vec<_>>()
         };
-        for (multisampled, setup) in [
-            (true, bind_layout::EFFECT_DEPTH_MS),
-            (false, bind_layout::EFFECT),
+        for (device, setup) in [
+            (StepDevice::webgpu(4), bind_layout::EFFECT_DEPTH_MS),
+            (StepDevice::webgl2(4), bind_layout::EFFECT),
         ] {
-            let mut pass = MotionBlurPass::new(ids, 4, multisampled);
+            let mut pass = MotionBlurPass::new(ids, device);
             let layouts: Vec<u32> = record(&mut pass, frame())
                 .into_iter()
                 .filter(|(op, _)| *op == Op::CreateBindGroup)
@@ -904,6 +1077,123 @@ mod tests {
                 .map(|(op, _)| op)
                 .collect();
             assert_eq!(ops, [Op::WriteBuffer]);
+        }
+    }
+}
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use crate::bloom::{BLOOM_DOWN, ChainFrame};
+    use crate::capsule::Capsules;
+    use crate::dof::{self, DOF_COLOR};
+    use crate::frame_graph::test_graph::{
+        IDS, dof_frame, frame_graph, operands, set_bloom, set_dof, set_step, steps,
+    };
+    use crate::frame_graph::{FrameGraph, MOTION_PASS};
+    use crate::grading::Grading;
+    use crate::motion;
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    /// What a frame draws motion blur with, for a canvas 720 pixels high.
+    fn blur_frame(max_blur: f32) -> MotionBlurFrame {
+        MotionBlurFrame::new(
+            MotionBlur {
+                max_blur,
+                ..MotionBlur::default()
+            },
+            10,
+            (1280, 720),
+            motion::IDENTITY,
+            Some(motion::IDENTITY),
+            1.0 / 60.0,
+        )
+    }
+
+    #[test]
+    fn motion_blur_runs_after_the_lens_and_before_bloom_and_costs_nothing_while_off() {
+        let canvas = (1280, 720);
+        for (gpu_culling, draws_motion) in [(true, true), (false, true), (false, false)] {
+            let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, gpu_culling, false);
+            frames.allow_motion(draws_motion, draws_motion);
+            set_dof(&mut frames, Some(dof_frame()));
+            set_bloom(&mut frames, Some(ChainFrame::default()));
+            frames.sync(&[View::default()]);
+            let mut list = DrawList::with_capacity(8192);
+            let mut pipelines = PipelineCache::default();
+            let mut draw = |frames: &mut FrameGraph, frame: u32| -> Vec<String> {
+                frames.request_pipelines(&mut pipelines, frame - 1, frame - 1);
+                pipelines.create_new(&mut list, frame).unwrap();
+                frames.sync(&[View::default()]);
+                list.clear();
+                frames
+                    .prepare(&mut list, canvas, RenderScale::FULL)
+                    .unwrap();
+                steps(frames).into_iter().flatten().collect()
+            };
+            draw(&mut frames, 1);
+            let without = draw(&mut frames, 2);
+            let textures = frames.graph().plan().unwrap().textures().len();
+            assert!(!without.iter().any(|name| name.starts_with("Motion")));
+
+            set_step(
+                &mut frames,
+                |steps| &mut steps.motion_blur,
+                Some(blur_frame(0.05)),
+            );
+            assert_eq!(draw(&mut frames, 3), without, "it waits for its pipelines");
+            let names = draw(&mut frames, 4);
+            let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+            for step in 1..STEPS {
+                assert!(place(PASSES[step - 1]) < place(PASSES[step]));
+            }
+            assert!(place(dof::PASSES[3]) < place(PASSES[0]));
+            assert!(place(PASSES[4]) < place(BLOOM_DOWN[0]));
+            assert_eq!(frames.color_output(), COLOR);
+            assert_eq!(frames.focused_output(), DOF_COLOR);
+            // A device that draws no motion target blurs the camera's motion alone.
+            assert_eq!(frames.motion_draws(), draws_motion);
+            assert_eq!(names.iter().any(|name| name == MOTION_PASS), draws_motion);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            let mut uploads = DrawList::with_capacity(8192);
+            frames
+                .upload(
+                    &mut uploads,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            let setup = operands(&uploads, Op::CreateBindGroup)
+                .into_iter()
+                .find(|group| group[0] == IDS.steps.motion_blur.first_group)
+                .unwrap();
+            assert_eq!(setup[10] == IDS.motion.blank, !draws_motion, "{setup:?}");
+
+            // A moving camera declares nothing, and a longer streak needs wider tiles.
+            let compiles = frames.graph().compiles();
+            let mut moved = blur_frame(0.05);
+            moved.reproject[12] = 0.1;
+            set_step(&mut frames, |steps| &mut steps.motion_blur, Some(moved));
+            draw(&mut frames, 5);
+            assert_eq!(frames.graph().compiles(), compiles);
+            set_step(
+                &mut frames,
+                |steps| &mut steps.motion_blur,
+                Some(blur_frame(0.2)),
+            );
+            draw(&mut frames, 6);
+            assert_eq!(frames.graph().compiles(), compiles + 1);
+
+            set_step(&mut frames, |steps| &mut steps.motion_blur, None);
+            assert_eq!(draw(&mut frames, 7), without);
+            assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
         }
     }
 }

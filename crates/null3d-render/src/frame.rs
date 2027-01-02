@@ -33,30 +33,28 @@ use null3d_gpu::drawlist::{
     template, vertex,
 };
 
-use crate::ao::{self, Ao, Contact};
+use crate::ao::AoSettings;
 use crate::background::{Background, BackgroundSource, SkyLayer};
-use crate::bloom::{Bloom, ChainFrame};
-use crate::bounce::{self, Bounce, BounceFrame};
-use crate::camera::{Lens, Mat4, multiply};
+use crate::bloom::BloomSettings;
+use crate::bounce::BounceSettings;
+use crate::camera::{Lens, Mat4};
 use crate::capsule::Capsules;
 use crate::caster_shapes::{CasterShapes, Reshaped, ReshapedCasters, Shape};
-use crate::cloud_history::{
-    CloudFrame, CloudHistoryState, CloudSource, CloudView, HISTORIES, MIRRORS, MirrorClouds,
-    MirrorHistory, REFERENCE_FRAMES, REFERENCE_STEPS, SETTLED_FRAMES,
-};
+use crate::cloud_history::CloudSettings;
 use crate::cloud_shadow::CloudShadows;
 use crate::clouded_light::{scattered_in, sky_left, sun_left};
 use crate::debug_lines::DebugLines;
 use crate::debug_view::{self, DebugView, LightMapUse, RowSwitches};
-use crate::dof::{self, Dof, DofFrame};
-use crate::effects::{EFFECT_FLOATS, Effect, EffectJoins, EffectMaps, MAX_EFFECTS, MAX_TEXTURES};
+use crate::dof::DofSettings;
+use crate::effects::{EFFECT_FLOATS, EffectMaps, EffectSettings, MAX_TEXTURES};
 use crate::environment::{Environment, EnvironmentUniform};
-use crate::exposure::{AutoExposure, ExposureFrame, Meter};
+use crate::exposure::ExposureSettings;
 use crate::feature_instances::FeatureInstanceTable;
 use crate::fog::{self, Fog};
-use crate::fog_volume::{self, FogVolumeFrame, LocalFogSet, Volumetric};
+use crate::fog_volume::FogVolumeSettings;
 use crate::frame_data::{FrameUniform, normalized_direction};
-use crate::grading::{Grading, Lut, Vignette};
+use crate::frame_step::StepView;
+use crate::grading::GradingSettings;
 use crate::graph::{GraphError, RenderScale};
 use crate::land_shadow::{HeightMap, LandShadow};
 use crate::levels::{LevelError, LevelSet, Levels};
@@ -69,7 +67,7 @@ use crate::materials::{
 };
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
 use crate::motion;
-use crate::motion_blur::{self, BlurHistory, MotionBlur, MotionBlurFrame};
+use crate::motion_blur::MotionBlurSettings;
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
@@ -86,11 +84,12 @@ use crate::shadows::{
 };
 use crate::sight::{Ground, Looker, Sight, SurfaceBox};
 use crate::sky_maps::{MapSky, SkyMaps};
-use crate::ssr::{self, Ssr, TraceFrame};
+use crate::sorted::SortedNeeds;
+use crate::ssr::SsrSettings;
 use crate::still_shadows::{Picks, StillMaps, StillShadows};
-use crate::subsurface::{self, SubsurfaceFrame};
+use crate::subsurface;
 use crate::switches::{Builds, ObjectBuilds, ObjectShading, Switches};
-use crate::taa::{self, LastView, Taa, TaaFrame};
+use crate::taa::{self, TaaSettings};
 use crate::textures::TextureStore;
 use crate::textures::budget::NeedView;
 use crate::vertex_draws::VertexDrawTable;
@@ -1048,7 +1047,7 @@ impl UploadArena {
         // jitter, the motion block two more, and each step of motion blur one: room for them here
         // keeps a frame from growing the list while it records.
         self.volatile
-            .try_reserve_exact(2 * (crate::view::MAX_VIEW_IDS + 1) + motion_blur::STEPS)
+            .try_reserve_exact(2 * (crate::view::MAX_VIEW_IDS + 1) + crate::motion_blur::STEPS)
             .map_err(|_| RecordError::OutOfMemory { bytes: 0 })
     }
 
@@ -1528,26 +1527,26 @@ pub(crate) enum MaterialStorage {
 
 /// The lights, the background and the fog.
 #[derive(Clone, Copy, Debug)]
-struct Lighting {
-    sun_direction: [f32; 4],
-    sun_color: [f32; 4],
+pub(crate) struct Lighting {
+    pub(crate) sun_direction: [f32; 4],
+    pub(crate) sun_color: [f32; 4],
     /// The directional lights after the main one, which cast no shadows: each one's travel
     /// direction and its exposed color. Their count is the sun color's fourth float.
-    fill_direction: [[f32; 4]; MAX_FILL_DIRECTIONAL_LIGHTS],
-    fill_color: [[f32; 4]; MAX_FILL_DIRECTIONAL_LIGHTS],
-    ambient: [f32; 4],
+    pub(crate) fill_direction: [[f32; 4]; MAX_FILL_DIRECTIONAL_LIGHTS],
+    pub(crate) fill_color: [[f32; 4]; MAX_FILL_DIRECTIONAL_LIGHTS],
+    pub(crate) ambient: [f32; 4],
     /// The light that the hemisphere lights add along each world axis, as the frame's uniform
     /// holds it.
-    hemisphere: [[f32; 4]; 3],
+    pub(crate) hemisphere: [[f32; 4]; 3],
     /// The main directional light's shadows, or `None` when it casts none.
-    sun_shadow: Option<SunShadow>,
+    pub(crate) sun_shadow: Option<SunShadow>,
     /// The shadow distance held by the automatic ladder while the sun names none, in meters, or 0
     /// before the first frame that resolved it.
-    auto_shadow_distance: f32,
-    shadow_quality: ShadowQuality,
+    pub(crate) auto_shadow_distance: f32,
+    pub(crate) shadow_quality: ShadowQuality,
     /// Linear background color, or `None` before the sketch sets one.
-    background: Option<[f32; 3]>,
-    fog: Option<Fog>,
+    pub(crate) background: Option<[f32; 3]>,
+    pub(crate) fog: Option<Fog>,
 }
 
 /// How frames reach the canvas, fixed when the builder starts: the target that scene passes draw
@@ -1610,7 +1609,7 @@ struct AerialCache {
 pub struct SceneSettings {
     meshes: MeshStorage,
     materials: MaterialTable,
-    textures: TextureStore,
+    pub(crate) textures: TextureStore,
     /// The bind group of each material's maps, by material id, for the standard materials with a
     /// live map and the custom materials with textures, and 0 for the others.
     map_groups: Vec<u32>,
@@ -1627,25 +1626,17 @@ pub struct SceneSettings {
     sky_light_buffers: u32,
     /// The control slot that a capture raises once its coefficients are in engine memory.
     sky_light_slot: u32,
-    /// The page's run of the bounce light's measure and the control slot that a count raises, while
-    /// the page measures.
-    bounce_measure: Option<(u32, u32)>,
     /// The CPU model of the physical sky's air, once the scene drew a physical sky.
     air: Option<AirModel>,
     /// The surfaces that show each mirror, and the ground that may hide them.
     sight: Sight,
     /// True while the quality settings draw the physical sky, else the analytic sky stands in.
     physical_sky: bool,
-    /// The steps of each ray of the sky's volumetric cloud tier, which the quality settings set: 0
-    /// draws the flat layer.
-    cloud_steps: u32,
     /// True while the physical sky's tables and the cloud noise field stay on the GPU in frames that
     /// draw neither.
     keep_sky_tiers: bool,
     /// Whether the frame builds another preset ahead, and whether such builds stall the frames.
     builds_ahead: BuildsAhead,
-    /// True while the clouds draw with the reference march.
-    cloud_reference: bool,
     /// True while each camera view draws a depth prepass before its opaque pass, which the
     /// quality settings set. Ambient occlusion, contact shadows, the bounce light and screen-space
     /// reflections still draw it while they run, as they read its depth.
@@ -1666,12 +1657,12 @@ pub struct SceneSettings {
     /// generation that it belongs to, for a fog that takes the sky's color.
     haze: Option<([f32; 3], u32)>,
     /// The views, the camera's first.
-    views: Vec<View>,
+    pub(crate) views: Vec<View>,
     /// The names that each view gives the render graph, by view.
     view_names: Vec<ViewNames>,
     /// The compute passes that the settings took so far, which numbers each.
     passes_added: u32,
-    lighting: Lighting,
+    pub(crate) lighting: Lighting,
     /// Which shadow cascades draw in each frame, and what the shadow map's layers hold.
     shadow_schedule: CascadeSchedule,
     /// True while the last frame with shadows drew soft edges.
@@ -1682,15 +1673,11 @@ pub struct SceneSettings {
     moving_casters: MovingCasters,
     /// The kept maps of the casters that do not.
     still_shadows: StillShadows,
-    canvas: CanvasOutput,
+    pub(crate) canvas: CanvasOutput,
     /// The canvas size and render scale of the last recorded frame, which a region read checks
     /// against.
     last_canvas: Option<((u32, u32), RenderScale)>,
-    output: Output,
-    /// Bloom's settings while the sketch turns it on.
-    bloom: Option<Bloom>,
-    /// The size of bloom's base, which the quality settings set, and the governor's halvings of it.
-    bloom_chain: ChainFrame,
+    pub(crate) output: Output,
     /// The most morph weights of each object that a builder whose vertex shaders morph keeps.
     morph_cap: u32,
     /// The pick that the next recorded frame draws, until that frame copies its ids back into
@@ -1698,107 +1685,60 @@ pub struct SceneSettings {
     pick: Option<crate::pick::PickRequest>,
     /// The read of a compute pass's texture that the next recorded frame copies.
     pass_read: Option<crate::readback::PassRead>,
-    /// Ambient occlusion's settings while the sketch turns it on.
-    ao: Option<Ao>,
-    /// The size of ambient occlusion's targets, as a share of the render size each way, which the
-    /// quality settings set: 0 draws none.
-    ao_scale: f32,
-    /// The steps of each march of the main directional light's contact shadows, which the quality
-    /// settings set: 0 draws none.
-    contact_steps: u32,
     /// Capsule shadows' strength: how much of the ambient light a capsule hides at most, from 0 to
     /// 1, where 0 draws none.
-    capsule_strength: f32,
-    /// Depth of field's settings while the sketch turns it on.
-    dof: Option<Dof>,
-    /// The taps of depth of field's gather, which the quality settings set.
-    dof_taps: u32,
-    /// Motion blur's settings while the sketch turns it on.
-    motion_blur: Option<MotionBlur>,
-    /// The taps of motion blur's gather, which the quality settings set: 0 draws none.
-    motion_blur_samples: u32,
-    /// What the camera saw in the last frame that motion blur drew.
-    blur_history: BlurHistory,
+    pub(crate) capsule_strength: f32,
+    /// Bloom and its chain.
+    pub(crate) bloom: BloomSettings,
+    /// Ambient occlusion, and the contact shadows that its steps march.
+    pub(crate) ao: AoSettings,
+    /// Depth of field.
+    pub(crate) dof: DofSettings,
+    /// Motion blur.
+    pub(crate) motion_blur: MotionBlurSettings,
+    /// Screen-space reflections.
+    pub(crate) ssr: SsrSettings,
+    /// Screen-space bounce light.
+    pub(crate) bounce: BounceSettings,
+    /// Automatic exposure.
+    pub(crate) exposure: ExposureSettings,
+    /// The volumetric fog.
+    pub(crate) fog_volume: FogVolumeSettings,
+    /// Temporal anti-aliasing.
+    pub(crate) taa: TaaSettings,
+    /// The volumetric clouds.
+    pub(crate) clouds: CloudSettings,
+    /// The custom effects.
+    pub(crate) effects: EffectSettings,
+    /// The color grading, the vignette and the sharpening.
+    pub(crate) grading: GradingSettings,
     /// The taps of each step of the subsurface blur, which the quality settings set: 0 draws none.
-    subsurface_taps: u32,
-    /// Screen-space reflections' settings while the sketch turns them on.
-    ssr: Option<Ssr>,
-    /// The size of screen-space reflections' grid, as a share of the render size each way, which
-    /// the quality settings set: 0 draws none.
-    ssr_scale: f32,
-    /// The most steps of screen-space reflections' march, which the quality settings set.
-    ssr_steps: u32,
-    /// The rays that each texel of screen-space bounce light gathers, which the quality settings
-    /// set: 0 draws none.
-    bounce_rays: u32,
-    /// The automatic exposure's settings while the sketch turns it on.
-    auto_exposure: Option<AutoExposure>,
-    /// The meter of automatic exposure, which the quality settings set.
-    exposure_meter: Meter,
+    pub(crate) subsurface_taps: u32,
     /// Local exposure's settings, or `None` while the sketch keeps it off.
-    local_exposure: Option<LocalExposure>,
-    /// The volumetric fog's settings while the sketch turns it on.
-    fog_volume: Option<Volumetric>,
-    /// The scene's local fog volumes, which the volumetric fog reads inside them.
-    fog_local_volumes: LocalFogSet,
-    /// The slices of the volumetric fog's grid, which the quality settings set: 0 draws none.
-    fog_slices: u32,
-    /// The governor's halvings of the slices that a frame draws.
-    fog_halvings: u32,
-    /// Temporal anti-aliasing's settings while the sketch turns it on (a prototype).
-    taa: Option<Taa>,
-    /// What the camera saw in the last frame that temporal anti-aliasing drew.
-    taa_last: Option<LastView>,
-    /// The camera's offset in this frame, in pixels, while temporal anti-aliasing draws.
-    taa_jitter: [f32; 2],
-    /// The frames that temporal anti-aliasing has resolved since it turned on, which keep its
-    /// history out of the frame until both halves hold a frame.
-    taa_frames: u32,
-    /// The exposure that the last frame that temporal anti-aliasing drew resolved at.
-    taa_exposure: f32,
-    /// How much the camera's cloud history holds from frame to frame.
-    clouds: CloudHistoryState,
-    /// The clouds of the frame and the frames that a history of them averages, while the camera
-    /// keeps a history: the mirrors show the same clouds.
-    cloud_source: Option<(CloudSource, u32)>,
-    /// How much the mirrors' cloud histories hold from frame to frame.
-    mirror_clouds: [MirrorHistory; MIRRORS],
-    /// The color grading table while the sketch sets one.
-    lut: Option<Lut>,
-    /// The built-in grading table's texture while the sketch sets grading values. A job worker
-    /// baked the values into it.
-    grade: Option<Handle>,
-    /// The vignette while the sketch turns it on.
-    vignette: Option<Vignette>,
-    /// The sharpening's strength while the sketch turns it on, from 0 for off to 1 for the most.
-    sharpen: Option<f32>,
+    pub(crate) local_exposure: Option<LocalExposure>,
     /// The scene's environment while the sketch sets one.
     environment: Option<Environment>,
     /// The scene's light probe grid while the sketch sets one.
-    probe_grid: Option<ProbeGrid>,
+    pub(crate) probe_grid: Option<ProbeGrid>,
     /// The environment maps of the scene's sky.
-    sky_maps: SkyMaps,
+    pub(crate) sky_maps: SkyMaps,
     /// The scene's reflection probes.
-    probes: Probes,
+    pub(crate) probes: Probes,
     /// The six capture views of reflection probes, by face, while the scene has a probe.
     probe_views: Option<[ViewId; 6]>,
     /// The frame whose probe capture the views were set up for.
     probe_frame: Option<u32>,
     /// The outline's settings while the sketch turns it on.
-    outline: Option<Outline>,
-    /// The sketch's custom effects, in the order they run.
-    effects: Vec<Effect>,
-    /// How the sketch joins its effects into groups and folds them into the final pass.
-    effect_joins: EffectJoins,
+    pub(crate) outline: Option<Outline>,
     /// The first template of the sketch's custom tone curve, while it sets one.
     tone_curve: Option<u32>,
     /// The sketch time in seconds, the seconds since the frame before, and the frame's number as
     /// the bits of a `u32`, as the frame uniform holds them.
-    clock: [f32; 4],
+    pub(crate) clock: [f32; 4],
     /// True when the render scale may drop below the whole canvas.
     render_scaling: bool,
     /// Device pixels per CSS pixel, which size sprites given in pixels of the screen.
-    pixel_ratio: f32,
+    pub(crate) pixel_ratio: f32,
     /// How the point and spot lights' shadow atlas is set up.
     tiles: TileSettings,
     /// The GPU bytes that the shadow maps may take, or 0 for no limit.
@@ -1806,7 +1746,7 @@ pub struct SceneSettings {
     /// The sides that the last frame's shadow maps drew at under that limit.
     shadow_fit: ShadowFit,
     /// The materials' shading, or a debug view in its place.
-    debug_view: DebugView,
+    pub(crate) debug_view: DebugView,
     /// What the debug switches force in the material rows that the GPU reads.
     row_switches: RowSwitches,
     /// The copy of the changed material rows with the switches' values, while a switch forces one.
@@ -1842,7 +1782,7 @@ pub struct SceneSettings {
     /// The area lights' tables and the lights' images, and their texture's state.
     light_tables: LightTables,
     /// How the sky's clouds shade the scene, or none while they cast no shadows.
-    cloud_shadows: Option<CloudShadows>,
+    pub(crate) cloud_shadows: Option<CloudShadows>,
     /// The height map of the terrain's far sun shadow.
     land_shadow: LandShadow,
     /// The builds that the opaque objects draw with, and the ones that the settings want.
@@ -1968,14 +1908,11 @@ impl SceneSettings {
             star_map: None,
             sky_light_buffers: 0,
             sky_light_slot: 0,
-            bounce_measure: None,
             air: None,
             sight: Sight::default(),
             physical_sky: true,
-            cloud_steps: 0,
             keep_sky_tiers: false,
             builds_ahead: BuildsAhead::default(),
-            cloud_reference: false,
             depth_prepass: false,
             mirror_prepass: false,
             stand_in: None,
@@ -2007,45 +1944,25 @@ impl SceneSettings {
             canvas,
             last_canvas: None,
             output: Output::default(),
-            bloom: None,
-            bloom_chain: ChainFrame::default(),
             morph_cap: u32::MAX,
             still: crate::still::Still::default(),
             still_enabled: true,
             lists_fades: false,
-            ao: None,
-            ao_scale: ao::MAX_SCALE,
-            contact_steps: 0,
             capsule_strength: crate::capsule::DEFAULT_STRENGTH,
-            dof: None,
-            dof_taps: dof::TAP_COUNTS[1],
-            motion_blur: None,
-            motion_blur_samples: motion_blur::SAMPLE_COUNTS[1],
-            blur_history: BlurHistory::default(),
+            bloom: BloomSettings::default(),
+            ao: AoSettings::default(),
+            dof: DofSettings::default(),
+            motion_blur: MotionBlurSettings::default(),
+            ssr: SsrSettings::default(),
+            bounce: BounceSettings::default(),
+            exposure: ExposureSettings::default(),
+            fog_volume: FogVolumeSettings::default(),
+            taa: TaaSettings::default(),
+            clouds: CloudSettings::default(),
+            effects: EffectSettings::default(),
+            grading: GradingSettings::default(),
             subsurface_taps: subsurface::TAP_COUNTS[1],
-            ssr: None,
-            ssr_scale: ao::MAX_SCALE,
-            ssr_steps: ssr::DEFAULT_STEPS,
-            bounce_rays: 0,
-            auto_exposure: None,
-            exposure_meter: Meter::default(),
             local_exposure: None,
-            fog_volume: None,
-            fog_local_volumes: LocalFogSet::default(),
-            fog_slices: fog_volume::SLICE_COUNTS[1],
-            fog_halvings: 0,
-            taa: None,
-            taa_last: None,
-            taa_jitter: [0.0; 2],
-            taa_frames: 0,
-            taa_exposure: 1.0,
-            clouds: CloudHistoryState::default(),
-            cloud_source: None,
-            mirror_clouds: [MirrorHistory::default(); MIRRORS],
-            lut: None,
-            grade: None,
-            vignette: None,
-            sharpen: None,
             environment: None,
             probe_grid: None,
             sky_maps: SkyMaps::default(),
@@ -2053,8 +1970,6 @@ impl SceneSettings {
             probe_views: None,
             probe_frame: None,
             outline: None,
-            effects: Vec::with_capacity(MAX_EFFECTS),
-            effect_joins: EffectJoins::default(),
             tone_curve: None,
             clock: [0.0; 4],
             render_scaling: false,
@@ -2516,108 +2431,6 @@ impl SceneSettings {
         self.output = output;
     }
 
-    /// Bloom's settings while it is on, and `None` while it is off or a debug view draws, whose
-    /// colors reach the canvas as its shader writes them.
-    pub fn bloom(&self) -> Option<Bloom> {
-        self.bloom.filter(|_| !self.debug_view.is_debug())
-    }
-
-    /// Turns bloom on with its settings, or off with `None`, from the next recorded frame on.
-    pub fn set_bloom(&mut self, bloom: Option<Bloom>) {
-        self.bloom = bloom;
-    }
-
-    /// The custom effects that run, in order, and none while a debug view draws, whose colors
-    /// reach the canvas as its shader writes them.
-    pub fn effects(&self) -> &[Effect] {
-        if self.debug_view.is_debug() {
-            return &[];
-        }
-        &self.effects
-    }
-
-    /// Sets the custom effect at place `index` in the order they run, from the next recorded frame
-    /// on: a new effect at the end, or a new template or new uniforms at a place that has one.
-    /// `None` removes the effect at `index` and every one after it. Places past the end, and past
-    /// [`MAX_EFFECTS`], change nothing.
-    pub fn set_effect(&mut self, index: usize, effect: Option<Effect>) {
-        match effect {
-            Some(effect) if index < self.effects.len() => self.effects[index] = effect,
-            Some(effect) if index == self.effects.len() && index < MAX_EFFECTS => {
-                self.effects.push(effect);
-            }
-            Some(_) => {}
-            None => self.effects.truncate(index),
-        }
-    }
-
-    /// Finds the bind group of the textures that each custom effect and each full-screen pass
-    /// samples, and writes each texture's layer into its last values, -1 while its image is not on
-    /// the GPU. A full-screen pass reads the targets of the views that its textures show. A builder
-    /// calls it each frame before it gives the graph the effects and syncs the graph with the
-    /// views, and before the texture store records, which makes a new group. It allocates nothing
-    /// once each group exists.
-    pub(crate) fn prepare_effect_maps(&mut self) {
-        let textures = &mut self.textures;
-        for effect in &mut self.effects {
-            resolve_maps(textures, &mut effect.maps, &mut effect.values);
-        }
-        for view in &mut self.views {
-            if let Some(pass) = view.fullscreen_pass_mut() {
-                resolve_maps(textures, &mut pass.maps, &mut pass.values);
-                let reads = pass.maps.views;
-                view.target_mut().reads = reads;
-            } else if let Some(pass) = view.compute_pass_mut() {
-                resolve_maps(textures, &mut pass.maps, &mut pass.values);
-                let reads = pass.maps.views;
-                view.target_mut().reads = reads;
-            }
-        }
-    }
-
-    /// Writes the layer of each texture that the custom effects and full-screen passes sample into
-    /// their values again, once the frame's texture work has given the passes' targets their
-    /// textures and finished uploads, so a texture samples in the frame that makes it ready.
-    pub(crate) fn update_post_layers(&mut self) {
-        let textures = &self.textures;
-        for effect in &mut self.effects {
-            write_layers(textures, &effect.maps, &mut effect.values);
-        }
-        for view in &mut self.views {
-            if let Some(pass) = view.fullscreen_pass_mut() {
-                write_layers(textures, &pass.maps, &mut pass.values);
-            } else if let Some(pass) = view.compute_pass_mut() {
-                write_layers(textures, &pass.maps, &mut pass.values);
-            }
-        }
-    }
-
-    /// How the sketch joins its effects.
-    pub(crate) fn effect_joins(&self) -> &EffectJoins {
-        &self.effect_joins
-    }
-
-    /// Makes the `length` effects from place `place` on draw as one group with the joined shader
-    /// of template `template`, from the next recorded frame on, once its pipeline is built. A
-    /// template of 0 ends the group that starts there. Places past [`MAX_EFFECTS`] change nothing.
-    pub fn set_effect_group(&mut self, place: usize, length: usize, template: u32) {
-        if let Some(group) = self.effect_joins.groups.get_mut(place) {
-            *group = if template == 0 {
-                (0, 0)
-            } else {
-                (length.min(MAX_EFFECTS) as u8, template)
-            };
-        }
-    }
-
-    /// Folds the effects from place `first` on into the final pass, with the final pass's fold
-    /// build of template `template`, from the next recorded frame on, while nothing reads the image
-    /// between them and the pass. A template of 0 folds none.
-    pub fn set_effect_fold(&mut self, first: usize, template: u32) {
-        self.effect_joins.fold =
-            (template != 0 && first < MAX_EFFECTS).then_some((first as u8, template));
-    }
-
     /// The first template of the custom tone curve, while the sketch sets one and no debug view
     /// draws.
     pub(crate) fn tone_curve(&self) -> Option<u32> {
@@ -2645,8 +2458,9 @@ impl SceneSettings {
     /// full-screen pass, the custom tone curve or the layer over the sky draws with pipelines of
     /// `template`. A compute pass's fragment form on WebGL2 is a full-screen pass of its view.
     fn post_uses_template(&self, template: u32) -> bool {
-        let joins = &self.effect_joins;
+        let joins = &self.effects.joins;
         self.effects
+            .list
             .iter()
             .any(|effect| effect.template == template)
             || joins.groups.iter().any(|&(_, group)| group == template)
@@ -2665,23 +2479,6 @@ impl SceneSettings {
         [self.clock[0], self.clock[1]]
     }
 
-    /// The size of bloom's base and the governor's halvings of it.
-    pub(crate) fn bloom_chain(&self) -> ChainFrame {
-        self.bloom_chain
-    }
-
-    /// Gives bloom's chain a base of `size` texels on the canvas's short side, a power of two from
-    /// [`crate::bloom::MIN_SIZE`] to [`crate::bloom::MAX_SIZE`], halved `halvings` times during
-    /// play, from the next recorded frame on. A new size makes the chain's targets again; the
-    /// halvings make no GPU object. Either way the glow keeps its size.
-    pub fn set_bloom_chain(&mut self, size: u32, halvings: u32) {
-        let size = size.clamp(crate::bloom::MIN_SIZE, crate::bloom::MAX_SIZE);
-        self.bloom_chain = ChainFrame {
-            size: 1 << size.ilog2(),
-            halvings: halvings.min(crate::bloom::LEVELS as u32 - 1),
-        };
-    }
-
     /// The most morph weights of each object that a builder whose vertex shaders morph keeps.
     pub fn morph_cap(&self) -> u32 {
         self.morph_cap
@@ -2693,610 +2490,37 @@ impl SceneSettings {
         self.morph_cap = cap;
     }
 
-    /// Ambient occlusion's settings while it draws: while the sketch turns it on, its scale is
-    /// above 0, and no debug view draws.
-    pub fn ao(&self) -> Option<Ao> {
-        self.ao
-            .filter(|_| self.ao_scale > 0.0 && !self.debug_view.is_debug())
-    }
-
-    /// Turns ambient occlusion on with its settings, or off with `None`, from the next recorded
-    /// frame on.
-    pub fn set_ao(&mut self, ao: Option<Ao>) {
-        self.ao = ao;
-    }
-
-    /// The size of ambient occlusion's targets, as a share of the render size each way.
-    pub fn ao_scale(&self) -> f32 {
-        self.ao_scale
-    }
-
-    /// Sets the size of ambient occlusion's targets, from 0, which draws none, to
-    /// [`ao::MAX_SCALE`], from the next recorded frame on. A scale above 0 draws a corner of the
-    /// same targets, so it makes no GPU object.
-    pub fn set_ao_scale(&mut self, scale: f32) {
-        self.ao_scale = scale.clamp(0.0, ao::MAX_SCALE);
-    }
-
-    /// Screen-space reflections' settings while they draw: while the sketch turns them on, their
-    /// scale is above 0, and no debug view draws.
-    pub fn ssr(&self) -> Option<Ssr> {
-        self.ssr
-            .filter(|_| self.ssr_scale > 0.0 && !self.debug_view.is_debug())
-    }
-
-    /// Turns screen-space reflections on with their settings, or off with `None`, from the next
-    /// recorded frame on.
-    pub fn set_ssr(&mut self, ssr: Option<Ssr>) {
-        self.ssr = ssr;
-    }
-
-    /// The size of screen-space reflections' grid, as a share of the render size each way.
-    pub fn ssr_scale(&self) -> f32 {
-        self.ssr_scale
-    }
-
-    /// Sets the size of screen-space reflections' grid, from 0, which draws none, to
-    /// [`ao::MAX_SCALE`], from the next recorded frame on. While ambient occlusion draws too, both
-    /// draw on the grid of the larger scale.
-    pub fn set_ssr_scale(&mut self, scale: f32) {
-        self.ssr_scale = scale.clamp(0.0, ao::MAX_SCALE);
-    }
-
-    /// Sets the most steps of screen-space reflections' march, from 1 to [`ssr::MAX_STEPS`], from
-    /// the next recorded frame on. It changes only the trace's block, so it makes no GPU object.
-    pub fn set_ssr_steps(&mut self, steps: u32) {
-        self.ssr_steps = steps.clamp(1, ssr::MAX_STEPS);
-    }
-
-    /// Screen-space bounce light's settings while it draws: while the quality settings ask for
-    /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid
-    /// whose bounce its bake lit. The copy that its rays read holds the display's color on the
-    /// 8-bit path, which is no radiance to bounce. Such a grid holds the bounce of one hour. A
-    /// grid with a live bounce goes on beside it: the screen's light takes the place of the grid's
-    /// bounce first, and of its sky only past that.
-    pub fn bounce(&self) -> Option<Bounce> {
-        (self.bounce_rays > 0
-            && self.canvas.scene_color.is_hdr()
-            && !self.debug_view.is_debug()
-            && self.probe_grid.is_none_or(|grid| grid.live_bounce))
-        .then(|| Bounce {
-            rays: self.bounce_rays,
-            ..Bounce::default()
-        })
-    }
-
-    /// Screen-space bounce light's settings while the quality settings ask for rays, no debug view
-    /// draws and the scene sets no light probe grid, or only one whose bounce is live, on either
-    /// path.
-    fn bounce_asked(&self) -> Option<Bounce> {
-        (self.bounce_rays > 0
-            && !self.debug_view.is_debug()
-            && self.probe_grid.is_none_or(|grid| grid.live_bounce))
-        .then(|| Bounce {
-            rays: self.bounce_rays,
-            ..Bounce::default()
-        })
-    }
-
-    /// Sets the samples that each texel of screen-space bounce light gathers, from 0, which draws
-    /// none, to [`bounce::MAX_RAYS`], from the next recorded frame on.
-    pub fn set_bounce_rays(&mut self, rays: u32) {
-        self.bounce_rays = rays.min(bounce::MAX_RAYS);
-    }
-
-    /// What screen-space bounce light's steps draw with in a frame of a canvas of `canvas` pixels,
-    /// or `None` while it draws nothing or without a camera. On the 8-bit path, while the page
-    /// counts the light's measure, the frame holds the estimate of the light that HDR color would
-    /// draw, which the steps bound from the display's color for the measure alone.
-    pub(crate) fn bounce_frame(
-        &self,
-        canvas: (u32, u32),
-        scene: &SceneStorage,
-        parity: usize,
-    ) -> Option<BounceFrame> {
-        let (bounce, estimate) = match self.bounce() {
-            Some(bounce) => (bounce, None),
-            None => {
-                let counts = self
-                    .bounce_measure
-                    .is_some_and(|(run, _)| run != 0 && run != bounce::REST_RUN);
-                let bounce = self.bounce_asked().filter(|_| counts)?;
-                let curve = self.tone_curve().is_none();
-                let estimate = bounce::Estimate::new(
-                    curve.then_some(self.output.tone_mapping as u32),
-                    self.scene_vignette(),
-                );
-                (bounce, Some(estimate))
-            }
-        };
-        let view = self.views.first()?;
-        view.camera()?;
-        let mut mirrors = [[0.0; 4]; bounce::MAX_MIRRORS];
-        let planes = self.views.iter().filter_map(View::mirrored);
-        if let Some(camera) = view.transform(scene, parity, 1.0) {
-            for (slot, plane) in mirrors.iter_mut().zip(planes) {
-                *slot = bounce::view_plane(&camera.view, plane.relative_to(camera.cell.absolute()));
-            }
-        }
-        Some(BounceFrame {
-            bounce,
-            projection: self.camera_projection(canvas)?,
-            mirrors,
-            estimate,
-        })
-    }
-
-    /// Readies the bounce light's measure while control slot `slot` is not 0, so its pipeline
-    /// builds behind the first frame that draws the light, and has it count in run `run`, from 1,
-    /// raising the slot when a count lands. A run of 0 counts nothing. Slot 0, the frame counter,
-    /// never takes a count, and forgets the measure. The run [`bounce::REST_RUN`] has the light
-    /// rest on the HDR path while it shows nowhere, by a count every few frames.
-    pub fn measure_bounce(&mut self, run: u32, slot: u32) {
-        self.bounce_measure = (slot > 0).then_some((run, slot));
-    }
-
-    /// What the bounce light's measure counts with in a frame, while the page readies it: the
-    /// brightest diffuse light that the bounce light may take the place of is the environment's,
-    /// or unbounded while a reflection probe may light a surface.
-    #[optimize(size)]
-    pub(crate) fn bounce_measure_frame(&self) -> Option<bounce::MeasureFrame> {
-        let (run, slot) = self.bounce_measure?;
-        let brightest = if self.probes.any() {
-            bounce::UNBOUNDED_LIGHT
-        } else {
-            let (_, uniform) = self.environment_map(0);
-            bounce::brightest_diffuse(&uniform.sh, uniform.params[1])
-        };
-        Some(bounce::MeasureFrame {
-            slot,
-            run,
-            brightest,
-        })
-    }
-
-    /// What screen-space reflections' trace draws with in a frame of a canvas of `canvas` pixels,
-    /// or `None` while they draw nothing or without a camera.
-    pub(crate) fn ssr_frame(&self, canvas: (u32, u32)) -> Option<TraceFrame> {
-        Some(TraceFrame {
-            ssr: self.ssr()?,
-            projection: self.camera_projection(canvas)?,
-            steps: self.ssr_steps,
-        })
-    }
-
-    /// The size of the targets of ambient occlusion's steps, as a share of the render size each
-    /// way: ambient occlusion's scale, or the largest when that is 0 and only contact shadows
-    /// draw.
-    pub fn screen_scale(&self) -> f32 {
-        if self.ao_scale > 0.0 {
-            self.ao_scale
-        } else {
-            ao::MAX_SCALE
-        }
-    }
-
-    /// Sets the steps of each march of the main directional light's contact shadows, from 0,
-    /// which draws none, from the next recorded frame on. A new count above 0 changes only the
-    /// steps' settings, so it makes no GPU object.
-    pub fn set_contact_steps(&mut self, steps: u32) {
-        self.contact_steps = steps.min(ao::MAX_CONTACT_STEPS);
-    }
-
-    /// How far the main directional light's contact shadows reach, in meters, while they draw:
-    /// while the light casts shadows with a reach above 0, the quality settings give each march
-    /// steps, and no debug view draws.
-    fn contact_reach(&self) -> Option<f32> {
-        let reach = self.lighting.sun_shadow?.contact;
-        (reach > 0.0 && self.contact_steps > 0 && !self.debug_view.is_debug()).then_some(reach)
-    }
-
-    /// Capsule shadows' strength while they may draw: while the scene turns them on, no debug view
-    /// draws, and the sketch gives at least one capsule. A strength of 0 draws none.
-    pub fn capsule_strength(&self) -> f32 {
-        if self.debug_view.is_debug() {
-            0.0
-        } else {
-            self.capsule_strength
-        }
-    }
-
-    /// Sets capsule shadows' strength from 0, which draws none, to 1, which hides the whole of the
-    /// ambient light under a capsule, from the next recorded frame on.
-    pub fn set_capsule_strength(&mut self, strength: f32) {
-        self.capsule_strength = strength.clamp(0.0, 1.0);
-    }
-
-    /// The main directional light's contact shadows for a frame whose camera view has the values
-    /// `camera`, on a canvas of `canvas` pixels, or `None` while they draw nothing.
-    pub fn contact(&self, camera: Option<&ViewFrame>, canvas: (u32, u32)) -> Option<Contact> {
-        let distance = self.contact_reach()?;
-        let (_, inverse) = self.camera_projection(canvas)?;
-        // The camera's view-projection matrix for positions relative to it is its projection after
-        // its turn, so the inverse projection leaves the turn, which takes the direction toward
-        // the light into view space.
-        let turn = multiply(&inverse, &camera?.uniform.view_proj);
-        let [x, y, z, _] = self.lighting.sun_direction;
-        let toward = [-x, -y, -z];
-        let view: [f32; 3] =
-            std::array::from_fn(|row| (0..3).map(|k| turn[k * 4 + row] * toward[k]).sum());
-        let length = view.iter().map(|c| c * c).sum::<f32>().sqrt();
-        (length > 0.0).then(|| Contact {
-            to_light: view.map(|c| c / length),
-            distance,
-            steps: self.contact_steps,
-        })
-    }
-
-    /// Depth of field's settings while it draws: while the sketch turns it on, its gather has taps,
-    /// and no debug view draws.
-    pub fn dof(&self) -> Option<Dof> {
-        self.dof
-            .filter(|_| self.dof_taps > 0 && !self.debug_view.is_debug())
-    }
-
-    /// Turns depth of field on with its settings, or off with `None`, from the next recorded frame
-    /// on.
-    pub fn set_dof(&mut self, dof: Option<Dof>) {
-        self.dof = dof;
-    }
-
-    /// Motion blur's settings while it draws: while the sketch turns it on, its gather has taps, and
-    /// no debug view draws.
-    pub fn motion_blur(&self) -> Option<MotionBlur> {
-        self.motion_blur
-            .filter(|_| self.motion_blur_samples > 0 && !self.debug_view.is_debug())
-    }
-
-    /// Turns motion blur on with its settings, or off with `None`, from the next recorded frame on.
-    pub fn set_motion_blur(&mut self, blur: Option<MotionBlur>) {
-        self.motion_blur = blur;
-    }
-
-    /// Sets the taps of motion blur's gather, one of [`motion_blur::SAMPLE_COUNTS`] or 0, which
-    /// draws none, from the next recorded frame on. A count above 0 changes only the gather's block,
-    /// so it makes no GPU object.
-    pub fn set_motion_blur_samples(&mut self, samples: u32) {
-        self.motion_blur_samples = samples;
-    }
-
     /// Says that the camera or the scene jumps before the next recorded frame, so that frame draws
     /// no motion blur and temporal anti-aliasing starts its history again.
     pub fn cut(&mut self) {
-        self.blur_history.forget();
-        self.taa_last = None;
-        self.taa_frames = 0;
+        self.motion_blur.cut();
+        self.taa.cut();
     }
 
-    /// What motion blur draws with in this frame of `scene`'s positions of `parity`, for the
-    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
-    /// It keeps what the camera sees for the next frame. Call it once per recorded frame, before
-    /// the camera's view takes the offset of temporal anti-aliasing.
-    pub(crate) fn motion_blur_frame(
+    /// What the features of the frame graph find their settings for in the frame of `input`, whose
+    /// blended objects need what `needs` says, while `scatters` says that some object's material has
+    /// a scatter radius. It moves the histories of motion blur and temporal anti-aliasing on, so call
+    /// it once per recorded frame.
+    #[optimize(size)]
+    pub(crate) fn step_view<'a>(
         &mut self,
-        scene: &SceneStorage,
-        parity: usize,
-        canvas: (u32, u32),
-    ) -> Option<MotionBlurFrame> {
-        let Some(blur) = self.motion_blur() else {
-            self.blur_history.forget();
-            return None;
-        };
-        let (_, inverse_projection) = self.camera_projection(canvas)?;
-        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
-        let view = self.views.first()?;
-        let (object, _) = view.camera()?;
-        let camera = view.transform(scene, parity, aspect)?;
-        let seconds = self.clock[1];
-        let reproject = self.blur_history.advance(
-            object,
-            &camera.view_proj,
-            camera.cell.absolute(),
-            [2, 6, 10].map(|k| -camera.view[k]),
-            [camera.projection[0], camera.projection[5]],
-            seconds,
-        );
-        Some(MotionBlurFrame::new(
-            blur,
-            self.motion_blur_samples,
+        input: &FrameInput<'a>,
+        needs: SortedNeeds,
+        scatters: bool,
+    ) -> StepView<'a> {
+        let (scene, parity, canvas) = (input.scene, input.parity(), input.canvas);
+        // Motion blur reads the camera's view before temporal anti-aliasing offsets it.
+        let motion_blur = self.motion_blur_frame(scene, parity, canvas);
+        let taa = self.taa_frame(scene, parity, canvas, input.render_scale, input.draws);
+        StepView {
+            scene,
+            parity,
             canvas,
-            inverse_projection,
-            reproject,
-            seconds,
-        ))
-    }
-
-    /// The automatic exposure's settings while it adapts: while the sketch turns it on and no debug
-    /// view draws.
-    pub fn auto_exposure(&self) -> Option<AutoExposure> {
-        self.auto_exposure.filter(|_| !self.debug_view.is_debug())
-    }
-
-    /// Turns automatic exposure on with its settings, or off with `None`, from the next recorded
-    /// frame on.
-    pub fn set_auto_exposure(&mut self, auto_exposure: Option<AutoExposure>) {
-        self.auto_exposure = auto_exposure;
-    }
-
-    /// Sets the meter of automatic exposure, which the quality settings set, from the next
-    /// recorded frame on.
-    pub fn set_exposure_meter(&mut self, meter: Meter) {
-        self.exposure_meter = meter;
-    }
-
-    /// What the meter of automatic exposure draws with in the frame, or `None` while it is off.
-    pub(crate) fn exposure_frame(&self) -> Option<ExposureFrame> {
-        Some(ExposureFrame {
-            settings: self.auto_exposure()?,
-            meter: self.exposure_meter,
-            seconds: self.clock[1],
-        })
-    }
-
-    /// Local exposure's settings while it draws: while the sketch turns it on and no debug view
-    /// draws.
-    pub fn local_exposure(&self) -> Option<LocalExposure> {
-        self.local_exposure.filter(|_| !self.debug_view.is_debug())
-    }
-
-    /// Turns local exposure on with its settings, or off with `None`, from the next recorded frame
-    /// on.
-    pub fn set_local_exposure(&mut self, local_exposure: Option<LocalExposure>) {
-        self.local_exposure = local_exposure;
-    }
-
-    /// Sets the taps of depth of field's gather, one of [`dof::TAP_COUNTS`] or 0, which draws none,
-    /// from the next recorded frame on. A count above 0 changes only the gather's block, so it
-    /// makes no GPU object.
-    pub fn set_dof_taps(&mut self, taps: u32) {
-        self.dof_taps = taps;
-    }
-
-    /// Turns the volumetric fog on with its settings, or off with `None`, from the next recorded
-    /// frame on. It lights the scene's fog, so it draws only while the scene has fog.
-    pub fn set_fog_volume(&mut self, volumetric: Option<Volumetric>) {
-        self.fog_volume = volumetric;
-    }
-
-    /// Sets the scene's local fog volumes, which add density and tinted scattering to the
-    /// volumetric fog inside their boxes, from the next recorded frame on.
-    pub fn set_fog_local_volumes(&mut self, volumes: LocalFogSet) {
-        self.fog_local_volumes = volumes;
-    }
-
-    /// Sets the slices of the volumetric fog's grid, one of [`fog_volume::SLICE_COUNTS`] or 0,
-    /// which draws none, from the next recorded frame on. A new count makes the grid's textures
-    /// again.
-    pub fn set_fog_slices(&mut self, slices: u32) {
-        self.fog_slices = slices;
-    }
-
-    /// Sets the governor's halvings of the slices that a frame draws of the volumetric fog's grid.
-    /// The grid keeps its textures, so a halving makes no GPU object.
-    pub fn set_fog_halvings(&mut self, halvings: u32) {
-        self.fog_halvings = halvings;
-    }
-
-    /// The volumetric fog's settings while it draws: while the sketch turns it on, the scene has
-    /// fog, its grid has slices, the scene draws HDR color and no debug view draws. While it
-    /// draws, the camera's view takes no sun glow, as the grid's sun light replaces it. In the few
-    /// frames before its pipelines are built, the fog then has neither.
-    pub fn fog_volume(&self) -> Option<Volumetric> {
-        self.fog_volume.filter(|_| {
-            self.lighting.fog.is_some()
-                && self.fog_slices > 0
-                && self.canvas.scene_color.is_hdr()
-                && !self.debug_view.is_debug()
-        })
-    }
-
-    /// What the volumetric fog draws with in a frame of `scene`'s positions of `parity`, for the
-    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
-    pub(crate) fn fog_volume_frame(
-        &self,
-        scene: &SceneStorage,
-        parity: usize,
-        canvas: (u32, u32),
-    ) -> Option<FogVolumeFrame> {
-        let volumetric = self.fog_volume()?;
-        let fog = self.lighting.fog.as_ref()?;
-        let view = self.views.first()?;
-        let (_, lens) = view.camera()?;
-        let (_, inverse_projection) = self.camera_projection(canvas)?;
-        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
-        let camera = view.transform(scene, parity, aspect)?;
-        let at = camera.cell.absolute();
-        let drawn = (self.fog_slices >> self.fog_halvings.min(31)).max(fog_volume::SLICES_PER_ROW);
-        let [x, y, z, _] = self.lighting.sun_direction;
-        let [r, g, b, _] = self.lighting.sun_color;
-        Some(FogVolumeFrame {
-            volumetric,
-            slices: self.fog_slices,
-            drawn_slices: drawn.min(self.fog_slices),
-            density: volumetric.density * fog.density_share_at(at[1] as f32),
-            falloff: fog.height_falloff,
-            background: fog.background,
-            far: camera.depth.far,
-            view_proj: camera.view_proj,
-            inverse_projection,
-            depth_row: camera.depth.row,
-            perspective: matches!(lens, Lens::Perspective(_)),
-            camera: at,
-            sun_direction: [x, y, z],
-            sun_color: [r, g, b],
-            clouds: self.cloud_shadows.is_some(),
-            volumes: self.fog_local_volumes,
-            time: self.clock[0],
-        })
-    }
-
-    /// What depth of field draws with in a frame of `scene`'s positions of `parity`, for the
-    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
-    /// With a focus point, the focus is the point's distance along the camera's view in this frame,
-    /// so the focus follows the camera and the point. Without a focal length, the lens takes the
-    /// camera's field of view on a full-frame sensor, or 50 mm for an orthographic camera.
-    pub(crate) fn dof_frame(
-        &self,
-        scene: &SceneStorage,
-        parity: usize,
-        canvas: (u32, u32),
-    ) -> Option<DofFrame> {
-        let settings = self.dof()?;
-        let view = self.views.first()?;
-        let (_, lens) = view.camera()?;
-        let (_, inverse_projection) = self.camera_projection(canvas)?;
-        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
-        let camera = view.transform(scene, parity, aspect)?;
-        let focus = match settings.focus_point {
-            Some(point) => {
-                let at = camera.cell.absolute();
-                let row = camera.depth.row;
-                (0..3).fold(row[3], |sum, k| sum + row[k] * (point[k] - at[k]) as f32)
-            }
-            None => settings.focus_distance,
-        };
-        let focal_length = match (settings.focal_length, lens) {
-            (mm, _) if mm > 0.0 => mm,
-            (_, Lens::Perspective(lens)) => dof::focal_length_of_fov(lens.fov_degrees),
-            (_, Lens::Orthographic(_)) => 50.0,
-        };
-        Some(DofFrame {
-            dof: settings,
-            lens: dof::Lens::new(focal_length, settings.aperture, focus),
-            near: camera.depth.near,
-            far: camera.depth.far,
-            inverse_projection,
-            taps: self.dof_taps,
-        })
-    }
-
-    /// Sets the taps of each step of the subsurface blur, one of [`subsurface::TAP_COUNTS`] or 0,
-    /// which draws no blur and no skin pass, from the next recorded frame on. A count above 0
-    /// changes only the steps' blocks, so it makes no GPU object.
-    pub fn set_subsurface_taps(&mut self, taps: u32) {
-        self.subsurface_taps = taps;
-    }
-
-    /// Temporal anti-aliasing's settings while it is on and no debug view draws.
-    pub fn taa(&self) -> Option<Taa> {
-        self.taa.filter(|_| !self.debug_view.is_debug())
-    }
-
-    /// The temporal upscale's settings while it takes the resolve's place.
-    pub fn upscale(&self) -> Option<taa::Upscale> {
-        self.taa().and_then(|taa| taa.upscale)
-    }
-
-    /// Turns temporal anti-aliasing on with its settings, or off with `None`, from the next
-    /// recorded frame on. Its history starts again.
-    pub fn set_taa(&mut self, taa: Option<Taa>) {
-        if taa.is_none() {
-            self.taa_last = None;
-            self.taa_jitter = [0.0; 2];
-            self.taa_frames = 0;
-            self.taa_exposure = 1.0;
+            needs,
+            scatters,
+            motion_blur,
+            taa,
         }
-        self.taa = taa;
-    }
-
-    /// What temporal anti-aliasing resolves with in this frame of `scene`'s positions of `parity`,
-    /// on a canvas of `canvas` pixels at render scale `scale`, or `None` while it is off or without
-    /// a camera. It takes the camera's offset for this frame, which the camera's view then draws
-    /// with, and keeps what the camera sees for the next frame. Call it once per recorded frame. A
-    /// frame that does not draw, `draws` false, writes no history, so the two frames that draw
-    /// after it start the history again.
-    pub(crate) fn taa_frame(
-        &mut self,
-        scene: &SceneStorage,
-        parity: usize,
-        canvas: (u32, u32),
-        scale: RenderScale,
-        draws: bool,
-    ) -> Option<TaaFrame> {
-        let Some(settings) = self.taa() else {
-            self.taa_last = None;
-            self.taa_jitter = [0.0; 2];
-            self.taa_frames = 0;
-            self.taa_exposure = 1.0;
-            return None;
-        };
-        let view = self.views.first()?;
-        let size = view.draw_size(canvas, scale);
-        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
-        let camera = view.transform(scene, parity, aspect)?;
-        let sequence = match settings.upscale {
-            Some(_) => taa::upscale_sequence(canvas.0, size.0),
-            None => taa::SEQUENCE,
-        };
-        self.taa_jitter = if settings.jitter {
-            taa::jitter_of(self.clock[2].to_bits(), sequence)
-        } else {
-            [0.0; 2]
-        };
-        let at = camera.cell.absolute();
-        let previous = self.taa_last.replace(LastView {
-            view_proj: camera.view_proj,
-            at,
-        });
-        // The resolve reads the history of the other parity, so both must hold a frame before
-        // either is trusted.
-        let reproject = previous.and_then(|last| taa::reprojection(&camera.view_proj, at, &last));
-        let cut = settings.upscale.is_some() && reproject.as_ref().is_some_and(taa::cuts);
-        let reset = previous.is_none() || self.taa_frames < 2 || cut;
-        self.taa_frames = if draws {
-            self.taa_frames.saturating_add(1)
-        } else {
-            0
-        };
-        // The history holds the colors that the frame before wrote, under the exposure it drew
-        // with. A frame that changes the exposure scales the history into its own before blending.
-        let exposure = self.drawn_output().exposure;
-        let last_exposure = std::mem::replace(&mut self.taa_exposure, exposure);
-        let exposure_ratio =
-            if reset || !settings.exposure || last_exposure <= 0.0 || exposure <= 0.0 {
-                1.0
-            } else {
-                exposure / last_exposure
-            };
-        let mut identity = [0.0; 16];
-        for k in 0..4 {
-            identity[k * 5] = 1.0;
-        }
-        Some(TaaFrame {
-            taa: settings,
-            size,
-            projection: camera.projection,
-            reproject: reproject.unwrap_or(identity),
-            exposure_ratio,
-            reset,
-            parity: (self.clock[2].to_bits() & 1) as u8,
-            offset: self.taa_jitter,
-        })
-    }
-
-    /// The taps of each step of the subsurface blur while it may draw: 0 while the quality
-    /// settings give it none, or a debug view draws.
-    pub fn subsurface_taps(&self) -> u32 {
-        if self.debug_view.is_debug() {
-            0
-        } else {
-            self.subsurface_taps
-        }
-    }
-
-    /// What the subsurface blur draws with for the camera's view of a canvas of `canvas` pixels,
-    /// or `None` while it has no taps or without a camera.
-    pub(crate) fn subsurface_frame(&self, canvas: (u32, u32)) -> Option<SubsurfaceFrame> {
-        let taps = self.subsurface_taps();
-        if taps == 0 {
-            return None;
-        }
-        let (projection, inverse_projection) = self.camera_projection(canvas)?;
-        Some(SubsurfaceFrame {
-            taps,
-            projection,
-            inverse_projection,
-        })
     }
 
     /// True when the material, by engine id, has a scatter radius whose light the subsurface blur
@@ -3340,33 +2564,6 @@ impl SceneSettings {
         let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
         let projection = lens.projection(aspect);
         Some((projection, crate::camera::invert(&projection)?))
-    }
-
-    /// Grades the canvas color with a color grading table, or with none with `None`, from the next
-    /// recorded frame on. A table that is not live, or whose texels are not on the GPU yet, grades
-    /// nothing.
-    pub fn set_lut(&mut self, lut: Option<Lut>) {
-        self.lut = lut;
-    }
-
-    /// Grades the canvas color with the built-in grading table in 3D texture `texture`, or with
-    /// none with `None`, from the next recorded frame on. A job worker bakes the sketch's grading
-    /// values into the table's texels. The pass keeps the table's last texels on the GPU while a
-    /// later bake uploads, so changing the values leaves no frame ungraded.
-    pub fn set_grade(&mut self, texture: Option<Handle>) {
-        self.grade = texture;
-    }
-
-    /// Turns the vignette on with its settings, or off with `None`, from the next recorded frame
-    /// on.
-    pub fn set_vignette(&mut self, vignette: Option<Vignette>) {
-        self.vignette = vignette;
-    }
-
-    /// Sharpens the canvas color with `strength`, from 0 for off to 1 for the most, or turns the
-    /// sharpening off with `None`, from the next recorded frame on.
-    pub fn set_sharpen(&mut self, sharpen: Option<f32>) {
-        self.sharpen = sharpen;
     }
 
     /// Lights the scene with an environment, or with none, from the next recorded frame on.
@@ -3547,74 +2744,6 @@ impl SceneSettings {
             }
             None => (blank, ProbeGridUniform::default()),
         }
-    }
-
-    /// The outline's settings while it is on, with its width in pixels of the canvas, and `None`
-    /// while it is off or a debug view draws, whose colors reach the canvas as its shader writes
-    /// them.
-    pub fn outline(&self) -> Option<Outline> {
-        self.outline
-            .filter(|_| !self.debug_view.is_debug())
-            .map(|outline| outline.on_canvas(self.pixel_ratio))
-    }
-
-    /// Turns outlines on with their settings, or off with `None`, from the next recorded frame on.
-    /// They draw around the objects whose outlined flag is set.
-    pub fn set_outline(&mut self, outline: Option<Outline>) {
-        self.outline = outline;
-    }
-
-    /// True while the sketch sets a color grading table or the built-in grading, or the vignette on
-    /// the HDR path, outside a debug view, whose colors reach the canvas as its shader writes
-    /// them. The final pass then runs on every path. On the 8-bit path the scene shaders apply the
-    /// vignette.
-    pub(crate) fn grades(&self) -> bool {
-        (self.lut.is_some() || self.grade.is_some() || self.final_vignette().is_some())
-            && !self.debug_view.is_debug()
-    }
-
-    /// The vignette that the final pass applies: the sketch's on the HDR path, none on the 8-bit
-    /// path.
-    fn final_vignette(&self) -> Option<Vignette> {
-        self.vignette.filter(|_| self.canvas.scene_color.is_hdr())
-    }
-
-    /// The vignette's values that the scene shaders apply before their tone mapping: the sketch's
-    /// on the 8-bit path outside a debug view, else zeros, which apply none.
-    pub(crate) fn scene_vignette(&self) -> [f32; 4] {
-        match self.vignette {
-            Some(vignette) if !self.canvas.scene_color.is_hdr() && !self.debug_view.is_debug() => {
-                vignette.uniform()
-            }
-            _ => [0.0; 4],
-        }
-    }
-
-    /// What the final pass grades the frame with: the table once its texels are on the GPU, the
-    /// vignette, and the sharpening. Nothing in a debug view.
-    pub(crate) fn grading(&self) -> Grading {
-        if self.debug_view.is_debug() {
-            return Grading::default();
-        }
-        let lut = self.lut.and_then(|lut| {
-            let (texture, size) = self.textures.ready_volume(lut.texture)?;
-            let (scale, offset) = lut.placement(size);
-            Some((texture, scale, offset))
-        });
-        let grade = self
-            .grade
-            .and_then(|texture| self.textures.held_volume(texture));
-        Grading {
-            lut,
-            grade,
-            vignette: self.final_vignette(),
-            sharpen: self.sharpen(),
-        }
-    }
-
-    /// The sharpening's strength, or `None` while the sketch turns it off.
-    pub(crate) fn sharpen(&self) -> Option<f32> {
-        self.sharpen.filter(|_| !self.debug_view.is_debug())
     }
 
     /// True when the render scale may drop below the whole canvas.
@@ -4191,12 +3320,6 @@ impl SceneSettings {
         }
     }
 
-    /// Sets the steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer, and a
-    /// number greater than 0 the volumetric clouds, at that many steps.
-    pub fn set_cloud_steps(&mut self, steps: u32) {
-        self.cloud_steps = steps;
-    }
-
     /// Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
     /// that draw neither; else the first such frame frees them. A calibration keeps them from the
     /// frames that build its heavier presets ahead until it ends, so its switch finds them made.
@@ -4219,181 +3342,6 @@ impl SceneSettings {
     /// Whether the frame builds another preset ahead, and whether such builds stall the frames.
     pub fn builds_ahead(&self) -> BuildsAhead {
         self.builds_ahead
-    }
-
-    /// The steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer.
-    pub fn cloud_steps(&self) -> u32 {
-        if self.cloud_reference && self.cloud_steps > 0 {
-            REFERENCE_STEPS
-        } else {
-            self.cloud_steps
-        }
-    }
-
-    /// Draws the volumetric clouds with the reference march while `on`: far more steps than any
-    /// preset spends, averaged over far more frames before a still view stops marching. A
-    /// development build's page switch turns it on, to measure the tier's own clouds against it.
-    pub fn set_cloud_reference(&mut self, on: bool) {
-        self.cloud_reference = on;
-    }
-
-    /// The camera's cloud step in this frame of `scene`'s positions of `parity`, on a canvas of
-    /// `canvas` pixels at render scale `scale`, or `None` while the sky draws no volumetric
-    /// clouds or there is no camera. Call it once per recorded frame. A frame that does not draw,
-    /// `draws` false, leaves the history as the last frame that drew left it.
-    pub(crate) fn cloud_frame(
-        &mut self,
-        scene: &SceneStorage,
-        parity: usize,
-        canvas: (u32, u32),
-        scale: RenderScale,
-        draws: bool,
-    ) -> Option<CloudFrame> {
-        self.cloud_source = None;
-        let steps = self.cloud_steps();
-        let settled = if self.cloud_reference {
-            REFERENCE_FRAMES
-        } else {
-            SETTLED_FRAMES
-        };
-        let background = self.background().filter(|background| {
-            steps > 0
-                && matches!(
-                    background.source,
-                    BackgroundSource::Sky(_) | BackgroundSource::Atmosphere(_)
-                )
-        });
-        let Some(background) = background else {
-            self.clouds.forget();
-            return None;
-        };
-        let view = self.views.first()?;
-        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
-        let camera = view.transform(scene, parity, aspect)?;
-        let seen = CloudView {
-            view_proj: camera.view_proj,
-            orthographic: camera.eye[3] == 0.0,
-            size: view.draw_size(canvas, scale),
-            canvas,
-        };
-        // The physical sky's tables light the clouds. The step runs before this frame records
-        // them, so it reads the height that the last frame drew them for: a camera that rises
-        // past what the tables hold marches the clouds again from the next frame.
-        let sky_height = match self.sky_maps.sky() {
-            Some(MapSky::Physical { height, .. }) => Some(height),
-            _ => None,
-        };
-        let source = CloudSource::new(background, steps, sky_height);
-        let source = match background.source {
-            BackgroundSource::Atmosphere(atmosphere) if atmosphere.clouds.on => {
-                // The camera's place in the scene, from which the march starts too. The view's own
-                // `eye` is relative to the camera, and stands at the origin in every frame.
-                let place = camera.cell.absolute().map(|v| v as f32);
-                source.at(atmosphere.place_of(place).map(|km| km as f32))
-            }
-            _ => source,
-        };
-        self.clouds.set_clock(self.clock[0]);
-        let mut frame = if draws {
-            self.clouds.advance(seen, source, settled)?
-        } else {
-            self.clouds.advance_without_drawing(seen, source, settled)?
-        };
-        frame.reference = self.cloud_reference;
-        self.cloud_source = Some((source, settled));
-        Some(frame)
-    }
-
-    /// The mirror views that keep a history of their clouds, with their steps in this frame, with
-    /// the arguments of [`Self::cloud_frame`]. Call it once per recorded frame, after that call and
-    /// once the views' turns and sizes are the frame's. A mirror that waits for its turn keeps its
-    /// history and takes no step.
-    pub(crate) fn mirror_cloud_frames(
-        &mut self,
-        scene: &SceneStorage,
-        parity: usize,
-        canvas: (u32, u32),
-        scale: RenderScale,
-        draws: bool,
-    ) -> [Option<MirrorClouds>; MIRRORS] {
-        let camera = (self.views[ViewId::CAMERA.index()].camera())
-            .and_then(|(camera, lens)| Some((scene.resolve(camera).ok()?, lens)))
-            .filter(|(_, lens)| matches!(lens, Lens::Perspective(_)));
-        let (Some((source, settled)), Some((slot, lens))) = (self.cloud_source, camera) else {
-            self.mirror_clouds = Default::default();
-            return [None; MIRRORS];
-        };
-        let world = *scene.world(parity).matrix(slot as usize);
-        let views = &self.views;
-        let keeps = views.iter().enumerate().filter(|(_, view)| {
-            let target = view.target();
-            view.mirrored().is_some()
-                && !view.is_removed()
-                && view.canvas_rect().is_none()
-                && target.shown
-                && (target.enabled || target.was_on)
-        });
-        let keeps = keeps.map(|(index, _)| ViewId::from_index(index));
-        MirrorHistory::assign(&mut self.mirror_clouds, keeps);
-        let due = self
-            .mirror_clouds
-            .map(|history| history.view.is_some_and(|view| self.view_draws(view)));
-        let (views, reference, now) = (&self.views, self.cloud_reference, self.clock[0]);
-        std::array::from_fn(|place| {
-            let history = &mut self.mirror_clouds[place];
-            history.stepped = false;
-            history.state.set_clock(now);
-            let id = history.view?;
-            let view = &views[id.index()];
-            let pixels = view.target().size.unwrap_or(canvas);
-            let aspect = pixels.0 as f32 / pixels.1.max(1) as f32;
-            let seen = (view.mirrored())
-                .and_then(|mirror| mirror.directions(&world, &lens, aspect))
-                .map(|view_proj| CloudView {
-                    view_proj,
-                    orthographic: false,
-                    size: view.draw_size(canvas, scale),
-                    canvas: view.drawn_size(canvas, scale),
-                });
-            let mut frame = match seen.filter(|_| due[place]) {
-                Some(seen) if draws => {
-                    history.stepped = true;
-                    history.state.advance(seen, source, settled)
-                }
-                Some(seen) => history.state.advance_without_drawing(seen, source, settled),
-                None => None,
-            };
-            if let Some(frame) = &mut frame {
-                frame.reference = reference;
-            }
-            Some(MirrorClouds {
-                view: id,
-                size: view.target().graph_size(),
-                frame,
-            })
-        })
-    }
-
-    /// Starts the cloud histories again after the frame made their textures again, as
-    /// [`CloudHistoryState::restart`] does for a frame that `draws` or not.
-    pub(crate) fn restart_clouds(&mut self, draws: bool) {
-        self.clouds.restart(draws);
-        for history in &mut self.mirror_clouds {
-            history.restart(draws);
-        }
-    }
-
-    /// Forgets the cloud histories that a frame blended nothing into, though their views took a
-    /// step: those whose place `drawn` gives false for.
-    pub(crate) fn forget_undrawn_clouds(&mut self, drawn: [bool; HISTORIES]) {
-        if !drawn[0] {
-            self.clouds.forget();
-        }
-        for (history, drawn) in self.mirror_clouds.iter_mut().zip(&drawn[1..]) {
-            if history.stepped && !drawn {
-                history.state.forget();
-            }
-        }
     }
 
     /// Turns each camera view's depth prepass on or off from the next recorded frame on. Ambient
@@ -4654,7 +3602,7 @@ impl SceneSettings {
         // whose first frame makes it, fills it too.
         self.sky_maps.set_clock(self.clock_seconds()[0]);
         let drawn = self.sky_maps.wants_panorama(&self.textures) && sky.record_panorama(list)?;
-        let cloud_steps = self.cloud_steps;
+        let cloud_steps = self.clouds.steps;
         self.sky_maps.record(
             &self.textures,
             list,
@@ -5005,7 +3953,7 @@ impl SceneSettings {
                 .map(|&map| self.textures.pass_view(map));
             views.fold(0, |mask, view| mask | view)
         };
-        let effects = self.effects.iter();
+        let effects = self.effects.list.iter();
         let read = effects.fold(0, |mask, effect| mask | shows(&effect.maps));
         let views = self.views.iter().filter(|view| !view.is_removed());
         let read = views.fold(read, |mask, view| {
@@ -5229,6 +4177,7 @@ impl SceneSettings {
     /// The views whose targets the custom effects' textures show, as a mask of view places.
     pub(crate) fn effect_views(&self) -> u32 {
         self.effects
+            .list
             .iter()
             .fold(0, |mask, effect| mask | effect.maps.views)
     }
@@ -6474,7 +5423,7 @@ impl SceneSettings {
         };
         let [x, y, z] = camera.cell.absolute().map(|v| v as f32);
         let view_proj = if view_id == ViewId::CAMERA && self.taa().is_some() {
-            taa::jittered(&camera.view_proj, self.taa_jitter, (width, height))
+            taa::jittered(&camera.view_proj, self.taa.jitter, (width, height))
         } else {
             camera.view_proj
         };
@@ -6556,7 +5505,7 @@ impl SceneSettings {
                 let mut values = if view_id == ViewId::CAMERA
                     && (self.ao().is_some() || self.contact_reach().is_some())
                 {
-                    ao::frame_values(self.ao(), canvas, scale, self.screen_scale())
+                    crate::ao::frame_values(self.ao(), canvas, scale, self.screen_scale())
                 } else {
                     [0.0; 4]
                 };
@@ -6585,38 +5534,6 @@ impl SceneSettings {
             camera.depth,
             view.layers(),
         ))
-    }
-}
-
-/// Finds the bind group of the textures of `maps`, and the views whose targets they show, and
-/// writes each texture's layer into its float of `values`, -1 while its image is not on the GPU.
-/// A slot without a texture leaves its float alone: the sketch's thread writes -1 there for a
-/// texture that the WGSL declares and the sketch left out, and the float of a slot past the
-/// declared textures holds a uniform. WGSL without textures keeps group 0.
-fn resolve_maps(textures: &mut TextureStore, maps: &mut EffectMaps, values: &mut [f32]) {
-    if !maps.any() {
-        maps.group = 0;
-        maps.views = 0;
-        return;
-    }
-    let mut slots = [Handle::NONE; MAP_SLOTS];
-    slots[..maps.textures.len()].copy_from_slice(&maps.textures);
-    maps.group = textures
-        .map_set_group(&slots, Handle::NONE, false, false)
-        .unwrap_or(0);
-    maps.views = textures.group_pass_views(maps.group);
-    write_layers(textures, maps, values);
-}
-
-/// Writes the layer of each texture of `maps` into its float of `values`, -1 while its image is
-/// not on the GPU. A slot without a texture leaves its float alone.
-fn write_layers(textures: &TextureStore, maps: &EffectMaps, values: &mut [f32]) {
-    for (slot, &texture) in maps.textures.iter().enumerate() {
-        if !texture.is_none() {
-            values[EffectMaps::layer_float(slot)] = textures
-                .ready_layer(texture)
-                .map_or(-1.0, |layer| layer as f32);
-        }
     }
 }
 
@@ -7290,6 +6207,7 @@ mod tests {
     use crate::camera::Perspective;
     use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
     use crate::mirror::Mirror;
+    use crate::taa::Taa;
     use crate::view::{CanvasRect, Fullscreen, PassSource, ViewTarget};
     use null3d_core::scene::{Command, flags};
 
@@ -7643,298 +6561,6 @@ mod tests {
         assert_eq!(upscaled.1, full.1, "the lights' share of the camera's rule");
     }
 
-    /// A mirror's cloud step marches the directions that the mirror's own frame draws, at the size of
-    /// its picture, and only in the frames that draw the mirror.
-    #[test]
-    fn a_mirrors_cloud_step_sees_what_the_mirror_draws_when_it_draws() {
-        let scale = RenderScale::FULL;
-        let mut scene = SceneStorage::with_capacity(1);
-        let camera = scene.reserve().unwrap();
-        scene.set_position(camera, [3.0, 4.0, 5.0]).unwrap();
-        // Turned a little to the side and down.
-        scene
-            .set_rotation(camera, [-0.149, 0.196, 0.030, 0.9687])
-            .unwrap();
-        let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
-        scene.apply_commands(&[made], 1).unwrap();
-        scene.update_transforms(&JobSystem::new(0));
-        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
-        let settings = renderer.settings_mut();
-        settings.set_camera(camera, LEVEL_LENS);
-        settings.set_background_source(Some(Background {
-            source: BackgroundSource::Sky(crate::background::Sky::default()),
-            intensity: 1.0,
-            blur: 0.0,
-            rotation: [0.0; 3],
-            sun_visibility: 1.0,
-        }));
-        settings.set_cloud_steps(32);
-        let water = Mirror::new([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]).unwrap();
-        let mirror = View::mirror(water, Some(1), None).with_target(ViewTarget {
-            every: 2,
-            ..ViewTarget::default()
-        });
-        let mirror = settings.add_view(mirror).unwrap();
-        let textures = settings.textures_mut();
-        let place = mirror.index() as u32;
-        textures
-            .create_pass(place, 64, 64, null3d_gpu::drawlist::format::RGBA16_FLOAT)
-            .unwrap();
-        let parity = scene.parity();
-        let frame = |settings: &mut SceneSettings| {
-            settings.pace_views(&scene, parity, LEVEL_CANVAS, scale, true);
-            settings.mark_shown_views();
-            settings.cloud_frame(&scene, parity, LEVEL_CANVAS, scale, true);
-            let [first, second] =
-                settings.mirror_cloud_frames(&scene, parity, LEVEL_CANVAS, scale, true);
-            assert_eq!(second, None);
-            first
-        };
-        let clouds = frame(settings).expect("the mirror keeps a history");
-        assert_eq!(clouds.view, mirror);
-        let (to_direction, size) = clouds.frame.expect("the mirror draws").seen();
-        assert_eq!(size, (400, 200), "half of the canvas");
-        let drawn = settings
-            .view_frame(mirror, &scene, parity, LEVEL_CANVAS, scale)
-            .unwrap()
-            .uniform;
-        let apply = |m: &Mat4, v: [f32; 4]| -> [f32; 4] {
-            std::array::from_fn(|row| (0..4).map(|k| m[k * 4 + row] * v[k]).sum())
-        };
-        for ndc in [[0.0, 0.0], [0.7, -0.4], [-0.9, -0.8]] {
-            let [x, y, z, w] = apply(&to_direction, [ndc[0], ndc[1], 0.5, 1.0]);
-            let eye = drawn.camera_position;
-            let far = |v: f32, k: usize| eye[k] + v / w * 1e6;
-            let shown = apply(&drawn.view_proj, [far(x, 0), far(y, 1), far(z, 2), 1.0]);
-            for k in 0..2 {
-                let at = shown[k] / shown[3];
-                assert!((at - ndc[k]).abs() < 1e-3, "{ndc:?} draws at {shown:?}");
-            }
-        }
-
-        // The next frame is not the mirror's turn, and the one after it goes on with its history.
-        let waits = frame(settings).expect("it keeps its history while it waits");
-        assert_eq!(waits.frame, None);
-        let kept = settings.mirror_clouds[0];
-        settings.restart_clouds(true);
-        assert_ne!(
-            settings.mirror_clouds[0], kept,
-            "textures made while it waits hold nothing"
-        );
-        settings.mirror_clouds[0] = kept;
-        let next = frame(settings).unwrap().frame.expect("its turn");
-        assert_ne!(next, clouds.frame.unwrap(), "the average goes on");
-
-        // An orthographic camera looks one way at every pixel, so its mirror keeps no history.
-        let flat = crate::camera::Orthographic {
-            height: 10.0,
-            width: None,
-            center: [0.0; 2],
-            near: 0.1,
-            far: 100.0,
-            shift: [0.0; 2],
-        };
-        settings.set_camera(camera, flat);
-        assert_eq!(frame(settings), None);
-    }
-
-    /// A sea that mirrors a sky of layered clouds once in some frames, under a camera that a test
-    /// places in each frame.
-    struct Sea {
-        scene: SceneStorage,
-        renderer: CpuCulledRenderer,
-        camera: Handle,
-        /// The frames so far, and those of them in which the sky's time ran.
-        frames: u32,
-        drifted: u32,
-        /// The sketch's time, and how long each frame takes, in seconds.
-        time: f32,
-        lasts: f32,
-        /// The camera's own cloud step in the last frame.
-        sky: Option<CloudFrame>,
-    }
-
-    /// The bases of the sea's clouds and the height of their bodies, in metres.
-    const SEA_CLOUDS: (f32, f32) = (1000.0, 500.0);
-
-    impl Sea {
-        /// A sea whose mirror draws once in `every` frames.
-        fn new(every: u32) -> Self {
-            let mut scene = SceneStorage::with_capacity(1);
-            let camera = scene.reserve().unwrap();
-            // Turned a little to the side and down.
-            scene
-                .set_rotation(camera, [-0.149, 0.196, 0.030, 0.9687])
-                .unwrap();
-            let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
-            scene.apply_commands(&[made], 1).unwrap();
-            let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
-            let settings = renderer.settings_mut();
-            settings.set_camera(camera, LEVEL_LENS);
-            settings.set_cloud_steps(32);
-            let water = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
-            let mirror = View::mirror(water, Some(1), None).with_target(ViewTarget {
-                every,
-                ..ViewTarget::default()
-            });
-            let mirror = settings.add_view(mirror).unwrap();
-            settings
-                .textures_mut()
-                .create_pass(
-                    mirror.index() as u32,
-                    64,
-                    64,
-                    null3d_gpu::drawlist::format::RGBA16_FLOAT,
-                )
-                .unwrap();
-            Self {
-                scene,
-                renderer,
-                camera,
-                frames: 0,
-                drifted: 0,
-                time: 0.0,
-                lasts: 1.0 / 60.0,
-                sky: None,
-            }
-        }
-
-        /// The mirror's cloud step in the next frame, with the camera at `place` in metres, or none
-        /// while the mirror waits. The sky's time runs only while the sky `drifts`.
-        fn frame(&mut self, place: [f32; 3], drifts: bool) -> Option<CloudFrame> {
-            self.frames += 1;
-            self.drifted += u32::from(drifts);
-            self.scene.begin_frame(self.frames);
-            self.scene.set_position(self.camera, place).unwrap();
-            self.scene.update_transforms(&JobSystem::new(0));
-            let mut atmosphere = crate::physical_sky::Atmosphere {
-                time: self.drifted as f32 / 60.0,
-                ..Default::default()
-            };
-            atmosphere.clouds.on = true;
-            atmosphere.clouds.count = 1;
-            atmosphere.clouds.wind = 0.0;
-            (
-                atmosphere.clouds.layers[0].base,
-                atmosphere.clouds.layers[0].thickness,
-            ) = SEA_CLOUDS;
-            let settings = self.renderer.settings_mut();
-            settings.set_background_source(Some(Background {
-                source: BackgroundSource::Atmosphere(atmosphere),
-                intensity: 1.0,
-                blur: 0.0,
-                rotation: [0.0; 3],
-                sun_visibility: 1.0,
-            }));
-            let (parity, scale) = (self.scene.parity(), RenderScale::FULL);
-            settings.pace_views(&self.scene, parity, LEVEL_CANVAS, scale, true);
-            settings.mark_shown_views();
-            self.time += self.lasts;
-            settings.set_clock(self.time, self.lasts, self.frames);
-            self.sky = settings.cloud_frame(&self.scene, parity, LEVEL_CANVAS, scale, true);
-            let [mirror, _] =
-                settings.mirror_cloud_frames(&self.scene, parity, LEVEL_CANVAS, scale, true);
-            mirror.expect("the mirror keeps a history").frame
-        }
-
-        /// The mirror's cloud steps over `frames` frames of a flight that starts at `from` and moves
-        /// by `step` metres in each, with the camera's place in each.
-        fn fly(
-            &mut self,
-            from: [f32; 3],
-            step: [f32; 3],
-            frames: u32,
-        ) -> Vec<([f32; 3], CloudFrame)> {
-            (0..frames)
-                .filter_map(|n| {
-                    let place = std::array::from_fn(|k| from[k] + step[k] * n as f32);
-                    Some((place, self.frame(place, true)?))
-                })
-                .collect()
-        }
-    }
-
-    /// A mirror that draws once in three frames finds each cloud where its last picture showed it,
-    /// under a camera that flies and climbs. The mirror's march starts at the camera's own height,
-    /// so a climb lowers the clouds in the mirror's directions as it does in the sky.
-    #[test]
-    fn a_climb_moves_a_mirrors_clouds_to_where_its_last_picture_showed_them() {
-        let mut sea = Sea::new(3);
-        let seen = sea.fly([0.0, 80.0, 0.0], [0.2, 0.5, -0.4], 10);
-        assert_eq!(seen.len(), 4, "one frame in three draws the mirror");
-        let toward = |m: &Mat4, [x, y]: [f32; 2]| -> [f32; 3] {
-            let p: [f32; 4] = std::array::from_fn(|row| {
-                m[row] * x + m[4 + row] * y + m[8 + row] * 0.5 + m[12 + row]
-            });
-            let length = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() * p[3].signum();
-            [p[0] / length, p[1] / length, p[2] / length]
-        };
-        // The height near the bases that a camera under the clouds sees.
-        let clouds = SEA_CLOUDS.0 + 0.2 * SEA_CLOUDS.1;
-        for pair in seen.windows(2) {
-            let [(before, last), (place, frame)] = pair else {
-                unreachable!()
-            };
-            assert!(frame.pace().0 > 1, "the mirror marches in turns");
-            let mut skies = 0;
-            for ndc in [
-                [0.0, 0.0],
-                [0.7, 0.4],
-                [-0.8, 0.1],
-                [0.4, -0.7],
-                [-0.5, 0.8],
-            ] {
-                let d = toward(&frame.seen().0, ndc);
-                if d[1] < 0.05 {
-                    continue;
-                }
-                skies += 1;
-                let far = (clouds - place[1]) / d[1];
-                let then: [f32; 3] = std::array::from_fn(|k| place[k] + d[k] * far - before[k]);
-                let length = (then[0] * then[0] + then[1] * then[1] + then[2] * then[2]).sqrt();
-                let found = toward(&last.seen().0, frame.found(d));
-                for k in 0..3 {
-                    let expected = then[k] / length;
-                    assert!(
-                        (found[k] - expected).abs() < 1e-5,
-                        "{ndc:?} at {place:?}: {found:?}, not {then:?} / {length}"
-                    );
-                }
-            }
-            assert!(skies > 2, "the mirror shows the sky at {skies} points");
-        }
-    }
-
-    /// The clouds cross three frames' pixels between two pictures of a mirror that draws once in
-    /// three frames, so the mirror bounds its rounds and finds its cuts by those, and not by the
-    /// pixels of one frame.
-    #[test]
-    fn a_mirror_counts_the_pixels_that_clouds_cross_between_its_own_pictures() {
-        // The turns of the first picture of a flight at `step` metres a frame, after a slow second.
-        let turns = |every: u32, step: f32| {
-            let mut sea = Sea::new(every);
-            sea.fly([0.0, 80.0, 0.0], [step / 10.0, 0.0, 0.0], 60);
-            let flight = sea.fly([step * 6.0, 80.0, 0.0], [step, 0.0, 0.0], every + 1);
-            flight.last().unwrap().1.pace().0
-        };
-        let most = turns(1, 0.1);
-        let (mut shorter, mut cut) = (false, false);
-        for step in [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0] {
-            let (one, third) = (turns(1, step), turns(3, step));
-            assert_eq!(third, turns(1, step * 3.0), "at {step} m a frame");
-            shorter |= third > 1 && third < most && one == most;
-            cut |= third == 1 && one > 1;
-        }
-        assert!(
-            shorter,
-            "no round grew shorter for the frames that the mirror waits"
-        );
-        assert!(
-            cut,
-            "no step was too long for the frames that the mirror waits"
-        );
-    }
-
     #[test]
     fn a_pass_that_takes_a_removed_ones_place_has_its_own_number() {
         let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
@@ -7967,64 +6593,6 @@ mod tests {
         assert_eq!(second, first, "the same place");
         assert_ne!(number(settings, second), before);
         assert_ne!(before, 0);
-    }
-
-    /// The sky and a mirror that draws in every frame or once in three take as many turns in slow frames
-    /// as in fast ones: a slow march would otherwise ask for a shorter round and stay slow.
-    #[test]
-    fn slow_frames_take_no_turns_from_the_sky_or_a_mirror() {
-        for (every, speed) in [(1, 20.0), (1, 60.0), (3, 20.0)] {
-            let turns = |lasts: f32| {
-                let mut sea = Sea::new(every);
-                sea.lasts = lasts;
-                let flight = sea.fly([0.0, 80.0, 0.0], [speed * lasts, 0.0, 0.0], 70);
-                let sky = sea.sky.expect("the camera keeps a history");
-                [sky.pace().0, flight.last().unwrap().1.pace().0]
-            };
-            let fast = turns(1.0 / 60.0);
-            assert!(fast.iter().all(|&n| n > 1), "{fast:?}");
-            for lasts in [1.0 / 30.0, 0.15] {
-                let slow = turns(lasts);
-                assert_eq!(
-                    slow, fast,
-                    "{speed} m/s, once in {every}, {lasts} s a frame"
-                );
-            }
-        }
-    }
-
-    /// The first picture of a mirror after a cut holds nothing of the sky before it, though the
-    /// camera cut while the mirror waited for its turn, and though the sky's time stands.
-    #[test]
-    fn a_cut_leaves_nothing_of_the_old_sky_in_a_mirror() {
-        for drifts in [true, false] {
-            for away in [0.7e3, 5.0e3] {
-                let mut sea = Sea::new(3);
-                let place = |n: u32| [n as f32 * 0.3, 80.0, 0.0];
-                let mut drawn = 0;
-                for n in 0..62 {
-                    drawn = if sea.frame(place(n), drifts).is_some() {
-                        n
-                    } else {
-                        drawn
-                    };
-                }
-                assert!(drawn > 57 && drawn < 61, "the mirror waits at the cut");
-                let after = |n: u32| {
-                    let [x, y, z] = place(n);
-                    [x + away, y, z]
-                };
-                assert!(
-                    sea.frame(after(62), drifts).is_none(),
-                    "the mirror waits still"
-                );
-                let sky = sea.sky.expect("the camera keeps a history").pace();
-                assert_eq!(sky, (1, 1.0), "the sky, {away} m, drifts: {drifts}");
-                let first = sea.frame(after(63), drifts).expect("the mirror's turn");
-                assert_eq!(first.pace(), (1, 1.0), "{away} m, drifts: {drifts}");
-                assert!(first.marches);
-            }
-        }
     }
 
     /// The drawn pixels of a median card at which the camera's view and each of `views` start to thin

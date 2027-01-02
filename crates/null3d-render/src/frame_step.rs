@@ -16,6 +16,7 @@ use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::DrawList;
 use null3d_gpu::pass_role::PassRole;
 
+use crate::bloom::{BloomIds, BloomPass};
 use crate::depth_copy::{DepthCopy, DepthCopyIds};
 use crate::dof::{DofIds, DofPass};
 use crate::exposure::{ExposureIds, ExposurePass};
@@ -26,10 +27,13 @@ use crate::graph::RenderScale;
 use crate::id_table::IdRow;
 use crate::local_exposure::{LocalExposureIds, LocalExposurePass};
 use crate::moment::{MomentIds, MomentLayer};
+use crate::motion_blur::{MotionBlurFrame, MotionBlurIds, MotionBlurPass};
 use crate::output::SceneColor;
 use crate::pipelines::{BuildsAhead, PipelineCache};
 use crate::single_layer::{SingleIds, SingleLayer};
 use crate::sorted::{SortedNeeds, SortedRows};
+use crate::subsurface::{SubsurfaceIds, SubsurfacePass};
+use crate::taa::{TaaFrame, TaaIds, TaaPass};
 use crate::weighted::{WeightedIds, WeightedLayer};
 
 /// What a feature's pipelines and blocks follow for as long as the scene's targets stand.
@@ -41,6 +45,8 @@ pub(crate) struct StepDevice {
     pub(crate) scene_samples: u32,
     /// True on WebGPU, which has compute passes and multisampled textures.
     pub(crate) compute: bool,
+    /// True when the device draws the motion target at the scene's samples.
+    pub(crate) draws_motion: bool,
 }
 
 impl StepDevice {
@@ -67,6 +73,7 @@ impl StepDevice {
             color: SceneColor::from_format(null3d_gpu::drawlist::format::RGBA16_FLOAT),
             scene_samples: samples,
             compute: true,
+            draws_motion: true,
         }
     }
 
@@ -88,6 +95,12 @@ pub(crate) struct StepView<'a> {
     pub(crate) canvas: (u32, u32),
     /// What the blended objects need the camera's view to draw.
     pub(crate) needs: SortedNeeds,
+    /// True when some object's material has a scatter radius.
+    pub(crate) scatters: bool,
+    /// What the features that follow the camera from frame to frame draw with, which the settings
+    /// find once for each frame (see [`SceneSettings::step_view`]).
+    pub(crate) motion_blur: Option<MotionBlurFrame>,
+    pub(crate) taa: Option<TaaFrame>,
 }
 
 /// What an upload takes from the frame beside the feature's own settings.
@@ -99,6 +112,22 @@ pub(crate) struct StepInput {
     pub(crate) textures_made: bool,
     /// False for a frame that loads only.
     pub(crate) draws: bool,
+    /// True when the final pass draws in two steps, the first at the render size.
+    pub(crate) two_step: bool,
+}
+
+#[cfg(test)]
+impl StepInput {
+    /// A frame that draws the whole of `canvas` pixels, in the textures of the frame before.
+    pub(crate) const fn drawn(canvas: (u32, u32)) -> Self {
+        Self {
+            canvas,
+            scale: RenderScale::FULL,
+            textures_made: false,
+            draws: true,
+            two_step: false,
+        }
+    }
 }
 
 /// What every feature that the frame graph records has: its settings, its GPU objects and its
@@ -120,6 +149,11 @@ pub(crate) trait Feature: Sized + Debug {
     /// What the scene's settings ask the feature to draw in the frame `view`, or `None` while it
     /// is off.
     fn frame(settings: &SceneSettings, view: &StepView<'_>) -> Option<Self::Frame>;
+
+    /// False for a `frame` that `device` cannot draw, which leaves the feature off.
+    fn supported(_frame: &Self::Frame, _device: StepDevice) -> bool {
+        true
+    }
 
     /// Finds the textures that the passes read.
     fn sources(textures: &Planned<'_>) -> Self::Sources;
@@ -175,9 +209,19 @@ pub(crate) trait FrameStep: Feature {
     /// from those of [`FrameStep::declare`]. Their numbers go on from those.
     fn declare_after(_frame: &Self::Frame, _graph: &mut Declare<'_>) {}
 
+    /// Declares the passes that read the display color of the two-step final pass's first step, in
+    /// a graph that holds that step.
+    fn declare_shown(_frame: &Self::Frame, _graph: &mut Declare<'_>) {}
+
     /// The blended surfaces that the frame builder draws in pass `pass`, if any.
     fn surfaces(_pass: u8) -> Option<SortedRows> {
         None
+    }
+
+    /// True when the targets that pass `pass` creates start from zeros, and false when they start
+    /// from the camera's background.
+    fn starts_empty(pass: u8) -> bool {
+        Self::surfaces(pass).is_some()
     }
 
     /// Records pass `pass` inside the render pass that the frame graph began. `builder` records the
@@ -305,6 +349,11 @@ impl<T: Feature> StepSlot<T> {
         self.frame.is_some()
     }
 
+    /// What the feature draws with in the frame, while the sketch turns it on.
+    pub(crate) fn frame(&self) -> Option<T::Frame> {
+        self.frame
+    }
+
     /// True while the feature draws: the sketch turned it on, and its pipelines are built.
     pub(crate) fn draws(&self) -> bool {
         self.wanted() && self.built
@@ -325,13 +374,15 @@ impl<T: Feature> StepSlot<T> {
         }
     }
 
-    /// Asks for the pipelines of the frame while the feature is on. Returns true when the feature
-    /// starts or stops drawing, so that the graph must declare its passes again.
+    /// Asks for the pipelines of the frame while the feature is on. It draws once they are built and
+    /// the passes that read its targets can draw too, as `readers_built` says. Returns true when the
+    /// feature starts or stops drawing, so that the graph must declare its passes again.
     pub(crate) fn request_pipelines(
         &mut self,
         device: StepDevice,
         pipelines: &mut PipelineCache,
         pipelines_built: u32,
+        readers_built: bool,
     ) -> bool {
         let drew = self.draws();
         let ids = self.ids;
@@ -339,7 +390,7 @@ impl<T: Feature> StepSlot<T> {
             self.pass
                 .get_or_insert_with(|| T::new(ids, device))
                 .request_pipelines(frame, pipelines, pipelines_built)
-        });
+        }) && readers_built;
         self.draws() != drew
     }
 
@@ -357,10 +408,7 @@ impl<T: Feature> StepSlot<T> {
         frame: &T::Frame,
         sources: T::Sources,
     ) -> Result<(), RecordError> {
-        self.pass
-            .as_mut()
-            .expect(RUNS_BUILT)
-            .upload(list, arena, input, frame, sources)
+        self.pass_mut().upload(list, arena, input, frame, sources)
     }
 
     fn upload_bound(&self) -> usize {
@@ -376,6 +424,10 @@ impl<T: Feature> StepSlot<T> {
     /// The feature's pass, which exists once its pipelines are built.
     pub(crate) fn pass(&self) -> &T {
         self.pass.as_ref().expect(RUNS_BUILT)
+    }
+
+    pub(crate) fn pass_mut(&mut self) -> &mut T {
+        self.pass.as_mut().expect(RUNS_BUILT)
     }
 }
 
@@ -440,6 +492,18 @@ impl<T: FinalStep> StepSlot<T> {
     }
 }
 
+/// What `settings` ask feature `T` to draw in the frame `view`, where `device` can draw it.
+fn found<T: Feature>(
+    settings: &SceneSettings,
+    view: &StepView<'_>,
+    device: StepDevice,
+) -> Option<T::Frame> {
+    if T::HDR_ONLY && !device.color.is_hdr() {
+        return None;
+    }
+    T::frame(settings, view).filter(|frame| T::supported(frame, device))
+}
+
 const RUNS_BUILT: &str = "a feature's passes run once its pipelines are built";
 
 /// Names the features that the frame graph records, each with its pass and the pass's ids: under
@@ -487,25 +551,17 @@ macro_rules! frame_steps {
             }
 
             /// Sets what each feature draws with in the next frame, from the scene's `settings`, or
-            /// turns it off where it needs HDR color and the frame has none. Returns true when the
-            /// graph must declare its passes again.
+            /// turns it off where it needs HDR color and the frame has none, or something else that
+            /// `device` lacks. Returns true when the graph must declare its passes again.
             pub(crate) fn set_frames(
                 &mut self,
                 settings: &SceneSettings,
                 view: &StepView<'_>,
-                hdr: bool,
+                device: StepDevice,
             ) -> bool {
                 let mut again = false;
-                $(again |= self.$name.set_declared(
-                    if hdr || !<$pass as Feature>::HDR_ONLY {
-                        <$pass as Feature>::frame(settings, view)
-                    } else {
-                        None
-                    },
-                );)*
-                $(self.$last.set(
-                    if hdr { <$last_pass as Feature>::frame(settings, view) } else { None },
-                );)*
+                $(again |= self.$name.set_declared(found::<$pass>(settings, view, device));)*
+                $(self.$last.set(found::<$last_pass>(settings, view, device));)*
                 again
             }
 
@@ -599,6 +655,14 @@ macro_rules! frame_steps {
                 }
             }
 
+            /// True when the targets that pass `pass` creates start from zeros (see
+            /// [`FrameStep::starts_empty`]).
+            pub(crate) fn starts_empty(self, pass: u8) -> bool {
+                match self {
+                    $(Self::$id => <$pass as FrameStep>::starts_empty(pass)),*
+                }
+            }
+
             /// The GPU scope of pass `pass`.
             pub(crate) fn scope(self, pass: u8) -> u32 {
                 match self {
@@ -613,6 +677,14 @@ frame_steps! {
     passes {
         /// Depth of field (see [`crate::dof`]).
         dof: Dof(DofPass, DofIds);
+        /// Motion blur (see [`crate::motion_blur`]).
+        motion_blur: MotionBlur(MotionBlurPass, MotionBlurIds);
+        /// Bloom (see [`crate::bloom`]).
+        bloom: Bloom(BloomPass, BloomIds);
+        /// The blur of the light under skin (see [`crate::subsurface`]).
+        subsurface: Subsurface(SubsurfacePass, SubsurfaceIds);
+        /// Temporal anti-aliasing and the temporal upscale (see [`crate::taa`]).
+        taa: Taa(TaaPass, TaaIds);
         /// The volumetric fog (see [`crate::fog_volume`]).
         fog: Fog(FogVolumePass, FogVolumeIds);
         /// The copy of the camera's opaque depth (see [`crate::depth_copy`]).

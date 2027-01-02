@@ -360,12 +360,31 @@ pub(crate) struct MotionView {
     /// What the bind group binds: the motion texture, the depth texture and the layout.
     bound: Option<(u32, u32, u32)>,
     uploaded: Option<ViewBlock>,
+    /// True while the view shows.
+    shown: bool,
+    /// The camera's move in the frame being recorded, while the view shows.
+    frame: Option<MotionFrame>,
+    /// True once the step's pipeline is built, after the frame whose list created it.
+    built: bool,
+}
+
+/// The targets that the motion debug view's step draws with, which choose its pipeline.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MotionViewTargets {
+    /// The scene color's format.
+    pub(crate) color_format: u32,
+    pub(crate) samples: u32,
+    /// True on the 8-bit path, where the step draws display color.
+    pub(crate) tone_map: bool,
+    /// True where the step reads sample 0 of a multisampled depth.
+    pub(crate) multisampled: bool,
 }
 
 /// Bytes that a frame copies into its arena for the step.
-pub(crate) const VIEW_UPLOAD_BYTES: usize = std::mem::size_of::<ViewBlock>();
+const VIEW_UPLOAD_BYTES: usize = std::mem::size_of::<ViewBlock>();
 
 impl MotionView {
+    #[optimize(size)]
     pub(crate) fn new(ids: MotionIds) -> Self {
         Self {
             ids,
@@ -373,20 +392,67 @@ impl MotionView {
             pipeline: None,
             bound: None,
             uploaded: None,
+            shown: false,
+            frame: None,
+            built: false,
         }
     }
 
-    /// Asks `pipelines` for the step's pipeline into the scene color of `color_format` with
-    /// `samples`, and returns its id. `tone_map` draws display color for the 8-bit path, and
-    /// `multisampled` reads sample 0 of a multisampled depth.
-    pub(crate) fn request_pipeline(
+    /// Shows the view or not, for the next frames, with the camera's move of the frame being
+    /// recorded. Returns true when the view starts or stops drawing.
+    pub(crate) fn set(&mut self, shown: bool, frame: Option<MotionFrame>) -> bool {
+        self.change(|view| {
+            view.shown = shown;
+            view.frame = frame;
+        })
+    }
+
+    /// Asks `pipelines` for the step's pipeline into `targets` while the view shows, and notes
+    /// whether it is built. Returns true when the view starts or stops drawing.
+    #[optimize(size)]
+    pub(crate) fn request(
         &mut self,
         pipelines: &mut PipelineCache,
-        color_format: u32,
-        samples: u32,
-        tone_map: bool,
-        multisampled: bool,
+        targets: MotionViewTargets,
+        pipelines_built: u32,
+    ) -> bool {
+        self.change(|view| {
+            view.built = view.shown && {
+                let id = view.request_pipeline(pipelines, targets);
+                pipelines.built(id, pipelines_built)
+            };
+        })
+    }
+
+    /// Changes the view, and returns true when it starts or stops drawing.
+    fn change(&mut self, change: impl FnOnce(&mut Self)) -> bool {
+        let was = self.draws();
+        change(self);
+        self.draws() != was
+    }
+
+    /// True while the view draws: it shows, and its step's pipeline is built.
+    pub(crate) fn draws(&self) -> bool {
+        self.shown && self.built
+    }
+
+    /// Bytes that a frame may copy into its arena for the step.
+    pub(crate) fn upload_bound(&self) -> usize {
+        if self.shown { VIEW_UPLOAD_BYTES } else { 0 }
+    }
+
+    /// Asks `pipelines` for the step's pipeline into `targets`, and returns its id.
+    fn request_pipeline(
+        &mut self,
+        pipelines: &mut PipelineCache,
+        targets: MotionViewTargets,
     ) -> u32 {
+        let MotionViewTargets {
+            color_format,
+            samples,
+            tone_map,
+            multisampled,
+        } = targets;
         let bits = if tone_map { permutation::TONE_MAP } else { 0 }
             | if multisampled {
                 permutation::DEPTH_MULTISAMPLED
@@ -417,12 +483,18 @@ impl MotionView {
     }
 
     /// The id of the blank motion texture, which a reader of the motion binds where the device draws
-    /// none. Records the creation of the step's objects while the GPU lacks them.
-    pub(crate) fn blank(&mut self, list: &mut DrawList) -> Result<u32, RecordError> {
+    /// none, after [`Self::make_blank`] made it.
+    pub(crate) fn blank_id(&self) -> u32 {
+        self.ids.blank
+    }
+
+    /// Records the creation of the step's objects, the blank motion texture among them, while the
+    /// GPU lacks them.
+    pub(crate) fn make_blank(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         if !self.created {
             self.create_objects(list)?;
         }
-        Ok(self.ids.blank)
+        Ok(())
     }
 
     /// Records what the step reads in this frame: its objects the first time, its block when it
@@ -439,9 +511,8 @@ impl MotionView {
         multisampled: bool,
         render: (u32, u32),
         targets: (u32, u32),
-        reproject: &Mat4,
     ) -> Result<(), RecordError> {
-        self.blank(list)?;
+        self.make_blank(list)?;
         let block = ViewBlock {
             size: [
                 render.0 as f32,
@@ -449,7 +520,7 @@ impl MotionView {
                 targets.0.max(1) as f32,
                 targets.1.max(1) as f32,
             ],
-            reproject: *reproject,
+            reproject: self.frame.map_or(IDENTITY, |frame| frame.reproject),
         };
         if self.uploaded != Some(block) {
             let (at, bytes) = arena.push(bytes_of(&block))?;
@@ -719,5 +790,89 @@ mod tests {
             motion_key(custom, false, false).unwrap().template,
             template::MOTION
         );
+    }
+
+    #[test]
+    fn the_motion_view_draws_once_its_pipeline_is_built_and_until_it_hides() {
+        let mut view = MotionView::new(MotionIds::take(&mut IdRow::from(1)));
+        let mut pipelines = PipelineCache::default();
+        let targets = MotionViewTargets {
+            color_format: format::RGBA16_FLOAT,
+            samples: 1,
+            tone_map: false,
+            multisampled: false,
+        };
+        // A hidden view asks for no pipeline and uploads nothing.
+        assert!(!view.request(&mut pipelines, targets, 1));
+        assert!(pipelines.keys().is_empty() && view.upload_bound() == 0);
+        assert!(!view.set(true, None), "its pipeline is not built yet");
+        assert!(!view.request(&mut pipelines, targets, 1) && !view.draws());
+        let mut list = DrawList::with_capacity(256);
+        pipelines.create_new(&mut list, 2).unwrap();
+        assert!(view.request(&mut pipelines, targets, 2) && view.draws());
+        assert!(
+            !view.request(&mut pipelines, targets, 3),
+            "it goes on drawing"
+        );
+        assert!(view.set(false, None) && !view.draws());
+    }
+}
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use crate::frame_graph::test_graph::{frame_graph, pass_names};
+    use crate::output::Antialias;
+    use crate::view::View;
+
+    #[test]
+    fn the_motion_passes_run_only_while_the_motion_view_draws() {
+        for (scene_color, gpu_culling) in [(format::RGBA16_FLOAT, true), (format::CANVAS, false)] {
+            let mut frames = frame_graph(scene_color, Antialias::Msaa, gpu_culling, true);
+            frames.sync(&[View::default()]);
+            let mut list = DrawList::with_capacity(4096);
+            let without = pass_names(&mut frames, &mut list);
+            let textures = frames.graph().plan().unwrap().textures().len();
+
+            // The view adds nothing until its step's pipeline is built.
+            frames.set_motion(true, None);
+            assert_eq!(pass_names(&mut frames, &mut list), without);
+            assert!(!frames.motion_draws());
+
+            frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
+            let names = pass_names(&mut frames, &mut list);
+            let motion: Vec<&str> = names
+                .iter()
+                .map(String::as_str)
+                .filter(|name| name.starts_with("Motion"))
+                .collect();
+            let expected: &[&str] = if gpu_culling {
+                &["MotionCulling", "Motion", "MotionView"]
+            } else {
+                &["Motion", "MotionView"]
+            };
+            assert_eq!(motion, expected);
+            let at = |name: &str| names.iter().position(|step| step == name).unwrap();
+            assert!(
+                at("Opaque") < at("Motion"),
+                "the motion pass tests the scene's depth"
+            );
+            assert!(frames.motion_draws());
+
+            // A device that cannot draw the target with MSAA shows the camera's motion alone.
+            frames.allow_motion(true, false);
+            let names = pass_names(&mut frames, &mut list);
+            assert!(names.iter().any(|name| name == "MotionView"));
+            assert!(!names.iter().any(|name| name == "Motion"));
+            assert!(!frames.motion_draws());
+
+            // With the view off again, the frame is as it was, with no texture of the motion.
+            frames.allow_motion(true, true);
+            frames.set_motion(false, None);
+            assert_eq!(pass_names(&mut frames, &mut list), without);
+            assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
+            assert!(!frames.motion_draws());
+        }
     }
 }
