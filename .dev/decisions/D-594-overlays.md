@@ -55,6 +55,8 @@ Sizes after Brotli, from `bun run build` on Linux:
 
 Two functions hold one copy for all their callers, to make this room. They are the layout of the sorted draws and, on WebGL2, the record of them. Code that runs at the start or when the scene's set-up changes is compiled for size. A native frame that rebuilds the WebGL2 layout of 20,000 objects takes 7.2 ms that way. It takes 7.1 ms compiled for speed.
 
+`bun run bench:allocation --overlay` moves 600 letters over S1 and changes their colors in every frame. On WebGL2 with SwiftShader, the two workers allocate 232 and 177 bytes per frame. They allocate 237 and 179 without the menu, so the overlay adds none.
+
 Not measured: GPU and CPU time. SwiftShader runs on the CPU, so its times say nothing about a phone. The budget in the rule stays open until `bun run bench:run` runs on the device plan's phones, tablet and Mac. The full-size canvas needs a measurement of its own there, with no overlay.
 
 ## Look

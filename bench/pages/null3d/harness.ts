@@ -105,6 +105,7 @@ export interface Null3dPageOptions {
  *   `coatSheen=sheen`.
  * - `weighted` puts a column of smoke of the weighted blending over S1, and `weighted=sorted` the
  *   same smoke of the normal blending.
+ * - `overlay` draws a menu of letter quads over S1 on an overlay, whose letters change every frame.
  * - `particles` adds two particle systems over S1, one of them soft.
  * - `passes` adds a full-screen pass whose texture a custom effect adds to S1.
  * - `still` makes that share of S5's knights stand still in one pose, as waiting characters do.
@@ -164,6 +165,7 @@ const SKETCH_SWITCHES = [
 	'ssr',
 	'coatSheen',
 	'weighted',
+	'overlay',
 	'particles',
 	'passes',
 	'reflectionProbes',

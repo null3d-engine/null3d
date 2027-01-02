@@ -4,15 +4,14 @@
 // bright and turns every effect on, so an effect that touches the menu changes its pixels. A box of
 // the scene stands right in front of the camera, which the menu must cover.
 //
-// `dark` starts with the scene of the `plain` message. In the picture tests, `text` adds three sizes of text on a see-through panel, and `scale` and `views`
-// do what the messages of those names do.
+// `dark` starts with the scene of the `plain` message. In the picture tests, `text` adds three sizes
+// of text on a see-through panel, and `scale` and `views` do what the messages of those names do.
 //
 // The page's messages: `scale` fixes the render scale, `ratio` caps the pixel ratio, `plain` swaps
 // the scene for an empty black one, `views` adds two more views of the scene, `show` shows or hides
-// the overlay, `move` moves one square, `slide` moves the group that the square is under, `paint` refreshes the canvas texture, `box` moves the scene's
-// box, and `end` removes the overlay.
+// the overlay, `move` moves one square, `slide` moves the group that the square is under, `paint`
+// refreshes the canvas texture, `box` moves the scene's box, and `end` removes the overlay.
 import { defineSketch, type SketchContext, type Vec3 } from '@null3d/engine';
-import { loadFont } from '../../../examples/drawn-menu/atlas';
 import { type Box, CHECKER, COLORS, HALVES, MOVER, patchBox, STACKS, srgbOf } from '../lib/overlay';
 
 const MENU = 1 << 8;
@@ -39,27 +38,21 @@ const linearOf = (hex: string) =>
 /** The middle of a box in the overlay's units, where y points up. */
 const middle = ([x, y, width, height]: Box, z = 0): Vec3 => [x + width / 2, -(y + height / 2), z];
 
-/** Three lines of text of 12, 16 and 24 pixels, painted by the browser with a font from a file. */
+/**
+ * Three lines of text of 12, 16 and 24 pixels. Chromium painted them once into the file, with the
+ * menu demo's font, because each system shapes small letters a little differently. So every machine
+ * draws the same texels, and the pictures compare the engine's own work.
+ */
 async function words(
 	textures: SketchContext['textures'],
 	materials: SketchContext['materials'],
 	width: number,
 	height: number,
 ) {
-	const family = 'Overlay text';
-
-	await loadFont(
-		family,
-		new URL('../../../examples/drawn-menu/barlow-condensed.woff2', import.meta.url),
-	);
+	const file = await fetch(new URL('../lib/overlay-text.png', import.meta.url));
 	const canvas = new OffscreenCanvas(width, height);
 	const context = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
-	context.fillStyle = '#ffffff';
-	[12, 16, 24].reduce((top, size) => {
-		context.font = `${size}px "${family}"`;
-		context.fillText(`Text of ${size} pixels, 0123456789`, 8, top + size);
-		return top + size + 10;
-	}, 6);
+	context.drawImage(await createImageBitmap(await file.blob()), 0, 0);
 	const map = textures.fromCanvas(canvas, { mipmaps: false });
 	return materials.unlit({ color: '#ffffff', map, alphaMode: 'blend' });
 }

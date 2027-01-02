@@ -62,6 +62,9 @@
 // The `coatSheen` switch gives the swarm's boxes a clear coat and a sheen, for the allocation sample
 // and the cost of their shading: `coatSheen=coat` and `coatSheen=sheen` give one of them, and the switch
 // alone both.
+// The `overlay` switch draws a menu over the finished picture on an overlay: a see-through panel and
+// a batch of letter quads, which move and change their colors and atlas cells in every frame, while
+// the sketch keeps the overlay on with `setEnabled`, for the allocation sample and the cost of both.
 // The `weighted` switch puts a column of smoke over the swarm's middle: puffs of the weighted
 // blending in a sprite batch that rise and swell in every frame, for the allocation sample and the
 // cost of the camera's weighted layer. `weighted=sorted` gives the same smoke the normal blending,
@@ -179,6 +182,7 @@ export default defineSketch(async (context) => {
 	const weighted = switches.get('weighted');
 	const moveSmoke =
 		weighted === null ? undefined : await createSmoke(context, weighted === 'sorted');
+	const moveMenu = switches.has('overlay') ? createMenu(context) : undefined;
 	const decals = switches.get('decals');
 	const turnDecals = decals === null ? undefined : createDecals(context, decals !== 'off');
 	const particles = switches.has('particles') ? await createParticleFountains(context) : [];
@@ -283,6 +287,7 @@ export default defineSketch(async (context) => {
 		morph(t);
 		moveCasters?.(t);
 		moveSmoke?.(t);
+		moveMenu?.(t);
 		turnDecals?.(t);
 		if (followTerrain || followSplats) followAddons();
 		if (outlined) {
@@ -888,6 +893,70 @@ async function createSmoke({ scene, textures }: SketchContext, sorted: boolean) 
 			colors[i * 4] = colors[i * 4 + 1] = colors[i * 4 + 2] = 0.55 + 0.3 * seed;
 			colors[i * 4 + 3] = 0.35 * Math.min(1, age * 8) * (1 - age);
 		}
+	};
+}
+
+/** The letter quads of the `overlay` switch's menu, and how many of them one line holds. */
+const MENU_LETTERS = 600;
+const MENU_COLUMNS = 40;
+/** The layer of the menu's objects, which the camera does not draw. */
+const MENU_LAYER = 1 << 8;
+/** Draws one cell of a 4 by 4 atlas, which a row's first value picks. */
+const MENU_LETTER = /* wgsl */ `
+var atlas: texture_2d<f32>;
+
+fn unlit(input: SurfaceInput) -> vec4f {
+    let cell = vec2f(object.values.x % 4.0, floor(object.values.x / 4.0));
+    let ink = textureSampleLevel(atlas, atlasSampler, (cell + input.uv) / 4.0, 0.0).a;
+    return vec4f(input.vertexColor.rgb, input.vertexColor.a * ink);
+}
+`;
+
+/**
+ * Adds the `overlay` switch's menu: a see-through panel and a batch of letter quads from an atlas,
+ * on an overlay in CSS pixels. Returns the function that moves the letters, writes their colors and
+ * cells and keeps the overlay on, which allocates nothing.
+ */
+function createMenu({ scene, geometry, materials, textures }: SketchContext) {
+	const size = 64;
+	const dots = new Uint8Array(size * size * 4).fill(255);
+	for (let i = 0; i < size * size; i++) dots[i * 4 + 3] = i % 3 ? 255 : 0;
+	const atlas = textures.fromData({ width: size, height: size, data: dots });
+	const menu = scene.createOverlay({ layers: MENU_LAYER });
+	const quad = geometry.plane({ width: 1, height: 1 });
+	scene.createMesh({
+		mesh: quad,
+		material: materials.unlit({ color: '#10141a', alphaMode: 'blend', opacity: 0.7 }),
+		position: [280, -140, 0],
+		scale: [520, 260, 1],
+		layers: MENU_LAYER,
+	});
+	const letters = scene.createInstances(quad, MENU_LETTERS, {
+		material: materials.shader({
+			wgsl: MENU_LETTER,
+			textures: { atlas },
+			alphaMode: 'blend',
+		}),
+		dynamic: true,
+		colors: true,
+		values: true,
+		layers: MENU_LAYER,
+	});
+	letters.setRenderOrder(1);
+	return (t: number) => {
+		const { positions, scales, colors, values } = letters;
+		if (!colors || !values) return;
+		for (let i = 0; i < MENU_LETTERS; i++) {
+			const line = Math.floor(i / MENU_COLUMNS);
+			positions[i * 3] = 40 + (i % MENU_COLUMNS) * 12;
+			positions[i * 3 + 1] = -30 - line * 15 + 4 * Math.sin(t + line);
+			scales[i * 3] = 10;
+			scales[i * 3 + 1] = 12;
+			colors[i * 4] = colors[i * 4 + 1] = colors[i * 4 + 2] = 0.75 + 0.25 * Math.sin(t + i);
+			colors[i * 4 + 3] = 1;
+			values[i * 4] = (i + Math.floor(t * 8)) % 16;
+		}
+		menu.setEnabled(true);
 	};
 }
 
