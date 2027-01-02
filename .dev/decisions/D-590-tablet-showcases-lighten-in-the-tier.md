@@ -520,8 +520,8 @@ unchanged.
     rebuilt its layout and re-uploaded every static batch's resident rows about every 45 ms in
     the Creek (the burst repeated every 2.7 frames on a developer computer). Each sphere now
     holds a quarter more than the births' box, and stays while the births fit inside it and have
-    not shrunk below four fifths of its own size. The bounds stay conservative, so the pixels do
-    not change. On a developer computer the Creek went from 35 rebuilds in 140 frames to none in
+    not shrunk below four fifths of the radius the sphere was given with. The bounds stay
+    conservative, so the pixels do not change. On a developer computer the Creek went from 35 rebuilds in 140 frames to none in
     162, with draws and triangles unchanged. Test: `a culling sphere holds births that grow
     within its margin, and follows them past it` in `packages/engine/src/scene/particles.test.ts`.
 

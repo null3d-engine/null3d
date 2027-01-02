@@ -432,6 +432,21 @@ describe('the emitter', () => {
 		expect((b.bounds[2] as number[])[3]).toBeLessThan(grown);
 	});
 
+	test('a culling sphere keeps births that shrink a little, and births that drift inside it', () => {
+		const b = configured();
+		b.particles.configureEmitter({ lifetime: [1, 1], speed: [0, 0] });
+		emitFrame(b.particles, 0.5, 1, 12, true);
+		expect(b.bounds.length).toBe(1);
+		// Births a tenth smaller do not shrink the sphere by a fifth of the radius it was given with.
+		b.box.splice(0, 6, -0.9, -1.8, -2.7, 0.9, 1.8, 2.7);
+		emitFrame(b.particles, 1, 1.5, 12, true);
+		expect(b.bounds.length).toBe(1);
+		// Births that move a little keep the sphere while their whole box lies inside it.
+		b.box.splice(0, 6, -0.5, -2, -3, 1.5, 2, 3);
+		emitFrame(b.particles, 1.5, 2, 12, true);
+		expect(b.bounds.length).toBe(1);
+	});
+
 	test('a burst gives the core its count and the place and velocity in the block', () => {
 		const b = configured();
 		b.particles.emitBurst(5, [1, 2, 3], [0.5, 0, -0.5]);
