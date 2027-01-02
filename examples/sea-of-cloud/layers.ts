@@ -38,9 +38,9 @@ export const CLOUD_PIXELS = { low: 60_000, medium: 90_000, high: 100_000, ultra:
 /** The least share of the canvas that any preset draws. */
 export const LOWEST_RENDER_SCALE = 0.25;
 /**
- * The most device pixels that the demo draws for each CSS pixel. Half the pixels of a High page on
- * a display of two device pixels each keeps the final pass cheap, and the scene's own scale sets the
- * picture's sharpness.
+ * The most device pixels that the demo draws for each CSS pixel. A quarter of the pixels of a page
+ * on a display of two device pixels each keeps the final pass cheap, and the scene's own scale sets
+ * the picture's sharpness.
  */
 export const PIXEL_RATIO = 1;
 

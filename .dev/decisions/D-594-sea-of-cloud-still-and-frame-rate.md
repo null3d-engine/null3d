@@ -1,17 +1,18 @@
 # D-594: The sea-of-cloud clouds hold still at still and keep 60 frames a second
 
-Status: decided and built, and the owner accepted the softer High look. The SwiftShader pictures
-await a CI run. Measured on an Apple M3 Max in Chrome.
+Status: decided and built. The owner accepted the softer render size at High, and the corrected
+shading awaits the owner's look on the new pair. The SwiftShader pictures await a CI run. Measured
+on an Apple M3 Max in Chrome.
 
 Summary: The sea-of-cloud demo drew 2.1 frames a second at High on the desktop Mac and showed blocky
 clouds, soft off-colour patches on their faces and shapes that kept changing at still. It now holds
 60 frames a second at High: the sketch keeps the scene within 100 thousand pixels at one device pixel
 per CSS pixel, the clouds take even shares of the sky's and the ground's light in place of the
-stored cells' shares, and the light store draws one depth march in place of nine. The shading cuts
-brighten the clouds and give up the folds' shade (mean luma 114.6 to 172.0), and the lower pixel
-budget softens the edges; the owner accepted the softer High look. At still the
-clouds hold their shapes, the Timelapse slider runs x1 to x300, and a history frame that sees only
-a tick of the sky's clock marches every pixel.
+stored cells' shares, and the light store draws one depth march in place of nine. The lower pixel
+budget softens the edges, and the shading stays within a few levels of the old picture (mean red,
+green and blue 144.8, 114.2 and 102.5 against 140.0, 108.8 and 97.1). At still the clouds hold their
+shapes, the Timelapse slider runs x1 to x300, and a history frame that sees only a tick of the sky's
+clock marches every pixel.
 
 ## Question
 
@@ -26,7 +27,9 @@ on a desktop Mac while it keeps its look and the layered clouds it teaches?
 - The demo keeps its look and what it teaches: the physical sky's layered sea and towers, the
   stored light and the tower bubbles. A lower buffer resolution, fewer march steps or a lighter
   preset are allowed; a weaker look is not.
-- No test and no CI limit is raised.
+- No test wait, tolerance or CI limit is raised. The measured SwiftShader-to-real-GPU difference
+  of `cloud-shadows-valley`, which the check keeps as data with its reason, moves from 39.34 to
+  40.41 per cent of the picture and its allowance from 40 to 41.
 - Still on the Movement slider holds the clouds' shapes, and the Timelapse slider runs from x1 to
   x300 (the owner's rule).
 
@@ -51,34 +54,38 @@ b4083812ec as it stood; the others ran this change's tree.
 | Budget sweep: 200 thousand pixels | 12.0 | 1512 x 860 | 0.392 | 200 k | 52.3 | 26.3, 35.0 |
 | Budget sweep: 140 thousand pixels | 13.5 | 1512 x 860 | 0.328 | 140 k | 60.0 | 12.7, 15.6 |
 | Budget sweep: 100 thousand pixels | 11.7 | 1512 x 860 | 0.277 | 100 k | 60.0 | 10.5, 14.1 |
-| Final sketch, default page (High chosen) | 9.3 | 1512 x 860 | 0.277 | 100 k | 60.0 | 11.4, 15.5 |
-| Final sketch, 120 thousand pixels | 7.2 | 1512 x 860 | 0.304 | 120 k | 60.0 | 13.2, 19.2 |
-| Final sketch, 120 thousand pixels | 7.7 | 1512 x 860 | 0.304 | 120 k | 53.0 | 15.5, 37.8 |
-| Final sketch, 100 thousand pixels, other browsers on the GPU | 5.5 to 6.8 | 1512 x 860 | 0.277 | 100 k | 43.5 to 55.4 | 13.7 to 27.7 |
-| Final sketch, no pixel budget | 7.7 | 1512 x 860 | 1 | 1.3 M | 12.7 | 141.8, 162.9 |
+| Final sketch, 100 thousand pixels | 7.6 | 1512 x 860 | 0.277 | 100 k | 60.0 | 12.5, 15.9 |
+| Final sketch, 100 thousand pixels | 7.5 | 1512 x 860 | 0.277 | 100 k | 60.0 | 11.3, 13.8 |
+| Final sketch, 120 thousand pixels | 8.4 | 1512 x 860 | 0.304 | 120 k | 59.4 | 12.6, 19.4 |
+| Final sketch, 120 thousand pixels | 9.3 | 1512 x 860 | 0.304 | 120 k | 55.6 | 23.8, 32.8 |
+| Final sketch, no pixel budget | 10.5 | 1512 x 860 | 1 | 1.3 M | 13.9 | 133.6, 143.1 |
 
 The budget sweep rows ran the sketch with the canvas capped at one device pixel per CSS pixel and a
-single budget in place of the preset's, one run each. The clouds' pass reads 27.2 ms at 360
-thousand pixels, 19.5 at 200 thousand, 12.9 at 140 thousand and 11.0 at 100 thousand: about a tenth
-of a microsecond for each pixel it marches. A run with the cloud march turned off read 2.1 ms of
-GPU time (marked spoiled by another process's seven cores, so it is a ceiling). The light store's
-pass read 0.1 ms in the 60 frames a second rows; it redraws one of its four rows only when the
-light has moved enough to see.
+single budget in place of the preset's, one run each, before the light store was corrected. The
+clouds' pass reads 27.2 ms at 360 thousand pixels, 19.5 at 200 thousand, 12.9 at 140 thousand and
+11.0 at 100 thousand: about a tenth of a microsecond for each pixel it marches. A run with the cloud
+march turned off read 2.1 ms of GPU time (marked spoiled by another process's seven cores, so it is
+a ceiling). The light store's pass read 0.1 ms in those 60 frames a second rows; it redraws one of
+its four rows only when the light has moved enough to see, and each row is eight tiles.
 
-The final sketch's default page opened at High by its own calibration. The clouds' pass read 11.1
-ms (median) and 12.4 ms at its longest, the whole frame 11.4 ms (median) and 18.2 ms at its
-longest, and the page drew 299 frames in the 5 s, all within 18.66 ms. That reading is marked
-spoiled by one other process at 1.03 cores (a bun process, on the CPU), while the GPU's own pass
-spans stayed as stated. The 120 thousand pixel reading at load 7.2 in the table also held 60
-frames a second.
+The final sketch rows ran with the corrected store, which draws the eight tiles of each row it
+names. At 100 thousand pixels, with the page opened at High: the two 5 s readings drew 299 frames
+each, every one within 18.69 ms, with the whole frame at 12.5 and 11.3 ms median (p95 15.9 and 13.8
+ms, longest 16.3 and 16.5 ms). The clouds' pass read 11.0 and 9.9 ms, and the light
+store's 0.3 and 0.4 ms. Both readings are clean. At 120 thousand pixels the readings drew 59.4
+frames a second at load 8.4 (296 frames, one of 33 ms; whole frame 12.6 ms) and 55.6 at load 9.3
+(whole frame 23.8 ms, inflated while the machine was busy). At full scale, with no pixel budget,
+the demo drew 13.9 frames a second at load 10.5: whole-frame GPU 133.6 ms, the clouds' pass 69.5 ms
+and the light store's 45.8 ms, since at that frame rate the sky's clock has moved far enough for
+every light draw to be a full redraw.
 
-The machine was shared with other work throughout, and the frame rate moved with it: the same
-default page read 60.0 frames a second at load 9.3, and the three readings taken while other
-browsers and the Metal compiler were busy read 43.5 to 55.4 at 100 thousand pixels and 53.0 at 120
-thousand, with whole-frame GPU medians of 13.7 to 27.7 ms and pass spans of 16 to 39 ms that the
-demo does not own (its copies and ambient occlusion spans wait on the same queue). Those readings
-do not judge the demo. The 100 thousand pixel budget was chosen over 120 thousand for the extra
-margin its default reading leaves (11.4 ms of a 16.7 ms frame against 13.2 ms).
+The readings before the store was corrected are not the corrected build's: that build drew one
+tile of each row and gave 11.4 ms at 100 thousand pixels and 60.0 frames a second at 120 thousand
+pixels at load 7.2.
+
+The machine was shared with other work throughout, and the frame rate moved with it. The 100
+thousand pixel budget was chosen over 120 thousand for the margin its readings leave (11.3 to 12.5
+ms of a 16.7 ms frame against 12.6 to 23.8 ms).
 
 ### The causes
 
@@ -109,19 +116,23 @@ margin its default reading leaves (11.4 ms of a 16.7 ms frame against 13.2 ms).
 
 ### The look
 
-At 1512 x 860 at High the held frame before the change draws the towers with mauve shaded sides,
-cream lit tops and soft blue-grey patches across the shaded faces. After it the faces read much
-brighter and flatter: mean red, green and blue rise from 140.0, 108.8 and 97.1 to 209.2, 165.7 and
-125.2, and 75 per cent of the pixels move by more than 25 levels. The change is the shading, not the
-pixel budget: the same held frame at full scale draws the same colours as at 100 thousand pixels
-(mean difference 1.6 levels). Removing the read 25 m toward the light took away the shade that each
-lump threw on the fold beside it, so the folds no longer separate and the shadows lose their mauve.
-The picture is smoother and shows no off-colour patches, and it gives up most of the folds' shading.
-The pixel budget then softens the edges: the live view draws the scene at 100 thousand pixels (419
-x 238 on a 1512 x 860 window at High, a render scale of 0.277). The march fills the view and each
-marched pixel costs about a tenth of a microsecond, so 60 frames a second leaves about 100 thousand
-pixels for a frame of 16.7 ms; keeping the lump read would cost about half the march again. Whether
-this trade keeps the look the owner expects is for the owner, with the before and after pictures.
+With the store corrected, the held frame at 1512 x 860 at High moves little from the old picture:
+mean red, green and blue go from 140.0, 108.8 and 97.1 to 144.8, 114.2 and 102.5 (mean luma 114.6
+to 119.9), the mean absolute difference is 6.3 levels of 255, 37.3 per cent of the pixels move by
+more than 8 levels and 3.1 per cent by more than 25 levels. The same held frame at full scale draws
+the same colours as at 100 thousand pixels (mean difference 1.2 levels), so the visible change is
+the softness of the render scale: 419 x 238 on a 1512 x 860 window at High, a render scale of
+0.277. The faces shade smoothly without the grey and blue-grey patches, and the picture is a few
+levels brighter because the ambient shares no longer darken the folds. On the 320 x 180 test
+pictures the ten redrawn references move from a mean absolute difference of 1.0 to 5.8 levels per
+picture, with 0.3 to 3.6 per cent of pixels past 25 levels; `demo-sea-of-cloud` moves most, its
+mean red, green and blue higher by 4.7, 5.3 and 5.4 levels.
+
+An earlier build of this change wrote only the first four of the store's 32 slices, so the far
+depth of most cloud heights read zero and the clouds came out far brighter and flatter (mean red,
+green and blue 209.2, 165.7 and 125.2, 75 per cent of pixels past 25 levels). The corrected store
+draws the eight tiles of each row it names, and the pair pictures outside the repository and the
+references come from that build.
 
 ## Decision
 
@@ -132,7 +143,9 @@ this trade keeps the look the owner expects is for the owner, with the before an
   of the image tests draws at full scale on every preset.
 - **The shading.** The stored light keeps the depth toward the stronger of the sun and the moon
   alone. `fs_light` draws that one march in place of nine, and the cloud takes constant ambient
-  shares. `NEAR_READS` is 1 and the lump read is gone. `LEAST_SHADED` is 0.3.
+  shares. `NEAR_READS` is 1 and the lump read is gone. `LEAST_SHADED` is 0.3. The light's vertex
+  shader draws one 128-texel tile for each slice, so the renderer draws a row of eight tiles (48
+  vertices) for each row it names, and every one of the 32 slices is written.
 - **The history.** A layered frame with no drift marches every pixel.
 - **The controls.** Still holds the cloud clock and the wind; the timelapse runs x1 to x300 and
   opens at x60.
@@ -140,14 +153,19 @@ this trade keeps the look the owner expects is for the owner, with the before an
 ## Rejected
 
 - **Keeping the full-scale picture.** At the 1.3 million scene pixels of a 1512 x 860 canvas at
-  full scale the demo drew 12.7 frames a second, with a whole-frame GPU time of 141.8 ms and the
-  clouds' pass at 67.1 ms: nine times what 60 frames a second leaves. At 3024 x 1720 it drew 5.1
-  frames a second. No lowering of steps or shading the march measured came near that gap.
+  full scale the demo drew 13.9 frames a second, with a whole-frame GPU time of 133.6 ms, the
+  clouds' pass at 69.5 ms and the light store's at 45.8 ms: eight times what 60 frames a second
+  leaves. At 3024 x 1720 it drew 5.1 frames a second. No lowering of steps or shading the march
+  measured came near that gap.
 - **Ambient shares from the stored light.** The cells are wider than the lobes, so the shares tint
   whole lobes unevenly; a share at a finer cell would need a larger store or another march per lit
   point. The even shares keep the light smooth.
 - **The light close by in two reads with the lump read.** The lump read cost about half the march
   and greyed the faces.
+- **One tile for each six vertices with a draw that names a row.** An earlier build paired a
+  per-slice vertex shader with the renderer's row draws, so a full redraw wrote four slices of 32
+  and the clouds lost the stored shade at most heights. The renderer now draws every column of
+  each row it names.
 - **A timelapse of x10 to x600.** The owner asked for x1 to x300.
 
 ## Consequences
@@ -158,9 +176,14 @@ this trade keeps the look the owner expects is for the owner, with the before an
   `mirror-clouds`, `mirror-clouds-water`, `mirror-clouds-drift`, `mirror-clouds-turn`,
   `cloud-shadows-layers` and `demo-sea-of-cloud` in each of the three GPU paths, and
   `cloud-shadows-valley` on WebGPU. The towers' shading changes in every picture of marched layered
-  clouds. The SwiftShader references follow from CI. `cloud-shadows-valley`'s entry in
-  `software-differences.ts` rises from 39.34 to 40.43 per cent, as SwiftShader draws flat clouds
-  that stay as they were while the marched picture's shading moves.
+  clouds. All ten tests have SwiftShader references, 24 files: nine tests draw marched clouds on
+  SwiftShader (23 files) and their pictures are owed to CI's next drawn run; `cloud-shadows-valley`
+  draws the flat layer on SwiftShader and its picture does not move. Its entry in
+  `software-differences.ts` moves from 39.34 to 40.41 per cent, and its allowance from 40 to 41.
+- The docs screenshots `api/scene/cloud-shadows` and `index/showcase-island` are redrawn, the first
+  with the screenshot tool and the second at High on the examples page, as the Island showcase
+  draws the sky's layered clouds. `guides/multiple-views/picture-in-picture` lists
+  `examples/demos.ts` among its sources and shows no cloud scene; its picture holds.
 - `crates/null3d-render/src/cloud_history.rs` gains a case; the core wasm stays within its budget
   (582,255 bytes of Brotli against 582,656).
 - [D-586](D-586-stored-clouds.md) now describes the store without the shares, with one near read.
@@ -172,3 +195,8 @@ this trade keeps the look the owner expects is for the owner, with the before an
 On 2026-01-02 the owner looked at the full-size pair pictures sea-of-cloud-before.png,
 sea-of-cloud-after.png and sea-of-cloud-after-scale1.png in the coordinator's pairs folder
 (`coord/pairs`, kept outside the repository) and accepted the softer High look. <!-- outside date -->
+
+That ruling covers the render-size softness only. The pictures the owner saw came from a build
+whose light store wrote four slices of 32, which made the clouds far brighter and flatter than the
+shader intends. The pair pictures now come from the corrected store, which keeps the mauve shadows
+and the folds' shape. The corrected shading awaits the owner's look on the new pair.

@@ -15,6 +15,10 @@ use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::physical_sky::Atmosphere;
 
+/// The vertices that draw one row of the light: six for each of its eight columns, a slice for each
+/// (lib/cloud_store.wgsl's `LIGHT_COLUMNS`).
+const ROW_VERTICES: u32 = 6 * 8;
+
 /// A sky with one layer of towers that the wind has carried `offset` meters.
 fn sky(offset: f32, layered: bool) -> Atmosphere {
     let mut clouds = CloudLayers {
@@ -64,7 +68,8 @@ impl<B: FrameBuilder> Stores<B> {
     }
 
     /// Records a frame: the draws of the shapes in it, and the first row and the count of each draw of
-    /// the light.
+    /// the light. The light's shader draws one tile of six vertices for each slice, so a row of eight
+    /// slices takes the vertices of its columns: a draw that names fewer is not a row of the store.
     fn frame(&mut self) -> (usize, Vec<(u32, u32)>) {
         let commands = self.world.step(&mut self.mock, false);
         let mut drawing = 0;
@@ -80,7 +85,19 @@ impl<B: FrameBuilder> Stores<B> {
                 Op::DestroyTexture => self.held.retain(|id| *id != o[0]),
                 Op::SetPipeline => drawing = self.pipelines.get(&o[0]).copied().unwrap_or(0),
                 Op::Draw if drawing == template::CLOUD_BUBBLES => shapes += 1,
-                Op::Draw if drawing == template::CLOUD_LIGHT => light.push((o[2] / 6, o[0] / 6)),
+                Op::Draw if drawing == template::CLOUD_LIGHT => {
+                    assert_eq!(
+                        o[2] % ROW_VERTICES,
+                        0,
+                        "a light draw starts at a row's first tile"
+                    );
+                    assert_eq!(
+                        o[0] % ROW_VERTICES,
+                        0,
+                        "a light draw names whole rows of eight slices"
+                    );
+                    light.push((o[2] / ROW_VERTICES, o[0] / ROW_VERTICES));
+                }
                 _ => {}
             }
         }

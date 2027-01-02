@@ -415,8 +415,9 @@ test('the thin slabs of a cloud share a read of the shade, and lose none of its 
 	expect(light / alpha - 1).toBeLessThan(seen + 0.1);
 	// The small cloud behind reads its own shade, however little light it adds.
 	expect(shades.filter((t) => t > 2.9)).toHaveLength(1);
-	// A deep cloud is darker inside, so it reads its shade at several depths.
-	expect(shades.filter((t) => t < 2).length).toBeGreaterThan(4);
+	// A deep cloud is darker inside, so it reads its shade at several depths. Slabs wait until they
+	// hold 0.3 of the pixel's light before they share one read, which leaves three reads in it.
+	expect(shades.filter((t) => t < 2).length).toBeGreaterThan(2);
 	expect(shades.every((t) => (t > 1 && t < 1.81) || (t > 3 && t < 3.09))).toBe(true);
 });
 

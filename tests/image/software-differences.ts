@@ -76,7 +76,7 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 		atMost: 41,
 		blockAtMost: 260,
 		reason:
-			'SwiftShader draws the flat cloud layer in place of the marched clouds (cloudSteps=0). The shapes in the sky and their reflection differ, and the flat clouds shade other parts of the slopes. Together that is 40.43% of the picture, while the shapes of the valley, the shore and the water agree.',
+			'SwiftShader draws the flat cloud layer in place of the marched clouds (cloudSteps=0). The shapes in the sky and their reflection differ, and the flat clouds shade other parts of the slopes. Together that is 40.41% of the picture, while the shapes of the valley, the shore and the water agree.',
 	},
 	{
 		tests: ['ktx2-background'],

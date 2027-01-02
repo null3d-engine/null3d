@@ -335,7 +335,7 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 					{ at: 0.5, label: 'gentle' },
 					{ at: 1, label: 'brisk' },
 				],
-				tip: 'How fast the wind carries the clouds from the view’s right to its left and how fast they reshape. At still the clouds hold the shapes they have; above it the towers grow and fade on the timelapse clock.',
+				tip: 'How fast the wind carries the clouds from the view’s right to its left and how fast they reshape. At still the clouds hold the shapes they have; above it the towers grow and fade on the timelapse clock, slowly just above still and at its full speed by a light breeze.',
 			},
 		},
 		sliderGroup('cover', 'Cover', {

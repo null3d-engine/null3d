@@ -955,7 +955,8 @@ fn vs_light(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
     let x = (column * LIGHT_TILE + select(0.0, LIGHT_TILE, right)) / STORE_WIDTH * 2.0 - 1.0;
     let y = (BUBBLE_ROWS * BUBBLE_TILE + tile_row * LIGHT_TILE + select(0.0, LIGHT_TILE, under))
         / STORE_FULL * 2.0 - 1.0;
-    // The first slice of a row lies at the left of the target on WebGPU, and at its bottom on WebGL2.
+    // The target's first row of tiles lies at its top on WebGPU, and at its bottom on WebGL2; the
+    // columns run from the left on both.
 #ifdef WEBGL2
     return vec4f(x, y, 0.5, 1.0);
 #else
