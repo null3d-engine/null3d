@@ -208,8 +208,8 @@ StatCounter can count China too low.
 | Phones with PowerVR BXM-8-256 and an older driver, such as the Moto G54 5G and G73 5G | Dawn needs room for 72 components between two shader stages, and this driver offers 64 | [One setting of Dawn](../native-port.md#the-webgpu-binding), which accepts 14 variables between stages. The host now sets it. The small sketch passed on a Moto G54 5G, and Creek has not run there. So they count as outside until it does |
 | Huawei's newer phones, with HarmonyOS 5 or later | They run no Android app. [HarmonyOS 4 and older still do](https://en.wikipedia.org/wiki/HarmonyOS_5) | A build for HarmonyOS |
 
-The P50 Pro can run Huawei's own system under the name of Android 12. The runner records the version that
-the phone itself reports.
+The P50 Pro of TestMu AI runs Huawei's own system, HarmonyOS 3.0.0 with EMUI 13, under the name of
+Android 12. Our Android app starts on it, and the small picture passes.
 
 ## The classes
 
@@ -239,8 +239,8 @@ The Galaxy S24 exists with two GPUs. On TestMu AI the one with Android 14 has th
 with Android 16 has an Adreno 750. So the list takes Android 14.
 
 The P50 Pro was made with a Kirin 9000, which has a Mali-G78, and with a Snapdragon 888, which has an
-Adreno 660. Nobody has read which one TestMu AI has. So the phone has a row of its own until a session
-names its GPU, and then it moves to the class of that GPU.
+Adreno 660. Two sessions on TestMu AI named the models JAD-AL80 and JAD-AL00, both with an Adreno 660. So
+the phone is in the class of the fast Adreno GPUs.
 
 T is TestMu AI. G is Google's labs, later. A star marks a phone that TestMu AI does not give now.
 
@@ -252,10 +252,9 @@ T is TestMu AI. G is Google's labs, later. A star marks a phone that TestMu AI d
 | Cheap PowerVR with narrow stages: BXM-8-256 | 30 | 4 to 12 GB | Moto G54 5G (Android 15, [PowerVR BXM-8-256](https://vulkan.gpuinfo.org/displayreport.php?id=46943), T) |
 | Middle: Mali-G68, Adreno 642L, 710 and 810 | 30 | 6 to 8 GB | realme P3 5G (Android 16, [Adreno 810](https://vulkan.gpuinfo.org/displayreport.php?id=51486), T*); realme P3 5G (Android 15, [Adreno 810](https://vulkan.gpuinfo.org/displayreport.php?id=51486), T*, stand-in); OnePlus Nord CE 3 (Android 14, [Adreno 642L](https://vulkan.gpuinfo.org/displayreport.php?id=48878), T); Redmi Note 13 Pro (Android 14, [Adreno 710](https://vulkan.gpuinfo.org/displayreport.php?id=49549), T); Galaxy A35 5G (Android 14, [Mali-G68](https://vulkan.gpuinfo.org/displayreport.php?id=41475), G, later); Galaxy A36 5G (Android 16, [Adreno 710](https://vulkan.gpuinfo.org/displayreport.php?id=50147), G, later) |
 | Fast Mali: G77, G710 and G715 | 60 | 8 to 12 GB | Google Pixel 7 (Android 13, [Mali-G710](https://vulkan.gpuinfo.org/displayreport.php?id=46266), T); Google Pixel 9 (Android 16, [Mali-G715](https://vulkan.gpuinfo.org/displayreport.php?id=52097), T); Oppo Reno8 (Android 14, [Mali-G77 MC9](https://vulkan.gpuinfo.org/displayreport.php?id=32260), T) |
-| Fast Adreno: 740, 750 and 830 | 60 | 8 to 16 GB | Samsung Galaxy S23 (Android 13, [Adreno 740](https://vulkan.gpuinfo.org/displayreport.php?id=53287), T); Samsung Galaxy S24 Ultra (Android 14, [Adreno 750](https://vulkan.gpuinfo.org/displayreport.php?id=53683), T); Samsung Galaxy S25 (Android 15, [Adreno 830](https://vulkan.gpuinfo.org/displayreport.php?id=49865), T) |
+| Fast Adreno: 660, 740, 750 and 830 | 60 | 8 to 16 GB | Samsung Galaxy S23 (Android 13, [Adreno 740](https://vulkan.gpuinfo.org/displayreport.php?id=53287), T); Samsung Galaxy S24 Ultra (Android 14, [Adreno 750](https://vulkan.gpuinfo.org/displayreport.php?id=53683), T); Samsung Galaxy S25 (Android 15, [Adreno 830](https://vulkan.gpuinfo.org/displayreport.php?id=49865), T); Huawei P50 Pro (Android 12, [Adreno 660](https://www.gsmarena.com/huawei_p50_pro-11029.php), T) |
 | Samsung Xclipse: 530, 920 and 940 | 60 | 8 GB | Samsung Galaxy S22 5G (Android 13, [Xclipse 920 or Adreno 730](https://vulkan.gpuinfo.org/displayreport.php?id=14243) and [a second report](https://vulkan.gpuinfo.org/displayreport.php?id=15803), T); Samsung Galaxy S24 (Android 14, [Xclipse 940](https://vulkan.gpuinfo.org/displayreport.php?id=49028), T); Galaxy A55 5G (Android 16, [Xclipse 530](https://vulkan.gpuinfo.org/displayreport.php?id=52796), G, later) |
 | New PowerVR: Pixel 10 and 11 | 60 | 12 to 16 GB | Google Pixel 10 (Android 16, [PowerVR DXT-48-1536](https://vulkan.gpuinfo.org/displayreport.php?id=51806), T); Google Pixel 11 (Android 17, [PowerVR CXTP-48-1536](https://vulkan.gpuinfo.org/displayreport.php?id=53788), T) |
-| Not known yet | 60 | 8 to 12 GB | Huawei P50 Pro (Android 12, Mali-G78 or Adreno 660, T) |
 
 The first sale of each model:
 

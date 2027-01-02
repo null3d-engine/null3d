@@ -1887,11 +1887,12 @@ Of 40 app sessions in a row, 39 gave the right model and a whole log within the 
 waits. One log came later. The Pixel 9's three pictures of the pass list were equal to the byte on
 TestMu AI and on BrowserStack.
 
-These points are open:
+The two services give the same speed. In the last minute of two long runs on a Pixel 9, the mean frame time
+was 22.5 ms on TestMu AI and 22.6 ms on BrowserStack. The two runs on TestMu AI were 7.5% apart, so one
+run there does not show a change of a few percent.
 
-- No app has started on an iPhone of TestMu AI.
-- No session has opened the Huawei P50 Pro, so its GPU is not known.
-- The frame rate of a long run on TestMu AI was not compared with one on BrowserStack.
+An app for iOS starts on an iPhone 17 of TestMu AI with no signing team, because the service signs the
+upload. The phone's log does not hold the lines of the app, so the runner reads the result from the screen.
 
 #### The pass list
 

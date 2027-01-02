@@ -347,7 +347,7 @@
 		},
 		{
 			"id": "fast-adreno",
-			"name": "Fast Adreno: 740, 750 and 830",
+			"name": "Fast Adreno: 660, 740, 750 and 830",
 			"tier": "webgpu",
 			"targetFps": 60,
 			"memoryGb": "8 to 16",
@@ -387,6 +387,19 @@
 					"gpu": "Adreno 830",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=49865",
 					"listed": "api"
+				},
+				{
+					"key": "huawei-p50-pro",
+					"device": "Huawei P50 Pro",
+					"osVersion": "12",
+					"brand": "Huawei",
+					"firstSold": "2021-08-12",
+					"firstSoldSource": "https://www.engadget.com/huawei-p50-pro-smartphones-harmony-os-2-snapdragon-888-144502211.html",
+					"ageException": "TestMu AI offers no younger Huawei phone",
+					"service": "testmu",
+					"gpu": "Adreno 660",
+					"gpuSource": "https://www.gsmarena.com/huawei_p50_pro-11029.php",
+					"listed": "seen"
 				}
 			]
 		},
@@ -468,28 +481,6 @@
 					"service": "testmu",
 					"gpu": "PowerVR CXTP-48-1536",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53788",
-					"listed": "api"
-				}
-			]
-		},
-		{
-			"id": "not-known",
-			"name": "GPU not known yet: Huawei P50 Pro",
-			"tier": "webgpu",
-			"targetFps": 60,
-			"memoryGb": "8 to 12",
-			"phones": [
-				{
-					"key": "huawei-p50-pro",
-					"device": "Huawei P50 Pro",
-					"osVersion": "12",
-					"brand": "Huawei",
-					"firstSold": "2021-08-12",
-					"firstSoldSource": "https://www.engadget.com/huawei-p50-pro-smartphones-harmony-os-2-snapdragon-888-144502211.html",
-					"ageException": "TestMu AI offers no younger Huawei phone",
-					"service": "testmu",
-					"gpu": null,
-					"gpuSource": [],
 					"listed": "api"
 				}
 			]
