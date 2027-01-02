@@ -26,12 +26,19 @@ const NEAR = params.has('near');
  */
 const NEAR_AFTER_FRAMES = 240;
 
+/**
+ * The render scale of those frames, whose picture nothing reads. A software GPU takes about half a
+ * second for a whole frame of the High preset, so at full size the wait alone took two minutes.
+ */
+const WAIT_SCALE = 0.25;
+
 export default defineSketch(async ({ scene, assets, page, quality }) => {
 	// The page compares two of its own frames, so the picture must not move between them. On a slow
 	// renderer the frame-budget governor lowers the render scale once, finds the step does not pay,
 	// and raises it again, which redraws the scene at another scale partway through the comparison.
 	// A capture keeps the settings as set instead (D-237).
 	await quality.set({ governor: false });
+	const { minRenderScale, maxRenderScale } = quality.settings;
 	scene.setBackground('#8fa4b8');
 	scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3.2 });
 	scene.createAmbientLight({ intensity: 0.5 });
@@ -77,9 +84,12 @@ export default defineSketch(async ({ scene, assets, page, quality }) => {
 			// The first stage arrived, and the loader now holds the ones after it. Past the warm-up
 			// it gives them up; the camera comes close well after that, and its pick must bring the
 			// stages back.
+			if (sinceStage === 0)
+				void quality.set({ minRenderScale: WAIT_SCALE, maxRenderScale: WAIT_SCALE });
 			sinceStage += 1;
 			if (sinceStage < NEAR_AFTER_FRAMES) return;
 			moved = true;
+			void quality.set({ minRenderScale, maxRenderScale });
 			camera.setNearFar(0.1, 120);
 			camera.setPosition(0, 2.4, 8);
 			camera.lookAt(0, 0.2, -1);
