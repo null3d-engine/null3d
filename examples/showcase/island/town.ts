@@ -6122,6 +6122,8 @@ async function settleLandmarks(
 	{ load, ground, pace = atOnce, parts = partsOf() }: TownOptions,
 ): Promise<unknown> {
 	let failure: unknown;
+	/** True at a page start in the lowest quality tier, which draws the cliff tiles coarser (D-590). */
+	const coarse = ctx.quality.governor.lowest;
 	/** Says which form stays code-built, and keeps the first error for the caller. */
 	const missed = (what: string, error: unknown): undefined => {
 		console.error(`island: ${what}`, error);
@@ -6183,7 +6185,7 @@ async function settleLandmarks(
 			}),
 			townSurface(ctx, scans, 'plaster', { hue: 0.3, drift: 0.6 }),
 		);
-	if (scans && cliffs) standCliffs(ctx, cliffs, scans);
+	if (scans && cliffs) standCliffs(ctx, cliffs, scans, coarse);
 	const dressing = scans && houseLook(ctx, scans);
 	if (dressing) night.windows(dressing.glass);
 	const landmarkLook = scans && dressing && landmarkSurfaces(ctx, scans, dressing);

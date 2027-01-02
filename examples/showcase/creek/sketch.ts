@@ -573,7 +573,7 @@ export default defineSketch(async (ctx) => {
 	const cliff = collectCreations(scene);
 	const wall = createCliff(withScene(ctx, cliff.scene), land.rim, scans);
 	if (!PARTS.cliff) cliff.hide();
-	createLips(ctx, scans);
+	createLips(ctx, scans, tier);
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
 	page.post(

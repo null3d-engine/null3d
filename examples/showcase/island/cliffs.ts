@@ -4,6 +4,7 @@
 import type { LoadGltfOptions, Mesh, Prefab, SketchContext } from '@null3d/engine';
 import { partsOf } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
+import { TIER_CLIFF_STRAY } from './parts';
 import { SCANS, type TownScans } from './surfaces';
 
 /** The file that holds the rock. */
@@ -124,9 +125,15 @@ export function loadCliffs({ assets }: SketchContext, load?: LoadGltfOptions): P
 
 /**
  * Skins the steep cuts by the roads with the loaded rock. Each tile stands once, so each is a mesh of
- * its own: a batch for every tile would use up the engine's room for batches.
+ * its own: a batch for every tile would use up the engine's room for batches. `coarser`, at a page
+ * start in the lowest quality tier, makes the tiles take their coarse level from nearer.
  */
-export function standCliffs(ctx: SketchContext, model: Prefab, scans: TownScans): Mesh[] {
+export function standCliffs(
+	ctx: SketchContext,
+	model: Prefab,
+	scans: TownScans,
+	coarser = false,
+): Mesh[] {
 	const part = partsOf(model);
 	const material = scans.plain
 		? ctx.materials.standard({ vertexColors: true, roughness: 0.93 })
@@ -144,6 +151,12 @@ export function standCliffs(ctx: SketchContext, model: Prefab, scans: TownScans)
 	const tiles: Mesh[] = [];
 	for (let name = 'cliff-0'; model.find(name); name = `cliff-${tiles.length}`) {
 		const { mesh, position, rotation, scale } = part(name);
+		if (coarser && mesh.levels.length > 0)
+			mesh.setLevels(
+				mesh.levels.map((level) =>
+					level.error === undefined ? level : { ...level, error: level.error * TIER_CLIFF_STRAY },
+				),
+			);
 		const tile = ctx.scene.createMesh({
 			mesh,
 			material,

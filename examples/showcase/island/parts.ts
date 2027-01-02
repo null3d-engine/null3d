@@ -120,6 +120,13 @@ export const ISLAND_OWN: Readonly<IslandOwnSettings> = {
 };
 
 /**
+ * How many times farther a cliff tile lets its coarser level draw from at a page start in the
+ * lowest quality tier: the rock along the coast road draws coarse from about four times nearer
+ * (D-590).
+ */
+export const TIER_CLIFF_STRAY = 4;
+
+/**
  * The live settings that the Island's tier writes: the analytic sky, the far shadow cadence, the
  * anisotropic filtering and no far sun shadow steps.
  */

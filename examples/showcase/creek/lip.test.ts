@@ -227,3 +227,25 @@ test("the cliff's edge beside a lip keeps the bank's height, with no notch in it
 	}
 	expect(beside).toBeGreaterThan(10);
 });
+
+test('the lowest tier builds each lip coarser, across the same rock', () => {
+	const bounds = (arrays: ReturnType<typeof lipLedge>) => {
+		const positions = arrays.positions as Float32Array;
+		const out = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+		for (let v = 0; v < positions.length; v += 3)
+			for (let a = 0; a < 3; a++) {
+				out[a * 2] = Math.min(out[a * 2] as number, positions[v + a] as number);
+				out[a * 2 + 1] = Math.max(out[a * 2 + 1] as number, positions[v + a] as number);
+			}
+		return out;
+	};
+	for (const lip of [LIPS.west, LIPS.east] as const) {
+		const full = lipLedge(lip);
+		const tier = lipLedge(lip, true);
+		const [whole, light] = [full.indices as Uint32Array, tier.indices as Uint32Array];
+		expect(light.length).toBeLessThan(whole.length / 8);
+		const [a, b] = [bounds(full), bounds(tier)];
+		for (let k = 0; k < 6; k++)
+			expect(Math.abs((a[k] as number) - (b[k] as number))).toBeLessThan(1.5);
+	}
+});

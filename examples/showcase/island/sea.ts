@@ -59,9 +59,23 @@ export const SHORE = {
 } as const;
 
 /**
+ * The layers that the sea's mirror draws: the default and the plants above the tier, and no layer
+ * at a page start in the lowest quality tier, whose mirror draws the sky alone (D-590).
+ */
+export function seaMirrorLayers(coarser: boolean): number {
+	return coarser ? 0 : 1 | PLANT_LAYER;
+}
+
+/** The surface's segments: the preset's own, or half of them at a page start in the tier (D-590). */
+export function seaSegments(segments: number, coarser: boolean): number {
+	return coarser ? Math.max(32, Math.round(segments / 2)) : segments;
+}
+
+/**
  * Makes the sea, and returns the call that keeps its surface, its surf and its wash up to date.
- * `coarser`, for a page that starts in the lowest quality tier, halves the surface's segments
- * (D-590).
+ * `coarser`, for a page that starts in the lowest quality tier, halves the surface's segments and
+ * draws the sky alone into the reflection, with no scene object: the mirror redrew the whole
+ * island in every frame, half the scene's triangles and draws on that tablet (D-590).
  */
 export function createSea(
 	ctx: SketchContext,
@@ -71,7 +85,7 @@ export function createSea(
 	coarser = false,
 ): { update(): void; state?: WaterState } {
 	const detail = OCEAN_DETAIL[ctx.quality.preset];
-	const segments = coarser ? Math.max(32, Math.round(detail.segments / 2)) : detail.segments;
+	const segments = seaSegments(detail.segments, coarser);
 	const ocean = createOcean(ctx, {
 		camera,
 		level: SEA_LEVEL,
@@ -84,7 +98,7 @@ export function createSea(
 		softness: 2.5,
 		reflectionScale: 0.5,
 		// The mirror leaves out the surf, which lies on the water and would show only its underside.
-		layers: 1 | PLANT_LAYER,
+		layers: seaMirrorLayers(coarser),
 		// The route's camera always moves, and an old reflection lags behind the boats that it mirrors.
 		reflectionEvery: { high: 1, ultra: 1 },
 		// Keep that cadence fixed: the governor would trade it for time and the mirror would lag.

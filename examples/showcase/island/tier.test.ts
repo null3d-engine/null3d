@@ -11,6 +11,7 @@ import {
 	islandTierCuts,
 	islandTierValues,
 	SUN_ANGULAR_SIZE,
+	TIER_CLIFF_STRAY,
 } from './parts';
 
 describe('the lowest quality tier of the Island', () => {
@@ -63,6 +64,10 @@ describe('the lowest quality tier of the Island', () => {
 			maxAnisotropy: 16,
 			lodShadowThreshold: 2,
 		});
+	});
+
+	it('draws the cliff rock coarse from nearer at a tier start', () => {
+		expect(TIER_CLIFF_STRAY).toBeGreaterThan(1);
 	});
 
 	it('gives back the current preset’s far sun shadow steps in every order', () => {
