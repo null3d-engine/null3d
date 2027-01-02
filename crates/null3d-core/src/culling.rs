@@ -28,7 +28,7 @@ use crate::cells::CELL_SHIFT;
 use crate::instances::{BatchTable, InstanceBatch};
 use crate::jobs::JobSystem;
 use crate::layers::shares_layer;
-use crate::levels::{CARD_GROW, DrawRange, LevelLink, LevelRule, Picked};
+use crate::levels::{DrawRange, LevelLink, LevelRule, Picked};
 use crate::memory::{MemoryUse, vec_bytes};
 use crate::occlusion::OcclusionBuffer;
 use crate::shared::SharedMut;
@@ -937,10 +937,6 @@ fn card_bound_grow(
     let Some(link) = links.get(home as usize) else {
         return 1.0;
     };
-    let card = &link.card;
-    if !card.on() || rule.cards <= 0.0 {
-        return 1.0;
-    }
     let r = row as usize;
     let radius = rows.spheres.radii[r];
     let local = match rows.radii {
@@ -959,12 +955,7 @@ fn card_bound_grow(
         RowBiases::One(bias) => bias,
         RowBiases::Rows(biases) => biases[r],
     };
-    let distance = rule.distances(center, radius);
-    let scale = radius / local;
-    let keep = rule
-        .keep_share(card, scale, distance, bias)
-        .min(link.card_share());
-    (CARD_GROW * (card.floor / keep.max(1e-4)).sqrt()).max(1.0)
+    rule.card_bound_grow(link, radius / local, rule.distances(center, radius), bias)
 }
 
 /// The rule and rows for growing a row's culling sphere in a view that may keep fewer cards than

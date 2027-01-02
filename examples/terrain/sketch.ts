@@ -66,6 +66,8 @@ export default defineSketch(async (ctx) => {
 	const view = interact(ctx, camera, {
 		target,
 		...overLand((x, z) => Math.max(ground(x, z), 0), 150, 500),
+		// W, A, S and D move the camera and turn it with Shift, and R and F raise and lower it.
+		keyboard: true,
 	});
 
 	// The ground: four layers made in code, with the valley choosing which shows.
@@ -77,7 +79,7 @@ export default defineSketch(async (ctx) => {
 		splat: layerWeights,
 		splatResolution: 512,
 		steepFaces: true,
-		error: 10 * quality.settings.lodThreshold,
+		error: 12 * quality.settings.lodThreshold,
 		camera,
 		...(plain
 			? {
