@@ -28,7 +28,8 @@ use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 const WIDTH: u32 = 1024;
 const BUBBLES_HEIGHT: u32 = 480;
 const LIGHT_HEIGHT: u32 = 512;
-/// The rows of tiles that the light lies in.
+/// The tiles of the light that lie in a row, and the rows: each tile is one slice at one height.
+const LIGHT_COLUMNS: u32 = 8;
 const LIGHT_ROWS: u32 = 4;
 /// The format of both textures: 16-bit floats, which every GPU path draws and filters.
 const FORMAT: u32 = format::RGBA16_FLOAT;
@@ -192,7 +193,12 @@ impl CloudStores {
             // needs a group before it, and the same one serves.
             list.push(Op::SetBindGroup, &[0, self.group, 0])?;
             list.push(Op::SetBindGroup, &[1, self.group, 0])?;
-            list.push(Op::Draw, &[6 * count, 1, 6 * first, 0])?;
+            // The shader draws one tile of six vertices for each slice, so a row of the light takes a
+            // draw over the vertices of all of its columns.
+            list.push(
+                Op::Draw,
+                &[6 * LIGHT_COLUMNS * count, 1, 6 * LIGHT_COLUMNS * first, 0],
+            )?;
             list.push(Op::EndRenderPass, &[])?;
         }
         Ok(())
@@ -271,8 +277,9 @@ mod tests {
         assert_eq!(number("STORE_WIDTH"), WIDTH);
         assert_eq!(number("BUBBLE_ROWS") * bubbles, BUBBLES_HEIGHT);
         assert_eq!(number("LIGHT_ROWS"), LIGHT_ROWS);
+        assert_eq!(number("LIGHT_COLUMNS"), LIGHT_COLUMNS);
         assert_eq!(LIGHT_ROWS * light, LIGHT_HEIGHT);
-        assert_eq!(number("LIGHT_COLUMNS") * light, WIDTH);
+        assert_eq!(LIGHT_COLUMNS * light, WIDTH);
         assert!(number("BUBBLE_COLUMNS") * bubbles <= WIDTH);
         let slices = number("BUBBLE_KINDS") * number("BUBBLE_SLICES");
         assert!(slices <= number("BUBBLE_ROWS") * number("BUBBLE_COLUMNS"));

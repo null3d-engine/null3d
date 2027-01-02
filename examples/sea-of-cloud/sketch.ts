@@ -3,10 +3,10 @@
 // while the sun sets behind it. Cumulus towers rise from the sea. The physical sky gives the sun's
 // path and the air's reddening, and timeOfDay gives the sun's light and the exposure for each hour.
 // The clock runs the afternoon, sunset, the blue hour and the night at a timelapse's speed: the
-// wind carries the clouds from the view's right to its left while the towers grow, stand and fade.
-// The panel sets the hour, its Auto or Manual flow, the timelapse's play state and speed, the
-// camera's height, the clouds' speed, cover, growth, size and the haze (./panel.ts). The scene's
-// layers, sun path and march settings are in ./layers.ts.
+// wind carries the clouds from the view's right to its left while the towers grow, stand and fade,
+// and at still they hold their shapes. The panel sets the hour, its Auto or Manual flow, the
+// timelapse's play state and speed, the camera's height, the clouds' speed, cover, growth, size and
+// the haze (./panel.ts). The scene's layers, sun path and march settings are in ./layers.ts.
 import { defineSketch, emptyTimeOfDay, math, timeOfDay } from '@null3d/engine';
 import { interact } from '../lib/interact';
 import {
@@ -37,8 +37,8 @@ const START_STATE = startState(new URL(import.meta.url).searchParams);
 
 export default defineSketch(
 	async (ctx) => {
-		const { scene, post, page, quality } = ctx;
-		applyCloudPreset(quality);
+		const { scene, post, page, quality, engine } = ctx;
+		const rescale = applyCloudPreset(quality, engine.viewport);
 		post.set({ bloom: false, vignette: false, grading: gradeAt(0) });
 		const camera = scene.createPerspectiveCamera({ fov: 28, near: 0.1, far: 100, position: EYE });
 		camera.lookAt(...TARGET);
@@ -104,6 +104,7 @@ export default defineSketch(
 		let last = 0;
 		return {
 			onUpdate(dt) {
+				rescale(engine.viewport);
 				tick(clock, state, ctx.time.now - last);
 				last = ctx.time.now;
 				timeOfDay(clock.hour, DAY, day);
