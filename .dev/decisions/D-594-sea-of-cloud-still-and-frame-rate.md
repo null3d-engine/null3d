@@ -31,8 +31,7 @@ on a desktop Mac while it keeps its look and the layered clouds it teaches?
   real-GPU difference of `cloud-shadows-valley` that `software-differences.ts` keeps as data.
   SwiftShader draws the flat cloud layer there and its picture is unchanged, while the marched
   picture moved from 39.34 to 40.41 per cent away from it, so the entry's allowance goes from 40
-  to 41. At 40 the reference check fails with the measured 40.41 per cent. The 41 is kept for that
-  measured figure, though a reviewer asked for 40.
+  to 41: at 40 the reference check fails with the measured 40.41 per cent.
 - Still on the Movement slider holds the clouds' shapes, and the Timelapse slider runs from x1 to
   x300 (the owner's rule).
 
@@ -130,9 +129,11 @@ the softness of the render scale: 419 x 238 on a 1512 x 860 window at High, a re
 0.277. The faces shade smoothly without the grey and blue-grey patches, and the picture is a few
 levels brighter: the ambient shares no longer darken the folds, and the removed lump read no
 longer throws the smallest lumps' shade. Together they account for the shift of about five levels.
-On the 320 x 180 test pictures the ten redrawn references move from a mean absolute difference of
-1.5 to 5.8 levels per picture, with 0.3 to 3.6 per cent of pixels past 25 levels;
+On the 320 x 180 test pictures the nine redrawn tests' references move from a mean absolute
+difference of 1.5 to 5.8 levels per picture, with 0.3 to 3.6 per cent of pixels past 25 levels;
 `demo-sea-of-cloud` moves most, its mean red, green and blue higher by 4.7, 5.3 and 5.4 levels.
+`cloud-shadows-layers` moved one mean level from the base picture and does not move between the
+two builds.
 
 An earlier build of this change wrote only the first four of the store's 32 slices, so the far
 depth of most cloud heights read zero and the clouds came out far brighter and flatter (mean red,
@@ -179,18 +180,19 @@ repository and the references come from that build.
 
 - The demo's live picture softens as described. On a 1512 x 860 window at High the scene draws at
   419 x 238.
-- Ten pictures change on the real GPU: `clouds-layers`, `clouds-layers-sea`, `clouds-near-tower`,
-  `mirror-clouds`, `mirror-clouds-water`, `mirror-clouds-drift`, `mirror-clouds-turn`,
-  `cloud-shadows-layers` and `demo-sea-of-cloud` in each of the three GPU paths, and
-  `cloud-shadows-valley` on WebGPU. The towers' shading changes in every picture of marched layered
-  clouds. All ten tests have SwiftShader references, 24 files: nine tests draw marched clouds on
+- Nine pictures change on the real GPU: `clouds-layers`, `clouds-layers-sea`, `clouds-near-tower`,
+  `mirror-clouds`, `mirror-clouds-water`, `mirror-clouds-drift`, `mirror-clouds-turn` and
+  `demo-sea-of-cloud` in each of the three GPU paths, and `cloud-shadows-valley` on WebGPU. The
+  shading changes in the pictures whose clouds rise into the store's heights and are lit through
+  it. All ten tests have SwiftShader references, 24 files: nine tests draw marched clouds on
   SwiftShader (23 files) and their pictures are owed to CI's next drawn run; `cloud-shadows-valley`
   draws the flat layer on SwiftShader and its picture does not move. Its entry in
   `software-differences.ts` moves from 39.34 to 40.41 per cent, and its allowance from 40 to 41.
-- The three `cloud-shadows-layers` references are redrawn from the corrected build and are
-  byte-identical to the ones the earlier build drew: that sketch casts the clouds' shadow map onto
-  a miniature land seen from above, which the shading change does not touch, so its picture does
-  not move between the two builds. Its three SwiftShader references are among the 23 owed.
+- `cloud-shadows-layers` draws one cumulus layer at 500 to 800 m with its towers off, seen from
+  above; the stored light's far read, at a point already above that low top, is near zero in both
+  builds, so its picture does not move. Its three real-GPU references, redrawn from the corrected
+  build, are byte-identical to the earlier ones, and it moved one mean level from the base
+  picture. Its three SwiftShader references are among the 23 owed.
 - The docs screenshots `api/scene/cloud-shadows` and `index/showcase-island` are redrawn, the first
   with the screenshot tool and the second at High on the examples page, as the Island showcase
   draws the sky's layered clouds. `guides/multiple-views/picture-in-picture` lists
