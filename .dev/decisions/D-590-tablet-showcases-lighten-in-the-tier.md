@@ -56,9 +56,9 @@ drew 5.12 frames a second and 138.5 MiB, and the Island 4.90 on WebGPU (0.1 unde
 their coarse level four times farther away; the next build divides it. The WebGL2 pages also drew
 their town's code-built forms in clusters of 64 rows, each visible cluster drawing 64 instances of
 its mesh whatever the number of rows; at a 1-row form such as the square's fountain, 63 of the 64
-instances draw nothing. The next build culls a batch whose rows fit one cluster row by row, draws
-the Creek's water mirror as the sky alone and stands every other tree of each kind, and leaves the
-Island's wall-top loose stones out at a tier start (decision 10). Its tablet figures are owed.
+instances draw nothing. The next build lists a one-row static batch by its row, draws the Creek's
+water mirror as the sky alone and stands every other tree of each kind, and leaves the Island's
+wall-top loose stones out at a tier start (decision 10). Its tablet figures are owed.
 
 Summary: after the first AAA look and the second pass, the Adreno 619 refused the water add-on's
 WebGPU pipeline with E1307 on the Creek and the Island alike, and both scenes drew far under their
@@ -459,7 +459,7 @@ unchanged.
    WebGL2 page drew 1,381,501 triangles over the moving route before the mirror cut, 882,442 with
    it (draws 158 to 123) and 785,224 with every other tree (its grass 283k, trees 122k, crowns 47k,
    water 72k and cliff 30k of it); the Island's WebGL2 page drew 1,960,023 triangles before the
-   culling fix and 551,213 after it (draws 200), and the Creek's 785,224 fell to 606,448. The
+   culling fix and 773,481 after it (draws 200), and the Creek's 785,224 fell to 606,556. The
    earlier
    measurements that led to the ruling: on a still Creek view Low's own values (2, 12,
    1) drew 2.34M triangles, the first candidate values (4, 24, 2) 2.05M and the deeper ones (16,
@@ -481,17 +481,17 @@ unchanged.
    draws every few frames. The change is on the WebGPU path alone; WebGL2 never held these
    buffers.
 
-10. **A static batch whose rows fit one cluster is culled row by row on WebGL2.** The WebGL2 frame
-   builder culls the rows of a static batch in clusters of 64, and a visible cluster draws 64
-   instances of its mesh, whatever the number of rows it holds: the rows a cluster lacks draw
-   nothing. A batch of one row, such as a code-built town form that stands once, paid 64 instances
-   of its whole mesh; the square's fountain alone counted 327,680 triangles a frame from a 5,120
-   triangle mesh. `BatchSlot::clustered` now also requires more than `CLUSTER_ROWS` rows, so a
-   smaller batch lists its rows one by one, as a dynamic or levelled batch does; its pixels do not
-   change, and a larger static batch still clusters. On the first view the Island's WebGL2 page
-   fell from 1,960,023 triangles to 551,213 and the Creek's from 785,224 to 606,448. Test:
-   `a_static_batch_whose_rows_fit_one_cluster_is_listed_by_row` in
-   `crates/null3d-render/tests/cpu_culled.rs`.
+10. **A static batch of one row is listed by its row on WebGL2.** The WebGL2 frame builder culls
+   the rows of a static batch in clusters of 64, and a visible cluster draws 64 instances of its
+   mesh, whatever the number of rows it holds: the rows a cluster lacks draw nothing. A batch of
+   one row, such as a code-built town form that stands once, paid 64 instances of its whole mesh;
+   the square's fountain alone counted 327,680 triangles a frame from a 5,120 triangle mesh, and
+   a one-row cluster can cull nothing. `BatchSlot::clustered` now requires more than one row, so
+   a one-row batch lists its row, as a dynamic or levelled batch does; its pixels do not change,
+   and a batch of two rows or more still clusters as before. On the first view the Island's WebGL2
+   page fell from 1,960,023 triangles to 773,481 and the Creek's from 785,224 to 606,556. Test:
+   `a_static_batch_of_one_row_is_listed_by_row` in `crates/null3d-render/tests/cpu_culled.rs` (a
+   one-row batch lists its row and no cluster; a two-row batch clusters).
 
 Rejected:
 
@@ -533,8 +533,8 @@ Rejected:
   culls with them when shown again) and `crates/null3d-render/tests/snapshots/frames-webgpu.txt`
   (the three full-screen-pass frame records).
 - `crates/null3d-render/src/cpu_culled/layout.rs` (`BatchSlot::rows` and `BatchSlot::clustered`)
-  and `crates/null3d-render/tests/cpu_culled.rs` (a static batch of one cluster's rows or fewer is
-  listed by row and writes no cluster).
+  and `crates/null3d-render/tests/cpu_culled.rs` (a static batch of one row is listed by row and
+  writes no cluster; a batch of two rows clusters).
 - Tests: `packages/water/src/water.test.ts`, `packages/water/src/cadence.test.ts` (shared state
   grids keep stepping in the tier and owned sea grids stop their solver), `packages/grass/src/grass.test.ts`,
   `examples/lib/tier-wishes.test.ts`, `examples/lib/showcase-effects.test.ts`,

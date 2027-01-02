@@ -861,8 +861,8 @@ fn a_static_batch_at_rest_is_culled_and_drawn_by_cluster() {
 }
 
 #[test]
-fn a_static_batch_whose_rows_fit_one_cluster_is_listed_by_row() {
-    for rows in [1, CLUSTER_ROWS] {
+fn a_static_batch_of_one_row_is_listed_by_row() {
+    for (rows, clustered) in [(1u32, false), (2, true)] {
         let mut world = world(true);
         let mut mock = MockBackend::default();
         world.record(true);
@@ -877,19 +877,23 @@ fn a_static_batch_whose_rows_fit_one_cluster_is_listed_by_row() {
             .iter_mut()
             .enumerate()
         {
-            let (column, line) = ((row % 8) as f32, (row / 8) as f32);
-            position.copy_from_slice(&[column * 2.0 - 8.0, line * 2.0 - 8.0, 0.0]);
+            position.copy_from_slice(&[row as f32 * 2.0 - 8.0, 0.0, 0.0]);
         }
         step(&mut world, &mut mock, true);
         step(&mut world, &mut mock, false);
         let (listed, clusters) = bucket_counts(&world)[0];
-        assert_eq!(clusters, 0, "{rows} rows list no cluster");
-        assert_eq!(
-            listed,
-            rows + 1,
-            "{rows} rows and the lit box object, each listed by row"
-        );
-        assert!(texture_writes(&world.commands(), CLUSTERS).is_empty());
+        if clustered {
+            assert_eq!(listed, 1, "{rows} rows cluster under the lit box object");
+            assert_eq!(clusters, 1, "{rows} rows list one cluster");
+        } else {
+            assert_eq!(
+                listed,
+                rows + 1,
+                "{rows} row and the lit box object list by row"
+            );
+            assert_eq!(clusters, 0, "{rows} row lists no cluster");
+            assert!(texture_writes(&world.commands(), CLUSTERS).is_empty());
+        }
     }
 }
 
