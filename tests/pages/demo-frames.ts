@@ -9,6 +9,11 @@
 import type { Engine } from '@null3d/engine';
 import { DEMOS } from '../../examples/demos';
 import { startDemo } from '../../examples/lib/run';
+import {
+	GL_TIMING_CHANNEL,
+	GL_TIMING_REQUEST,
+	type GlTimingReport,
+} from '../../packages/engine/src/gpu/webgl2/call-timing';
 import { MemoryFigure, memoryFigures } from '../../packages/engine/src/shared/metrics';
 import { progress, run } from './lib/result';
 
@@ -78,6 +83,24 @@ requestAnimationFrame(function countPageFrame() {
 	if (countingPageFrames) pageFrames++;
 	requestAnimationFrame(countPageFrame);
 });
+
+/**
+ * The WebGL2 drawing thread's call times over the measure, by call name, or undefined when none
+ * answer. The page asks with `?gl-timing` (and `?gl-timing=sync` counts each call's wait for the
+ * browser's GPU process), so a device run can find where a WebGL2 frame's time goes.
+ */
+function glCallTimes(): Promise<GlTimingReport | undefined> {
+	const channel = new BroadcastChannel(GL_TIMING_CHANNEL);
+	return new Promise<GlTimingReport | undefined>((resolve) => {
+		const timeout = setTimeout(() => resolve(undefined), 3000);
+		channel.onmessage = (event: MessageEvent<GlTimingReport>) => {
+			if (event.data?.type !== 'gl-timing') return;
+			clearTimeout(timeout);
+			resolve(event.data);
+		};
+		channel.postMessage(GL_TIMING_REQUEST);
+	}).finally(() => channel.close());
+}
 
 /**
  * The render scale that the governor settled at, read from the stats overlay's heading once the
@@ -255,6 +278,7 @@ run('demo-frames', async () => {
 	const { tier } = engine.capabilities;
 	const mode = { ...engine.mode };
 	const directDraws = engine.capabilities.directDraws;
+	const glTiming = params.has('gl-timing') ? await glCallTimes() : undefined;
 	await engine.destroy();
 	if (!(metrics.presentedFps > 0))
 		throw new Error(
@@ -326,6 +350,15 @@ run('demo-frames', async () => {
 		// Each thread's own busy time, so a cost run can read the sketch thread apart from the rest.
 		threads: metrics.threads,
 		drawCalls: metrics.drawCalls,
+		// The WebGL2 drawing thread's call times over the measure, with ?gl-timing: each call's
+		// name, its time and count, and the calls of the measured frame that took longest, in order.
+		...(glTiming && {
+			glTiming: {
+				frames: glTiming.frames,
+				calls: glTiming.calls.slice(0, 40),
+				slowestFrame: glTiming.slowestFrame,
+			},
+		}),
 		// The engine's own stages of the start, so a slow first frame names its one-time cost.
 		load: metrics.load,
 		wasmBytes: metrics.downloadBytes.wasm,
