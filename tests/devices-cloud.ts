@@ -1,38 +1,40 @@
-// Runs a plan of the device runner on BrowserStack Automate's real phones, tablets and desktops,
-// with no setup in a browser: it picks a tier of the device cloud list, checks each device against
-// Automate's list of devices and the account's plan, then starts the device runner, which opens a
-// session per device through BrowserStack Local and ends it when the device's turn ends. Devices
+// Runs a plan of the device runner on TestMu AI's real phones, tablets and desktops,
+// with no setup in a browser: it opens the tunnel, picks a tier of the device cloud list, checks
+// each device against TestMu's lists and the account's limits, then starts the device runner, which
+// opens a session per device and ends it when the device's turn ends. Devices
 // whose browsers may lack core WebGPU run in a run of their own, with --allow-no-webgpu.
-// BrowserStack Local must run on this computer, and the dev server must answer HTTPS with a certificate
-// for bs-local.com, as the device guide's Automate section says. From the repository root:
+// The tunnel program must be on this computer, and the checkout needs the dev server's certificate,
+// as the device guide's TestMu section says. From the repository root:
 //   bun run devices:cloud --tier A
 //   bun run devices:cloud --tier A,B --parallel 2 --plan smoke
-//   bun run devices:cloud --only bsiphone17-safari,bspixel10-chrome
-//   bun run devices:cloud --only bspixel10-chrome -- --only capabilities,restarts-pipelined
+//   bun run devices:cloud --only tmiphone17-safari,tmpixel10-chrome
+//   bun run devices:cloud --only tmpixel10-chrome -- --only capabilities,restarts-pipelined
 //   bun run devices:cloud --tier B --check
 //   bun run devices:cloud --tier A --part 2/3
 // Options:
 //   --tier <list>     the tiers to run, A, B or A,B; A by default
 //   --only <names>    only these runners of the list, from any tier
-//   --parallel <n>    at most n sessions at once; by default, as many as the plan has free
+//   --parallel <n>    at most n sessions at once, one by default
 //   --part <i>/<n>    only the i-th of n parts of the picked devices, each a run of its own, so a
 //                     long tier runs as several shorter commands
 //   --plan <name>     the device runner's plan, smoke by default
-//   --check           check the credentials, the plan and the devices, print the runs, and stop
+//   --check           check the credentials, the limits and the devices, print the runs, and stop
 //   -- <options>      options after -- go to the device runner as they are
 import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { CLOUD_DEVICES, type CloudDevice, type CloudTier } from './lib/cloud-devices.ts';
+import { deviceText } from './lib/cloud-sessions.ts';
+import { readShard, runName, SHARD_FORMAT, type Shard } from './lib/runs.ts';
+import { HTTPS_PORT, STOP_SIGNALS } from './lib/server.ts';
 import {
-	type AutomatePlan,
-	automateApi,
 	deviceProblems,
 	parallelSessions,
 	readCredentials,
-} from './lib/browserstack.ts';
-import { CLOUD_DEVICES, type CloudDevice, type CloudTier } from './lib/browserstack-devices.ts';
-import { deviceText } from './lib/cloud-sessions.ts';
-import { readShard, runName, SHARD_FORMAT, type Shard } from './lib/runs.ts';
-import { STOP_SIGNALS } from './lib/server.ts';
+	TUNNEL_VARIABLE,
+	testMuApi,
+	type Usage,
+} from './lib/testmu.ts';
 
 const USAGE =
 	'usage: bun run devices:cloud [--tier A|B|A,B] [--only <runners>] [--part <i>/<n>] [--parallel <n>] [--plan <name>] [--check] [-- <device runner options>]';
@@ -97,7 +99,7 @@ export function pickDevices(
 	const unknown = (options.only ?? []).filter((name) => !devices.some((d) => d.runner === name));
 	if (unknown.length > 0)
 		throw new Error(
-			`the device cloud list (tests/lib/browserstack-devices.ts) has no runner ${unknown.join(', ')}`,
+			`the device cloud list (tests/lib/cloud-devices.ts) has no runner ${unknown.join(', ')}`,
 		);
 	const picked = devices.filter((device) =>
 		options.only ? options.only.includes(device.runner) : options.tiers.includes(device.tier),
@@ -149,10 +151,10 @@ export function runnerArgs(
 	];
 }
 
-/** The account's plan and the devices, as lines to print before the runs. */
-function planText(plan: AutomatePlan, parallel: number, runs: readonly CloudRun[]): string {
+/** The account's use and the devices, as lines to print before the runs. */
+function planText(usage: Usage, parallel: number, runs: readonly CloudRun[]): string {
 	const lines = [
-		`BrowserStack ${plan.automate_plan}: ${plan.parallel_sessions_running} of ${plan.parallel_sessions_max_allowed} parallel sessions in use; this run opens at most ${parallel} at once.`,
+		`TestMu: ${usage.running} of ${usage.max_concurrency} parallel web sessions in use; this run opens at most ${parallel} at once.`,
 	];
 	for (const run of runs) {
 		lines.push(
@@ -190,23 +192,34 @@ export function runRunner(
 	});
 }
 
+/** The folder of the tunnel program, and the script that opens the tunnel around a command. */
+const TUNNEL_FOLDER = join(homedir(), '.testmu-tunnel');
+const TUNNEL_SCRIPT = join(import.meta.dirname, '..', 'tools', 'testmu-tunnel.sh');
+
 async function main(): Promise<void> {
-	const options = parseCloudArgs(process.argv.slice(2));
+	const args = process.argv.slice(2);
+	const options = parseCloudArgs(args);
 	const devices = pickDevices(options);
 	if (devices.length === 0) throw new Error(`no devices picked\n${USAGE}`);
-	const api = automateApi(readCredentials());
-	const [plan, listed] = await Promise.all([api.plan(), api.browsers()]);
+	const credentials = readCredentials();
+	// Without an open tunnel, the command runs itself again inside one.
+	if (!options.check && !process.env[TUNNEL_VARIABLE]) {
+		const inside = [TUNNEL_FOLDER, String(HTTPS_PORT), 'bun', import.meta.filename, ...args];
+		process.exit(await runRunner(inside, () => {}, TUNNEL_SCRIPT));
+	}
+	const api = testMuApi(credentials);
+	const [usage, listed] = await Promise.all([api.usage(), api.listed()]);
 	const problems = deviceProblems(devices, listed);
 	if (problems.length > 0)
 		throw new Error(
-			`BrowserStack Automate lacks these devices; fix tests/lib/browserstack-devices.ts, or leave them out with --only:\n${problems.join('\n')}`,
+			`TestMu lacks these devices; fix tests/lib/cloud-devices.ts, or leave them out with --only:\n${problems.join('\n')}`,
 		);
-	const parallel = parallelSessions(plan, options.parallel);
+	const parallel = parallelSessions(usage, options.parallel);
 	const runs = cloudRuns(devices);
-	console.log(planText(plan, parallel, runs));
+	console.log(planText(usage, parallel, runs));
 	if (options.check) return;
 	const build = `null3D ${runName(options.plan)}`;
-	console.log(`Build on BrowserStack's dashboard: ${build}\n`);
+	console.log(`Build on TestMu's dashboard: ${build}\n`);
 	let interrupted = false;
 	const stopped = () => {
 		interrupted = true;

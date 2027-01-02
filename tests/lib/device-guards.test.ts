@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { MEMORY_REFUSED } from '../pages/lib/room.ts';
 import {
 	type EndedEarly,
+	finishInNewSessions,
 	memoryResetText,
+	mergedSummary,
 	noFramesTodo,
 	refreshProblem,
 	refreshText,
@@ -12,7 +14,7 @@ import {
 	TIMED_PLANS,
 	TurnGuard,
 } from '../real-browsers.ts';
-import { cloudDevice } from './browserstack-devices.ts';
+import { cloudDevice } from './cloud-devices.ts';
 import { NO_FRAMES } from './device-record.ts';
 import type { Check } from './plans.ts';
 import { RUNS_DIR } from './report-collector.ts';
@@ -23,6 +25,8 @@ import {
 	OOM_WINDOW_PAGES,
 	outOfMemory,
 	type Plan,
+	type PlanItem,
+	pagesLeft,
 	readResult,
 	runName,
 	waitForRunners,
@@ -189,7 +193,7 @@ describe('TurnGuard', () => {
 
 	it('ends the turn of a runner page that got no animation frames, at once, and says what to do', () =>
 		withPlan(async (plan) => {
-			const runner = 'bsgalaxys25-samsung';
+			const runner = 'tmgalaxys25-chrome';
 			const launch = { kind: 'cloud' as const, device: cloudDevice(runner)! };
 			const stopped: string[] = [];
 			const guard = new TurnGuard(plan, new Map([[runner, launch]]), (name) => stopped.push(name));
@@ -203,7 +207,7 @@ describe('TurnGuard', () => {
 			const ended = {
 				reason: 'the browser reports the page hidden, so it gets no animation frames',
 				pages: ['device'],
-				todo: `The session could not bring the page to the front. Run it again with bun run devices:cloud --only ${runner} for a new session, or test this browser in BrowserStack Live, where a person holds the device`,
+				todo: `The session could not bring the page to the front. Run it again with bun run devices:cloud --only ${runner} for a new session, or test this browser in a live session on TestMu's site, where a person holds the device`,
 				only: [],
 			};
 			expect(guard.ended.get(runner)).toMatchObject(ended);
@@ -293,5 +297,97 @@ describe('the refresh rate guard', () => {
 		).toBe(
 			'ipad-safari: 4 passed, 0 skipped, 0 failed; timing figures unreliable: the display ran at 37 Hz (expected 60)',
 		);
+	});
+});
+
+describe('the pages that a cloud browser had no memory left for', () => {
+	const pages = (count: number) =>
+		Array.from({ length: count }, (_, i) => ({ id: `page-${i}` }) as PlanItem<Check>);
+	/** A new session that leaves this many pages, or none. */
+	const session = (left: number) => ({
+		left: new Map(left > 0 ? [['tmiphone17-safari', pages(left)]] : []),
+	});
+	const finish = async (sessions: ReturnType<typeof session>[]) => {
+		const asked: number[] = [];
+		const outcomes = await finishInNewSessions('tmiphone17-safari', pages(12), async (items) => {
+			asked.push(items.length);
+			return sessions[asked.length - 1] as ReturnType<typeof session>;
+		});
+		expect(outcomes).toHaveLength(asked.length);
+		return asked;
+	};
+
+	it('are those with no result and those that failed for lack of memory', () => {
+		const results: Record<string, ItemResult> = {
+			'page-0': PASSED,
+			'page-1': E1109,
+			'page-2': OTHER_FAILURE,
+		};
+		expect(pagesLeft(pages(4), (id) => results[id]).map(({ id }) => id)).toEqual([
+			'page-1',
+			'page-3',
+		]);
+	});
+
+	it('run in one new session after another until none is left', async () => {
+		expect(await finish([session(5), session(0)])).toEqual([12, 5]);
+	});
+
+	it('stop when a new session gets no further', async () => {
+		expect(await finish([session(5), session(5)])).toEqual([12, 5]);
+	});
+});
+
+describe("a runner's result over several runs", () => {
+	const summary = (
+		passed: string[],
+		failed: string[],
+		notRun = 0,
+		skipped: string[] = [],
+		pageless = 0,
+		handedOn: string[] = [],
+	) => ({
+		pass: passed.length,
+		skip: skipped.length,
+		fail: failed.length + pageless,
+		passed,
+		failed,
+		skipped,
+		handedOn,
+		...(notRun > 0 && { notRun }),
+	});
+
+	it('counts each page once, by its last result', () => {
+		const merged = mergedSummary([
+			summary(['a'], ['b', 'c'], 2, [], 0, ['b', 'c']),
+			summary(['b', 'd'], ['c', 'e'], 0, [], 0, ['e']),
+			summary(['e'], []),
+		]);
+		expect(merged).toEqual(summary(['a', 'b', 'd', 'e'], ['c']));
+	});
+
+	it('counts a page that two runs skipped once, and still shows one that never ran', () => {
+		const merged = mergedSummary([
+			summary(['a'], ['b'], 2, ['c'], 0, ['b']),
+			summary(['b'], [], 0, ['c']),
+		]);
+		expect(merged).toEqual(summary(['a', 'b'], [], 2, ['c']));
+	});
+
+	it('keeps a failure that belongs to no page, as a runner page that never started', () => {
+		const merged = mergedSummary([summary(['a'], ['b']), summary([], [], 0, [], 1)]);
+		expect(merged).toEqual(summary(['a'], ['b'], 0, [], 1));
+	});
+
+	it('counts the pages that no run reached', () => {
+		expect(mergedSummary([summary(['a'], ['b'], 3), summary(['b'], ['c'], 2)]).notRun).toBe(2);
+	});
+
+	it('keeps a failure of its own when the page draws again for a page that is compared with it', () => {
+		const merged = mergedSummary([
+			summary(['a'], ['b', 'c'], 0, [], 0, ['c']),
+			summary(['b', 'c'], []),
+		]);
+		expect(merged).toEqual(summary(['a', 'c'], ['b']));
 	});
 });

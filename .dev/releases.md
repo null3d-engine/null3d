@@ -520,7 +520,7 @@ The gate's `workflows` step counts only a full CI run of the gate commit: main's
 [D-67](decisions/D-67-gate-and-task-rulings.md) and [D-83](decisions/D-83-m1-gate-rulings.md) record each ruling and its reasons.
 
 - The gate tests no Brave, because Brave draws as Chrome does.
-- The phone items run on BrowserStack Automate's phones where they can, and on the S24+ where they cannot.
+- The phone items run on the device cloud's phones where they can, and on the S24+ where they cannot.
 - The owner's iPad Pro 11-inch runs the gate's iPad items, the two 30-minute soaks and the first frame among them. Results from the cloud iPad are kept as evidence, and they do not replace a run on the owner's iPad.
 - The gate commit is the first main commit that holds #347 and #335, the allocation fixes. Only the items that failed, or that gave no valid result, run again there. [The gate commit](#the-gate-commit) names them.
 - T-28's cold-start target on the S24+ in Chrome on Slow 4G is 5.5 s, and the warm target is 1 s. So the gate commit's 4,532 and 4,557 ms pass.

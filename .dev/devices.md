@@ -37,7 +37,7 @@ Window parking is a macOS convenience. Timed runs on other systems open an ordin
 - Do not add or move files in the tree that the dev server watches during a run. A new HTML file anywhere in it reloads every open page, and a page reloaded while it measures reports 0 frames.
 - The `devices` plan holds the pages that a device must pass to join [the public list of tested devices](tested-devices.md#the-public-list). It is the smoke plan without the parts that compile every shader, and with the image tests of the features that most games draw with. It fits in one cloud session.
 - The `smoke` plan is about a tenth of the checks plan, for a device in a cloud session of limited time. It keeps the capability, isolation, shader, upload, preset, warm-up and stats pages, the restarts of each build, and the main features' image tests. These include M2's features: glTF's extensions, copies and the asset tool's output, the texture budget, and skinning and morph targets. They also include environment light and the sky, the effects chain, and sprites and lines. So do large worlds, custom material textures, software occlusion culling, and S5 and S6. The plan keeps the KTX2 formats page, the skinning pass page and the environment generator page too, because they catch faults on Android phones. It also keeps the starts and stops in frames in the threaded build's first mode. Each image test runs on every GPU tier in its first thread mode, so new tiers and modes join by the same rules. The plan holds 215 items: 130 pages and 85 `shaders-sampled` parts. The shader parts alone take about 80 to 105 minutes on a device, and the other pages another 1 to 2 hours, so a full smoke no longer fits one cloud session of two hours. Run the pages that define a class with `--only`, or split the plan across sessions.
-- The runner page detects the browser it runs in, from Brave's object on `navigator`, the client hints and the user agent. It records the browser, the GPU and the page's address in `device.json`. The summary names each runner's browser. When a runner's name names one browser and its page runs in another, the runner warns. A name that names no browser, such as `bspixel10`, suits a device whose browser is chosen in the session.
+- The runner page detects the browser it runs in, from Brave's object on `navigator`, the client hints and the user agent. It records the browser, the GPU and the page's address in `device.json`. The summary names each runner's browser. When a runner's name names one browser and its page runs in another, the runner warns. A name that names no browser, such as `tmpixel10`, suits a device whose browser is chosen in the session.
 - After a fixed plan, the runner prints an entry for each browser for [the record of tested devices](tested-devices.md). It gives the run's file and its folder.
 - Close the browser tabs that testing opens as soon as each test ends. Old tabs keep pages running, which costs heat and skews later runs.
 
@@ -49,7 +49,7 @@ The runner watches each browser's results while a run goes on. Three guards keep
 
 - When an attached phone or tablet does not answer, run the same plan on the closest cloud device at once. Do not wait for the device or its control helper to recover. The device may not start Safari, its helper may time out, or the runner page may never come up.
 - This is the owner's rule. A device's control helper can stop answering in the middle of a run, and the gate and the release must not wait for it.
-- Use `bun run devices:cloud --only <runner> --plan <plan>` with the cloud device of the same model. A cloud device of the same model draws with the same engine, so its pictures and its runs stand in. Its heat and refresh rate are still not controlled, as [BrowserStack Live](#browserstack-live) says.
+- Use `bun run devices:cloud --only <runner> --plan <plan>` with the cloud device of the same model. A cloud device of the same model draws with the same engine, so its pictures and its runs stand in. Its heat and refresh rate are still not controlled, as [The device tiers](#the-device-tiers) says.
 - Record that a run used the cloud stand-in, and why. A later gate can then tell a device's own result from a cloud substitute.
 
 ### A page that gets no animation frames
@@ -59,7 +59,7 @@ The runner watches each browser's results while a run goes on. Three guards keep
 - The runner ends the turn as soon as it reads the record, as the out-of-memory guard does, and counts one failure. It prints the reason and what to do:
 
   ```text
-  bsgalaxys25-samsung: the browser reports the page hidden, so it gets no animation frames. The session could not bring the page to the front. Run it again with bun run devices:cloud --only bsgalaxys25-samsung for a new session, or test this browser in BrowserStack Live, where a person holds the device
+  tmgalaxys25-chrome: the browser reports the page hidden, so it gets no animation frames. The session could not bring the page to the front. Run it again with bun run devices:cloud --only tmgalaxys25-chrome for a new session, or test this browser in a live session on TestMu's site, where a person holds the device
   ```
 
 - On the phone, the iPad or a Mac, the message asks you to bring the runner page to the front and keep the screen on.
@@ -78,6 +78,7 @@ The runner watches each browser's results while a run goes on. Three guards keep
   ipad-safari: the browser keeps refusing the engine's memory (E1109 on 3 of its last 5 pages). Quit and reopen Safari on the iPad, bring the runner page to the front, then run again with --only <the pages left>
   ```
 
+- On a cloud device the runner goes on by itself. It opens a new session, which has a fresh browser, and runs the pages that are left there. It repeats this while each session leaves fewer pages than the one before. Each session has a run folder and a summary of its own. The output ends with one line that starts with `ALL`, which counts each page once by its last result.
 - The `--only` list holds the pages without a result and the pages that failed for lack of memory. A page of a later round appears under its own id. Give the new run no `--shard`, because the list holds only the pages of the shard that ran.
 - To end the turn, the runner first takes the browser out of the run's turn list. A reloaded runner page then does not start the run again. Next, the runner marks the browser's claim on its results as ended.
 - The dev server then refuses the runner page's next result, and any new claim, with 410. The runner page stops at the end of the page that runs. A runner page that waits on the local network waits for the next run, and a runner page in a Mac app closes its tab.
@@ -229,7 +230,7 @@ The `storage-speed` plan measures what a browser offers the [cache of derived da
 - The page deletes each store's blocks after use, and never touches the engine's own entries.
 - Firefox answers the request for persistent storage with a prompt. The page waits 3 s for an answer, then records `no answer`.
 - The summary gives the allowance, the answers and each store's medians.
-- The page needs a secure context. Run it on the HTTPS server for a device on the local network, or through the tunnel for the cloud: `NULL3D_PORT=6351 bun run devices:cloud --only bsiphone17-safari,bsipadpro13-safari,bsgalaxys25-chrome,bsgalaxytaba9plus-chrome --plan storage-speed`.
+- The page needs a secure context. Run it on the HTTPS server for a device on the local network, or through the tunnel for the cloud: `NULL3D_PORT=6351 bun run devices:cloud --only tmiphone17-safari,tmipadpro13-safari,tmgalaxys25-chrome,tmgalaxytaba9plus-chrome --plan storage-speed`.
 
 ## The depth plan
 
@@ -278,7 +279,7 @@ The `storage-speed` plan measures what a browser offers the [cache of derived da
 The `physical-sky` plan measures what the physical sky costs, for [D-143](decisions/D-143-physical-sky.md). Its page is the same, with `effect=sky`: a ground of boxes that recede to the horizon under a low sun and clouds, so the sky covers the top of the view and the haze covers the boxes. The off side draws three.js's analytic sky with the same sun, and the page's `base=none` switch draws a plain color there instead. The items that end in `-moving` move the sun in every frame, so the sky view table draws again in each frame. Run it on a Mac with `bun tests/real-browsers.ts --plan physical-sky "Google Chrome"`.
 - The `sharpen` plan measures what the sharpening costs, for [D-205](decisions/D-205-sharpening.md). Its page is the same, with `effect=sharpen`: a wall of small boxes in two colors, so edges fill the view at every pixel. The off side draws the one-pass final pass, and the on side the two steps that the sharpening draws at the whole canvas's scale. At a render scale of 0.5 both sides draw the two steps, and the upscale sharpens with GSR 1, so the difference there is what the value adds: nothing. The page's `strength` switch sets the value, 0.6 by default.
 - The `compute` plan measures what a compute pass and the vertex reads that show its output cost, for [D-240](decisions/D-240-compute-passes.md). Its page is the same, with `effect=compute`: a field of quads whose vertex offset reads a texture that a compute pass writes in the same frame. That texture is 512 by 512. The off side draws the same field with the standard material and runs no pass. The difference between the sides holds the pass, the vertex reads and the custom material. The page's `compute` part is the frame's own compute pass, which the engine's compute work fills on both sides. So the part does not show the pass's own dispatch.
-- The `probe-cost` plan measures what the light probe grid costs, for [D-146](decisions/D-146-light-probe-grid.md). Its page is the same, with `effect=probes`: a room of boxes that fills the view, whose grid the sketch bakes before the first frame. The off side draws with no grid and the on side sets it, so the difference is the grid's four filtered reads at each lit pixel. Its items take five rounds of three seconds each side, so a cost near the GPU timer's step still shows. Run it on a phone with WebGL2 forced: `bun run devices:cloud --plan probe-cost --only bspixel9-chrome -- --only probes-webgl2-100`.
+- The `probe-cost` plan measures what the light probe grid costs, for [D-146](decisions/D-146-light-probe-grid.md). Its page is the same, with `effect=probes`: a room of boxes that fills the view, whose grid the sketch bakes before the first frame. The off side draws with no grid and the on side sets it, so the difference is the grid's four filtered reads at each lit pixel. Its items take five rounds of three seconds each side, so a cost near the GPU timer's step still shows. Run it on a phone with WebGL2 forced: `bun run devices:cloud --plan probe-cost --only tmpixel9-chrome -- --only probes-webgl2-100`.
 - After 2 seconds of play, the page measures 2 seconds with the effect off and 2 with it on, three times each. Heat then slows both sides alike. The page reports the medians of each side's frame interval and CPU time. Where the browser has a GPU timer, it reports the GPU time per frame too.
 - Each plan runs the page on each GPU path at render scales of 1 and 0.5. The difference between the sides is the effect's cost at that scale.
 - Ambient occlusion turns the depth prepass on with it. So the `ao` plan also runs each page with the prepass on in both halves, in the items that end in `-prepass`. Their difference is the cost of ambient occlusion's own passes, and the rest is the prepass's.
@@ -312,27 +313,27 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - The `car-paint-cost` plan measures what the car paint costs at each preset, for [D-255](decisions/D-255-car-paint-glints.md). Its page (`tests/pages/car-paint-cost.html`) fills the view with one panel of the paint add-on. It times that panel against the same clear-coated metal without the flakes, the seams and the weave, in turns. The paint's flakes count their facets for each light, so its cost is per pixel.
 - The page draws none of the preset's own screen-space passes, so a preset changes the pixel count alone. The page holds its render scale with the governor off, and takes the sides in the opposite order on alternate rounds. It measures each side for 1 second, six rounds each, and reports each round's GPU time and each round's difference. Where the browser has a GPU timer, the difference is the paint's cost; without one, the frame interval gives it.
 - The plan runs the page at each preset that a GPU path allows. Core WebGPU and WebGL2 run Low to Ultra. Compatibility mode caps the preset at Medium. The capabilities page comes first, so a device without WebGPU skips those pages.
-- Run it on a phone with `bun run devices:cloud --only bsgalaxys25-chrome --plan car-paint-cost`. A Mac times the same page in the pinned Chrome for Testing, in a quiet window: `NULL3D_PAINT_COST=1 bun run test:browser -- car-paint-cost.spec.ts --workers=1`.
+- Run it on a phone with `bun run devices:cloud --only tmgalaxys25-chrome --plan car-paint-cost`. A Mac times the same page in the pinned Chrome for Testing, in a quiet window: `NULL3D_PAINT_COST=1 bun run test:browser -- car-paint-cost.spec.ts --workers=1`.
 - The `car-paint-loop` plan measures the flake count's own steps, apart from the rest of the lobe. Its two pages give the flakes a footprint whose count lands in the exact branch at each buffer the page draws. One catches the light at every flake, so the count takes many steps. The other catches it at none, so the count breaks at its first compare. Each page's difference from its plain side holds what the two share; the difference between those differences is the loop.
-- Run it on a phone with `bun run devices:cloud --only bsgalaxys25-chrome --plan car-paint-loop`, and set `NULL3D_PAINT_VARIANT=loop` or `loop-0` for a Mac.
+- Run it on a phone with `bun run devices:cloud --only tmgalaxys25-chrome --plan car-paint-loop`, and set `NULL3D_PAINT_VARIANT=loop` or `loop-0` for a Mac.
 
 ## The canvas cost plan
 
 - The `canvas-cost` plan measures what a canvas texture's refresh costs, for [D-204](decisions/D-204-canvas-textures.md). Its page follows a 1024 x 1024 `OffscreenCanvas` from the sketch and refreshes a 256 x 256 rectangle of it at 30 Hz. It times the refresh in the sketch, then reports the frame's GPU and CPU time with refreshes and without them.
-- The plan runs the page on both GPU paths: 2 pages. Run it on an iPad or a phone with `bun run devices:cloud --only bsipadpro13-safari,bsgalaxys24-chrome --plan canvas-cost`. A Mac times the same page in the pinned Chrome for Testing, in a quiet window: `NULL3D_CANVAS_COST=1 bun run test:browser -- canvas-texture.spec.ts --workers=1`.
+- The plan runs the page on both GPU paths: 2 pages. Run it on an iPad or a phone with `bun run devices:cloud --only tmipadpro13-safari,tmgalaxys24-chrome --plan canvas-cost`. A Mac times the same page in the pinned Chrome for Testing, in a quiet window: `NULL3D_CANVAS_COST=1 bun run test:browser -- canvas-texture.spec.ts --workers=1`.
 
 ## The impostor cost plan
 
 - The `impostor-cost` plan measures what a field of impostor cards costs, for [D-274](decisions/D-274-impostors.md). Its page (`tests/pages/impostor-cost.html`) fills the view with 152 cards, and draws the whole batch hidden and shown in turns, so one difference is the card batch's frame cost, and then draws its three nearest views and its nearest view alone, so the other difference is the blend's cost against one view.
 - The page measures each side for 2 seconds, three times each, alternating the sides. Where the browser has a GPU timer, it reports the GPU time per frame.
-- The plan runs the page on core WebGPU, compatibility mode and WebGL2: 3 pages. A Mac times it in a quiet window: `NULL3D_IMPOSTOR_COST=1 bun run test:browser -- impostor-cost.spec.ts`. Run it on a phone and an iPad with `bun run devices:cloud --only bsgalaxys24-chrome,bsipadpro13-safari --plan impostor-cost`.
+- The plan runs the page on core WebGPU, compatibility mode and WebGL2: 3 pages. A Mac times it in a quiet window: `NULL3D_IMPOSTOR_COST=1 bun run test:browser -- impostor-cost.spec.ts`. Run it on a phone and an iPad with `bun run devices:cloud --only tmgalaxys24-chrome,tmipadpro13-safari --plan impostor-cost`.
 
 ## The impostor frame plan
 
 - The `impostor-frame` plan times the impostors demo, for the far-tree task's frame check: the demo that draws the far cards must hold the frame ceiling of [D-241](decisions/D-241-vegetation-foundation.md) at each preset. Its page is `tests/pages/demo-device.html`, which the vegetation and terrain plans also use.
 - Each page fixes its GPU path and its preset, and sets the governor's target at 1 frame a second, so the render scale stays at 1 and each preset's own cost shows. The page starts the demo live, waits for its first frame, and measures five seconds.
 - Core WebGPU and WebGL2 run Low to Ultra. Compatibility mode caps the preset at Medium, so it runs Low and Medium. The capabilities page comes first, so a device without WebGPU skips those pages.
-- A Mac times the plan in its installed Chrome: `bun tests/real-browsers.ts --plan impostor-frame "Google Chrome"`. Run it on a phone with `bun run devices:cloud --only bsgalaxys25-chrome --plan impostor-frame`.
+- A Mac times the plan in its installed Chrome: `bun tests/real-browsers.ts --plan impostor-frame "Google Chrome"`. Run it on a phone with `bun run devices:cloud --only tmgalaxys25-chrome --plan impostor-frame`.
 
 ## The environment load plan
 
@@ -347,7 +348,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - The `sky` plan times the refresh of the sky's environment, for [D-118](decisions/D-118-sky-environment.md). Its first page is the capabilities page, so a device without WebGPU skips the WebGPU pages.
 - `tests/pages/sky-map-cost.html` fills a sky map whole, then refreshes it 8 times with a moving sun, one stage at a time. It times each of the 7 stages from its call until the GPU has finished it, on a queue with no other work. WebGL2 adds its timer queries' GPU times where the browser has them. The plan runs it on core WebGPU, compatibility mode and WebGL2.
 - `tests/pages/sky-refresh.html` moves the sun and captures frames until the sketch's frame count stops. Each result note gives the frames from the move until both spheres show the new sky's light. It is 6 on a Mac. The plan runs it on the same three paths, with the drawing held to 20 frames a second.
-- Run it on a cloud phone and iPad: `bun run devices:cloud --only bsgalaxys24-chrome,bsipad10-safari --plan sky`.
+- Run it on a cloud phone and iPad: `bun run devices:cloud --only tmgalaxys24-chrome,tmipad10-safari --plan sky`.
 
 ## The demos plan
 
@@ -426,9 +427,9 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   whole scene on WebGPU, so a device with both paths says what its default one draws when warm. A
   device's figures move a lot between sessions, and only a difference from a repeated base page
   says what a part costs.
-- The cloud Galaxy S24 runs its display at 30 Hz. So no run on it can answer M3-C1's 60 frames a
+- BrowserStack's Galaxy S24 ran its display at 30 Hz. So no run there can answer M3-C1's 60 frames a
   second for S24-class phones. That clause needs a device whose display refreshes at 60 Hz or
-  faster. The cloud S24 can say only whether the phone holds its own display's rate.
+  faster, as TestMu's Galaxy S24 does.
 - The `skyway-soak` plan runs Skyway at High with the governor off at the render scale of 1 for an
   hour, in twelve windows of five minutes. Each window carries its frame intervals and the
   engine's memory, and the page reads the overlay's texture and buffer figures after each one, so
@@ -440,7 +441,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   20 ms with its own passes, thread times and intervals. The timing costs the draw, so its rates
   are not a device's rate.
 - Run them on the cloud devices with
-  `bun run devices:cloud --plan skyway --only bsipadpro13-safari,bsgalaxys24-chrome`, or on a Mac
+  `bun run devices:cloud --plan skyway --only tmipadpro13-safari,tmgalaxys24-chrome`, or on a Mac
   with `bun tests/real-browsers.ts --plan skyway "Google Chrome"`.
 
 ## The splats plan
@@ -451,7 +452,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - The chunk bytes come from the add-on's own figures. Its loader runs in the sketch worker, and a worker's loads are not in the page's timeline. The page's own byte figure holds the engine's code, and the engine's WebAssembly figure comes beside it.
 - The plan times frames, so the runner page measures the display's refresh rate before each page. It marks the run's figures unreliable below 55 Hz.
 - Read the preset, the frame rate and the budget together. The budget's count differs by GPU path, and the governor can lower the render scale under load.
-- Run it one session at a time on a cloud phone and the cloud iPad: `bun run devices:cloud --only bsgalaxys24-chrome --plan splats` and `bun run devices:cloud --only bsipadpro13-safari --plan splats`. The Galaxy S24 has no WebGPU, so the command lets it lack that path and the engine picks WebGL2.
+- Run it one session at a time on a cloud phone and the cloud iPad: `bun run devices:cloud --only tmgalaxys24-chrome --plan splats` and `bun run devices:cloud --only tmipadpro13-safari --plan splats`. The Galaxy S24 has no WebGPU, so the command lets it lack that path and the engine picks WebGL2.
 
 ## The vegetation plan
 
@@ -483,9 +484,9 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   leaves no page out. To leave that page out on the iPhone and the iPad, pass the other items to
   the runner's `--only`, after `--`. This command lists them:
   `bun -e "import { vegetationPlan } from './tests/lib/plans'; console.log(vegetationPlan().map((i) => i.id).filter((id) => id !== 'vegetation-creek-low-webgpu').join(','))"`.
-  Then run `bun run devices:cloud --only bsiphone17-safari,bsipadpro13-safari --plan vegetation -- --only <ids>`.
+  Then run `bun run devices:cloud --only tmiphone17-safari,tmipadpro13-safari --plan vegetation -- --only <ids>`.
 - Run the vegetation plan on the cloud iPhone, the iPad, an S24-class phone and a low-end Android tablet:
-  `bun run devices:cloud --only bsiphone17-safari,bsipadpro13-safari,bsgalaxys24-chrome,bsgalaxytaba9plus-chrome --plan vegetation`.
+  `bun run devices:cloud --only tmiphone17-safari,tmipadpro13-safari,tmgalaxys24-chrome,tmgalaxytaba9plus-chrome --plan vegetation`.
 - The `splats` plan also runs each GPU path at a quarter of the cloud's splat count, at the same
   pixel count. A pair of rows then shows whether the cost follows the count or the screen's fill.
 
@@ -504,7 +505,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - A WebGL2 device whose float targets fail the engine's probe keeps no field, and the page reports
   it, because such a device takes the analytic tier ([D-265](decisions/D-265-wind-field-first-stage.md)).
 - Run it on the cloud devices with
-  `bun run devices:cloud --only bsipadpro13-safari,bsgalaxys25-chrome,bsgalaxytaba9plus-chrome --plan wind-field-cost`.
+  `bun run devices:cloud --only tmipadpro13-safari,tmgalaxys25-chrome,tmgalaxytaba9plus-chrome --plan wind-field-cost`.
   Run it on a Mac in the pinned Chrome for Testing, in a quiet window, with
   `NULL3D_WIND_FIELD_COST=1 bun run test:browser -- wind-field-cost.spec.ts --workers=1` and
   `NULL3D_WIND_GPU`, `NULL3D_WIND_SHAPES` and `NULL3D_WIND_POINTS` naming its paths, shapes and
@@ -537,7 +538,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   network and its own WebAssembly build must exist in the worktree:
   `bun tests/real-browsers.ts --plan terrain "Google Chrome"` and
   `bun tests/real-browsers.ts --plan terrain --lan ipad-safari`. Then run the cloud phone:
-  `bun run devices:cloud --only bsgalaxys24-chrome --plan terrain -- --only capabilities,terrain-low-webgl2,terrain-medium-webgl2`.
+  `bun run devices:cloud --only tmgalaxys24-chrome --plan terrain -- --only capabilities,terrain-low-webgl2,terrain-medium-webgl2`.
   The Galaxy S24 has no WebGPU, so its command runs the two WebGL2 pages alone. Pick the morph pair
   of a preset and path with `--only`, such as `terrain-low-webgpu-morph-on` and
   `terrain-low-webgpu-morph-off`.
@@ -568,7 +569,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   in each. The page reports the GPU time of each window and of each pass, the frame interval, the
   triangles and the draws. A visit can take up to 20 minutes, and the plan takes about an hour on a
   phone of the Galaxy S25's class.
-- Run it on cloud phones with `bun run devices:cloud --only bsgalaxys25-chrome,bsiphone17-safari
+- Run it on cloud phones with `bun run devices:cloud --only tmgalaxys25-chrome,tmiphone17-safari
   --plan island-phones`. Apple GPUs time passes that overlap, so on the iPhone read each window's
   whole GPU time, not its passes. On a Mac, `bench/research/island-phones/scripts/run.ts` runs
   the same page in Chrome for Testing.
@@ -583,27 +584,27 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   `SMALL_TABLET_LIMITS` in `tests/lib/plans.ts` allows, loses the GPU, or reports an engine failure.
   [D-550](decisions/D-550-small-tablets.md) gives the figures behind the limits.
 - Run it before a showcase gets heavier content, and after a change to the tier: `bun run
-  devices:cloud --only bsgalaxytaba9plus-chrome --plan small-tablet`.
+  devices:cloud --only tmgalaxytaba9plus-chrome --plan small-tablet`.
 
 ## The reflection plan
 
 - The `reflection` plan times a reflection pass, for [D-120](decisions/D-120-planar-reflections.md). It plays S1 with water under the swarm, through the benchmark page's `reflection` switch, with the pass at a quarter and at half the render size. It plays S1 without the water too. It runs each on null3D's WebGPU and WebGL2 pages, for 10 seconds of warm-up and 10 measured, in 3 rounds. The sizes take turns in each round, so a device that warms up slows each size alike.
-- The bench summary gives a row for each size, such as `null3d-webgpu reflection=half`. Compare the GPU time per frame within one session. On a cloud device, the frame rate says little, as [Where Automate differs from Live](#where-automate-differs-from-live) says.
-- Run it with `bun run devices:cloud --only bsgalaxys25-chrome,bspixel9-chrome --plan reflection`. The reflection image tests run in the checks plan: `-- --only` with their `image-reflection-` ids.
+- The bench summary gives a row for each size, such as `null3d-webgpu reflection=half`. Compare the GPU time per frame within one session. On a cloud device, the frame rate says little, as [What cloud runs taught us](#what-cloud-runs-taught-us) says.
+- Run it with `bun run devices:cloud --only tmgalaxys25-chrome,tmpixel9-chrome --plan reflection`. The reflection image tests run in the checks plan: `-- --only` with their `image-reflection-` ids.
 
 ## The anti-aliasing plan
 
 - The `antialias` plan times MSAA against FXAA at the Low preset, on null3D's WebGPU and WebGL2 pages. The `antialias-presets` plan does so at Medium and High, for [D-556](decisions/D-556-fxaa-below-ultra.md): it plays S4, whose frames copy no scene, and Creek held still, whose water makes each frame copy its scene. It plays S1, whose many small boxes put edges everywhere, and S4, the phone town. S4 runs at one device pixel per CSS pixel and at Low's own pixel ratio cap.
 - The governor is off, so both modes draw the same pixels. The two modes take turns, and swap their order in every second of the 4 rounds. Each page warms up for 10 seconds and measures 10. The plan takes about 25 minutes on a phone.
 - Compare the GPU time per frame within one session, for the reason that the reflection plan gives. The first round also saves a picture of each page.
-- Run it with `bun run devices:cloud --only bsgalaxys25-chrome,bspixel9-chrome,bspixel10-chrome --plan antialias`, or with `--plan antialias-presets`.
+- Run it with `bun run devices:cloud --only tmgalaxys25-chrome,tmpixel9-chrome,tmpixel10-chrome --plan antialias`, or with `--plan antialias-presets`.
 
 ## The Creek cost plan
 
 - The `creek-cost` plan splits Creek's frame on one phone: Creek at Low and Medium on WebGPU and WebGL2, on its still route with the garden grown, once whole and once without each part or with each setting in turn. Without clouds, water or plants, without ambient occlusion, shadows or bloom, at half the render scale, with each anti-aliasing mode, with the depth prepass, and with HDR color off. The differences name the part that costs the most there.
 - The `rule-` and `msaa-` loads take turns, three of each: the preset's own anti-aliasing against MSAA forced on. Its last item plays the phone town at Low in the preset's mode, for its GPU time.
 - The `live` loads stand the garden after the first frame, as a visitor sees it. A `prod` load fetches the production build cold, from the startup build, and a `trail` load reads 40 windows of 8 seconds with every frame over 3 seconds, for a start that stops drawing.
-- Compare the GPU time per frame within one session. Run it with `bun run devices:cloud --only bspixel9-chrome --plan creek-cost -- --only capabilities,creek-cost-low-webgpu-rule-a,creek-cost-low-webgpu-msaa-a`, naming the loads that the question needs.
+- Compare the GPU time per frame within one session. Run it with `bun run devices:cloud --only tmpixel9-chrome --plan creek-cost -- --only capabilities,creek-cost-low-webgpu-rule-a,creek-cost-low-webgpu-msaa-a`, naming the loads that the question needs.
 
 ## The occlusion plan
 
@@ -620,7 +621,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - It loads S6's page from the benchmark pages' production build with `?occlusion-turns`. It makes 6 loads: the Low, Medium and High presets, each with the buffer at 256 x 144 and at 384 x 216. Each forces WebGL2 and turns the governor off.
 - Each load waits for the whole city. Then it measures the culling off and on in 4 rounds of 10 seconds a side. Then it reads frames back at 24 stops along the route, to find objects wrongly hidden at rest. Last, it reads frames back at 24 points while the camera jumps a short way in every frame, to find objects late in motion. A load takes about 4 to 5 minutes on a phone. `--seconds` changes each side's seconds.
 - The runner prints a table per device. It gives the hidden share, the added CPU time and the render worker's and the GPU's saved time. It also gives the frame interval with the culling off and on, and both popping figures. They are the stops wrongly hidden at rest, and the frames late in motion. It saves the frames of stops wrongly hidden at rest and of points late in motion under `frames/occlusion-s6-<preset>-<buffer>` in the run's folder.
-- Run it on the phone and the iPad: `bun tests/real-browsers.ts --plan occlusion-s6 --android chrome --lan ipad-safari`, and on the cloud phones with `--cloud bsgalaxys25-chrome,bspixel9-chrome`. Turn on Limit Frame Rate on the iPad first, and start each device cool.
+- Run it on the phone and the iPad: `bun tests/real-browsers.ts --plan occlusion-s6 --android chrome --lan ipad-safari`, and on the cloud phones with `--cloud tmgalaxys25-chrome,tmpixel9-chrome`. Turn on Limit Frame Rate on the iPad first, and start each device cool.
 
 ## The GPU occlusion plan
 
@@ -634,7 +635,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - The `jitter` plan runs the large-world jitter check on each GPU path: 2 pages. [Image tests](image-tests.md#large-world-jitter) says what the page measures, and [D-80](decisions/D-80-large-world-jitter.md) records the results by device.
 - Each page starts five engines, one after another, and takes a few seconds on a Mac. The runner saves each flight's first and last frames, and the figures, under the run's `frames/jitter-<path>/` folder. Its summary gives a table of each flight's figures.
 - Run it on a Mac, the iPad and the phone: `bun tests/real-browsers.ts --plan jitter Safari`, then `bun tests/real-browsers.ts --plan jitter --allow-no-webgpu --android chrome --lan ipad-safari`. It times nothing, so heat and the display's rate do not matter.
-- On BrowserStack Automate: `bun run devices:cloud --plan jitter --only <runners>`.
+- On TestMu's cloud: `bun run devices:cloud --plan jitter --only <runners>`.
 
 ## The shimmer plan
 
@@ -700,7 +701,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - A load fails when the engine failed, or when the growths did not double the room from the default start. It also fails when a growth has no time, or when the default start took no less memory than room for 16,383 objects.
 - The summary gives D-103's tables: each growth's lowest to highest time over the loads that passed, and the engine memory of each start. The page also reports each frame's median create call, which the summary leaves out. Browsers round `performance.now()` to 5 µs or more, so the median reads 0. The growths take 0.05 ms or more on a Mac, so the rounding leaves them readable.
 - It times create calls on the page's own thread, not frames, so the display's rate does not change its figures. Start the device cool all the same, since a hot device copies memory more slowly.
-- On BrowserStack Automate: `bun run devices:cloud --plan object-growth --only <runners>`. In Chrome on a Mac: `bun tests/real-browsers.ts --plan object-growth "Google Chrome"`, with a Mac's load below 8.
+- On TestMu's cloud: `bun run devices:cloud --plan object-growth --only <runners>`. In Chrome on a Mac: `bun tests/real-browsers.ts --plan object-growth "Google Chrome"`, with a Mac's load below 8.
 
 ## Plans without a section
 
@@ -868,28 +869,28 @@ So the iPad shows that the engine works on an iPhone. It does not show that the 
 
 The owner set these rules. [D-53](decisions/D-53-technique-defaults.md) records them as ruling 10.
 
-Real-phone tests run on BrowserStack Automate's phones wherever they can do the job: `bun run devices:cloud`, one session at a time. The queue behind the session is never left empty while checks remain. As one run releases the slot, the next one starts, so no paid minute sits idle. The owner's Galaxy S24+ serves only the checks that need its USB cable, or a run that the owner asks for. Examples are the runs that log the phone's heat, `bench:startup --android` and `bench:profile --android`. So testing does not wait for someone to connect the phone.
+Real-phone tests run on TestMu's phones wherever they can do the job: `bun run devices:cloud`, one session at a time. The queue behind the session is never left empty while checks remain. As one run releases the slot, the next one starts, so no paid minute sits idle. The owner's Galaxy S24+ serves only the checks that need its USB cable, or a run that the owner asks for. Examples are the runs that log the phone's heat, `bench:startup --android` and `bench:profile --android`. So testing does not wait for someone to connect the phone.
 
 No device tests Brave. It draws with Chrome's engine, so its results repeat Chrome's. `bun run devices` runs Chrome on the phone and Safari on the iPad only. No command example names Brave. The runner still knows Brave and its Shields, for a run that the owner asks for by name. No plan or gate needs it.
 
-The S24+ has no WebGPU adapter, so every check of WebGPU on Android runs on a cloud phone. These go to BrowserStack's Galaxy S25 (Adreno 830) and Pixel 9 (Mali-G715). The Pixel 10 and 11 (PowerVR) join where a check names them. Each runs on WebGPU and with WebGL2 forced:
+The S24+ has no WebGPU adapter, so every check of WebGPU on Android runs on a cloud phone. These go to TestMu's Galaxy S25 (Adreno 830) and Pixel 9 (Mali-G715). The Pixel 10 and 11 (PowerVR) join where a check names them. Each runs on WebGPU and with WebGL2 forced:
 
 | Check | Why | Plan or page |
 | --- | --- | --- |
-| Shadow image tests on WebGPU | three.js turns off hardware shadow comparison on every Android browser, after wrong shadow results on Adreno phones with no error ([three.js PR #32548](https://github.com/mrdoob/three.js/pull/32548)). From Chrome 149, Dawn works around it on Qualcomm GPUs for the 2D and 2D-array depth textures that null3D uses. Run the S25 with Chrome 149 or later, and with an older Chrome if BrowserStack offers one ([D-53](decisions/D-53-technique-defaults.md) ruling 28) | The checks plan's `shadows*` tests |
-| GPU occlusion culling, quiet and loaded, with its image check | Bevy blocks it for driver crashes on Adreno 730 and older, Mali drivers before r48, and the Pixel 10 and 11. Unity turns it off on Qualcomm GPUs for missing objects. Add those GPUs where BrowserStack offers them: a Snapdragon Galaxy S22, a Mali phone with a driver before r48 | The `gpu-occlusion` plan |
+| Shadow image tests on WebGPU | three.js turns off hardware shadow comparison on every Android browser, after wrong shadow results on Adreno phones with no error ([three.js PR #32548](https://github.com/mrdoob/three.js/pull/32548)). From Chrome 149, Dawn works around it on Qualcomm GPUs for the 2D and 2D-array depth textures that null3D uses. Run the S25 with Chrome 149 or later ([D-53](decisions/D-53-technique-defaults.md) ruling 28) | The checks plan's `shadows*` tests |
+| GPU occlusion culling, quiet and loaded, with its image check | Bevy blocks it for driver crashes on Adreno 730 and older, Mali drivers before r48, and the Pixel 10 and 11. Unity turns it off on Qualcomm GPUs for missing objects. Add those GPUs where TestMu offers them: a Galaxy S22, a Mali phone with a driver before r48 | The `gpu-occlusion` plan |
 | Skinning, compute against the vertex shader | [D-20](decisions/D-20-webgpu-skinning.md) needs an Android WebGPU phone and S5 | The `skinning-webgpu` plan, S5 |
 | MSAA 4x against FXAA | [D-556](decisions/D-556-fxaa-below-ultra.md) draws FXAA at every preset below Ultra. [D-498](decisions/D-498-msaa-on-low-phones.md) timed both modes at Low on three recent phones. No phone or tablet is timed at Medium and High. Run an older or weaker phone, and one whose WebGL2 has a GPU timer. Record whether Chrome draws WebGL2 through ANGLE on Vulkan, the only backend known to resolve MSAA in tile memory | The `antialias` and `antialias-presets` plans |
 | Culling shader counters | Qualcomm, Arm and Apple advise adding per workgroup first; no phone timing is published | `bench:run --compare` pages |
 | Driver faults | Mali may crash with MSAA unless all uniforms are in bind group 0. Some Adreno drivers treat `int` as medium precision: the Galaxy Tab A9 Plus (Adreno 619) kept 16 bits of whole numbers declared without `highp`, so the GLSL build declares each one `highp` ([implementation notes](implementation-notes.md#browser-faults)). The same tablet keeps the floats of a struct at half precision on WebGL2, whatever the shader declares, so the sky keeps its values within half precision's range ([Browser faults](implementation-notes.md#browser-faults)). Adreno on WebGL may crash with more than one directional shadow light. Adreno 830 ran a write behind a false check in the skinning shader on WebGPU, which the skinning pass page catches ([Browser faults](implementation-notes.md#browser-faults)). Adreno 830 on WebGL2 leaves the arrays empty in a struct copied out of a uniform block, which the GLSL build refuses ([Browser faults](implementation-notes.md#browser-faults)). On PowerVR, zeroed workgroup memory is unreliable, and mip sizes of depth textures whose size is not a power of two come out wrong | The checks plan with MSAA on; the shader library page's struct probe on WebGL2; S25 WebGL2 shadows with several cascades; the S25's environment image tests on WebGL2; the checks plan's `skin-pass-*` pages |
 
-Compatibility mode on a real OpenGL ES driver runs on BrowserStack's Moto G71 5G (Adreno 619) and Galaxy M32 (Mali-G57), both on Android 11. Their adapters lack the core features, and ANGLE reports OpenGL ES 3.2 there. The Galaxy Tab A9 Plus offers core WebGPU in Chrome 152, so its compatibility mode pages force the mode on its Vulkan adapter, which offers more than an OpenGL ES one: the packed small float format draws there, as it does not on the two Android 11 phones. For the scene format on WebGL2, add a Valhall Mali phone older than the Mali-G710, such as the Pixel 6, if offered.
+Compatibility mode on a real OpenGL ES driver runs on TestMu's Oppo A96 (Adreno 610) on Android 11. Earlier runs used BrowserStack's Moto G71 5G (Adreno 619) and Galaxy M32 (Mali-G57), both on Android 11. Their adapters lack the core features, and ANGLE reports OpenGL ES 3.2 there. The Galaxy Tab A9 Plus offers core WebGPU in Chrome 152, so its compatibility mode pages force the mode on its Vulkan adapter, which offers more than an OpenGL ES one: the packed small float format draws there, as it does not on the two Android 11 phones. For the scene format on WebGL2, add a Valhall Mali phone older than the Mali-G710, such as the Pixel 6, if offered.
 
 Four kinds of sitting serve the technique prototypes ([Technique review](technique-review.md#prototypes)). Each runs both sides of every comparison in turns, as the iPad needs.
 
 1. A Mac with a quiet GPU, with no other Chrome running: occlusion culling, culling counters, prefilter cost, AO, bloom and skinning variants.
 2. The iPad: AO at High and Medium, bloom, prefilter, upscaling, 16-bit cascades, the cascade blend, occlusion culling and skinning.
-3. BrowserStack Automate's Android phones: the checks above, and the WebGL2 phone figures.
+3. TestMu's Android phones: the checks above, and the WebGL2 phone figures.
 4. The S24+ over USB: the checks that need the cable.
 
 A cloud session gives no control of heat or refresh rate. Treat its timings as guides, from comparisons run in turns in one session. Where a gate item needs heat control, such as the 10-minute showcase runs, the owner decides between the S24+ over USB and a cloud phone.
@@ -898,7 +899,7 @@ Every run on a device and browser goes into [the record of tested devices](teste
 
 ## M2's gate on devices
 
-Each item of M2's exit gate that needs a phone or a tablet runs with one command. Start each device cool, with its display at 60 Hz. On the iPad, turn on Limit Frame Rate first. The S24+ runs over USB. Its cloud twin, the Galaxy S24, may stand in for it with `--cloud bsgalaxys24-chrome` in place of `--android chrome`, as the gate allows.
+Each item of M2's exit gate that needs a phone or a tablet runs with one command. Start each device cool, with its display at 60 Hz. On the iPad, turn on Limit Frame Rate first. The S24+ runs over USB. Its cloud twin, the Galaxy S24, may stand in for it with `--cloud tmgalaxys24-chrome` in place of `--android chrome`, as the gate allows.
 
 | Gate item | What it checks | Command |
 | --- | --- | --- |
@@ -913,46 +914,28 @@ Each item of M2's exit gate that needs a phone or a tablet runs with one command
 - Item 5's parity scenes and a Mac's own items run on a Mac with `bun run gate`. Safari and Firefox on a Mac run item 4 with `bun run test:real-browsers Safari Firefox`.
 - Each command prints its run's entries for [the record of tested devices](tested-devices.md). Add them after each run.
 
-## BrowserStack Live
+## The device tiers
 
-[BrowserStack Live](https://www.browserstack.com/live) lends real phones, tablets and desktop browsers for live sessions. Each device opens the runner page over BrowserStack's tunnel to a Mac. The person picks the browser for each session.
+The tiers name the phones, tablets and desktops that null3D is tested on, and how often. [TestMu AI](https://www.testmuai.com/), once LambdaTest, lends them, and `bun run devices:cloud` runs them ([TestMu's device cloud](#testmus-device-cloud)).
 
-- The team uses BrowserStack rather than TestingBot, whose device screens often do not load and whose sessions drop during runs. TestingBot's devices stay in [the record of tested devices](tested-devices.md).
-- BrowserStack is not a lasting subscription. There are no nightly runs and no runs on each merge. Each tier below is a manual sitting, or one command while the team has [BrowserStack Automate](#browserstack-automate).
-- The tiers name device models, systems and GPUs. If BrowserStack lapses, another cloud, a borrowed device or a new team device of the same kind stands in.
-- The iPad and a Mac stay the timing devices. Phone timings come from BrowserStack Automate's phones where they can, as [Which device runs a check](#which-device-runs-a-check) says. Cloud timings are only a rough guide, because nobody controls the devices' heat or display settings.
+- TestMu is the team's only device cloud. Its one account covers web pages and the native apps. Earlier runs used BrowserStack and TestingBot, and their devices stay in [the record of tested devices](tested-devices.md).
+- There are no nightly runs and no runs on each merge, so nothing in CI depends on the account.
+- The tiers name device models, systems and GPUs. If TestMu lacks one, a borrowed device or a new team device of the same kind stands in.
+- The iPad and a Mac stay the timing devices. Phone timings come from the cloud's phones where they can, as [Which device runs a check](#which-device-runs-a-check) says. Cloud timings are only a rough guide, because nobody controls the devices' heat or display settings.
+- Pass `--allow-no-webgpu` only where the tier's table expects no core WebGPU. On a device that should have it, a lost path must fail the run, as [GPU paths that a device lacks](#gpu-paths-that-a-device-lacks) explains. `bun run devices:cloud` passes it for the devices whose entry in the list says so.
 
-### Set up a session
+### What TestMu offers
 
-This setup is optional, and these steps cover macOS. BrowserStack Local also ships for Linux and Windows; use its own download page on those systems.
+These facts come from TestMu's own lists and from sessions on 2 January 2027. <!-- outside date -->
 
-1. Download BrowserStackLocal for macOS from BrowserStack. Check its signature with `codesign -dv --verbose=2 BrowserStackLocal`. It must print `Authority=Developer ID Application: Browserstack Inc (YQ5FZQ855D)`.
-2. Keep the access key in `~/.browserstack`, with `chmod 600`. Never paste the key into a chat, a log or a commit. Start the tunnel with `./BrowserStackLocal --key "$(cat ~/.browserstack)"`.
-3. Serve HTTPS from a checkout of main: `NULL3D_PORT=3000 bun run dev`. HTTPS is the default and answers on port 3001. `NULL3D_HTTPS=0` would serve plain HTTP on port 3000, which a cloud device cannot use for WebGPU.
-4. The certificate must name `bs-local.com`. `bun run dev-cert` makes one that does. The certificate lives in the checkout's `target/dev-cert`, which git does not keep, so a worktree has none of its own: run `bun run dev-cert` there, or copy `cert.pem` and `key.pem` from the main checkout's `target/dev-cert`. Without it the cloud run stops at `error: the server did not answer at https://localhost:<port>/tests/pages/index.html`, and the dev server names the missing folder.
-5. In BrowserStack Live, pick the device and the browser. Turn on Self-Signed Certificate in the session's toolbar, so the device accepts the certificate. It does not work together with network throttling, so leave throttling off.
-6. On the device, open `https://bs-local.com:3001/tests/pages/runner.html?listen&runner=<name>`. Type `bs-local.com` on every device. BrowserStack changes `localhost` to `bs-local.com` by itself in most browsers, but not in Chrome on iOS.
-7. Start the run on a Mac with the same port and name: `NULL3D_PORT=3000 bun tests/real-browsers.ts --plan smoke --lan bsgalaxys25-samsung`.
-8. End the session when the run ends, so the device does not keep pages running.
-
-- Name each runner `bs<device>-<browser>`, such as `bsiphone17-safari`, `bsgalaxys25-samsung` or `bswin11-edge`. Write the device as one word. A device word that is also a browser word, as in `bs-moto-edge-50-chrome`, makes the runner expect Edge.
-- The browser words are `safari`, `chrome`, `samsung`, `edge` and `firefox`. The runner warns when the page runs in another browser than its name says.
-- Pass `--allow-no-webgpu` only where the tier's table expects no core WebGPU. On a device that should have it, a lost path must fail the run, as [GPU paths that a device lacks](#gpu-paths-that-a-device-lacks) explains.
-- A session that drops leaves its results in place. Open a new session with the same runner name. The runner page starts at the first page without a result.
-- After each run, add the run's file that the runner prints to [the record of tested devices](tested-devices.md). For a new folder, add BrowserStack's device name to the device fact in its README. Fill the GPU fact from the tables below where the browser hides the GPU.
-- The runner marks a GPU name such as SwiftShader or Microsoft Basic Render Driver as a software renderer. That machine has no GPU, so its run tests the clear failure, not the GPU paths.
-
-### What BrowserStack offers
-
-These facts come from BrowserStack's [list of browsers and platforms](https://www.browserstack.com/list-of-browsers-and-platforms/live) and its [answer on mobile browsers](https://www.browserstack.com/support/faq/mobile/devices-amp-browsers/can-i-test-different-browsers-on-mobile-devices), read on 3 October 2026. <!-- outside date -->
-
-- Android devices offer Chrome, Edge and Firefox. Samsung devices also offer Samsung Internet. Opera is not tested, by the owner's choice, and the runner records it as Chrome.
-- iPhones and iPads offer Safari and Chrome. Every browser on iOS draws with WebKit, so Chrome there is only a check of the runner page.
-- The phones run Android 10 to 17 and iOS 13 to 27. The newest are the Pixel 11 on Android 17, and the iPhone 18 Pro on iOS 27.
-- The iPads include M-series models on iPadOS 26 and 27. The newest are the iPad Pro 13 2025 and the iPad Pro 11 2025, both with the M5.
-- The desktops run Windows XP to 11 and macOS from Snow Leopard to Golden Gate. Windows and macOS offer Chrome, Edge and Firefox, in versions back to the 2010s. Safari comes with each macOS: 27 on Golden Gate, 26.4 on Tahoe and 18.4 on Sequoia.
-- BrowserStack does not publish the desktops' GPUs. Its Windows 11 machines have none. Chrome 154 and Edge there name Microsoft Basic Render Driver, Windows' software renderer, and give no WebGPU adapter. Every WebGPU page fails with E1301, and the WebGL2 pages pass in software. Firefox gives no WebGL2 context either, and passes 2 of 51.
-- So the device list runs Chrome and Edge on Windows with `--allow-no-webgpu`. Their WebGPU pages skip, and their runs test the WebGL2 path in software. Firefox on Windows is left out of the cloud runs, as it tests nothing there that Chrome's run does not. The cloud cannot test Intel, AMD or NVIDIA GPUs on Windows.
+- Android phones and tablets offer Chrome. Samsung Internet, Firefox and Edge are refused there. The owner accepted that loss: those runs are no longer part of a tier.
+- Each iPhone session can get another release of Safari 26, and a run cannot choose it. Safari 26.2 and 26.3 ran out of memory during the smoke plan, 26.2 after 6 or 7 pages. Safari 26.0 and 26.4 each held a part of 18 pages. On the iPad Pro 13, Safari 26.0 ran out after 42 and 39 pages. So a run on iOS 26 can need several sessions ([A browser that keeps refusing memory](#a-browser-that-keeps-refusing-memory)).
+- Safari 27 on an iPhone 17 held 40 image pages in one session, and all 40 passed. On iOS 26, 12 of the smoke plan's WebGPU pictures differ from their references by more than the limit, by the same amounts on TestMu and BrowserStack. Safari 26 has no transient attachments, so the engine smooths edges with FXAA there, while the references use MSAA ([D-450](decisions/D-450-mobile-fxaa-without-transient-attachments.md)).
+- The Galaxy S25, S24, Tab S9 and Tab S12+ and the Oppo A96 reported a 60 Hz display. BrowserStack's Galaxy S24 and S25 ran at 30 Hz. A phone at 30 Hz can hold the calibration at Low, so its run may never draw the High preset.
+- iPhones and iPads offer Safari. Chrome on iOS is refused. It draws with WebKit as Safari does, so Safari's run covers the engine.
+- The phones and tablets run Android 9 to 18 and iOS 14 to 27. Each name comes with a few system versions, and the data centres in the United States, Europe and Asia each hold devices of their own.
+- The desktops run Windows 7 to 11, and macOS from El Capitan to Golden Gate. Each macOS has one Safari: 18.5 on Sequoia and 26.4 on Tahoe. Old versions of Chrome, Edge and Firefox are on offer too.
+- The Windows machines have no GPU. Chrome there draws in software and gives no WebGPU adapter. So their runs pass `--allow-no-webgpu`, and test the WebGL2 path in software and the clear failure of each WebGPU page. The cloud cannot test Intel, AMD or NVIDIA GPUs on Windows.
 
 ### What each GPU path needs
 
@@ -967,10 +950,10 @@ The tables say which GPU paths each device should offer. These rules come from [
 ### Time per device
 
 - The smoke plan holds 215 items: 130 pages and 85 `shaders-sampled` parts. The shader parts take about 70 seconds each on an iPhone, 60 to 90 seconds on an iPad and the Galaxy S25, and about 29 seconds of GLSL compile plus the WGSL modules in Chrome on a Mac. The parts alone take 80 to 105 minutes.
-- The other 130 pages take another 1 to 2 hours, because each loads its files through the tunnel. A full smoke therefore no longer fits one Automate session, which ends after two hours.
+- The other 130 pages take another 1 to 2 hours, because each loads its files through the tunnel. So split a full smoke over several sessions.
 - Run the pages that define a class with `--only`: the capability, isolation, shader-library, upload, preset, warm-up, stats, KTX2 and restart pages, and a few image tests. Forty to fifty items take 20 to 30 minutes.
 - Where only WebGL2 runs, the runner skips the pages for WebGPU and compatibility mode. A clear-failure check takes about 5 minutes.
-- Add about 1 minute per session to open it and clear the certificate warning. Another browser on the same device needs a new session too.
+- Add about 1 minute per session to open it. A phone takes 25 to 35 seconds to open, and a desktop 6 to 12.
 
 ### The age of a device
 
@@ -980,7 +963,7 @@ The aim beside it is to support 90% of the devices first sold in those years, an
 
 The date that counts is the first sale in any country. Check the dates before each release, and take out a model that has passed the line. `tools/lib/device-models.ts` holds the date and its source for each model in the record of tested devices.
 
-The next models to pass the line are the Galaxy Tab S8 in February 2027, the iPhone SE 2022 in March 2027, and the iPhone 14 in September 2027. <!-- outside date -->
+The next models to pass the line are the iPhone SE 2022 and the Oppo A96 in March 2027, and the iPhone 14 in September 2027. <!-- outside date -->
 
 ### Tier A: each milestone's gate and each release
 
@@ -993,14 +976,13 @@ Tier A covers the devices with the most users, and the newest GPUs, systems and 
 | iPad Pro 13 2025 | iPadOS 26 | Safari | Apple M5 | WebGPU, compatibility mode, WebGL2 | The newest iPad | 8 |
 | iPhone 16 | iOS 18 | Safari | Apple A18 | WebGL2 | The WebGL2 path on iPhones before iOS 26 | 10 |
 | Galaxy S25 | Android 15 | Chrome | Adreno 830 | WebGPU, compatibility mode, WebGL2 | Qualcomm's current GPU line | 15 |
-| Galaxy S25 | Android 15 | Samsung Internet | Adreno 830 | WebGPU, compatibility mode, WebGL2 | The default browser on Galaxy phones | 12 |
 | Pixel 10 | Android 16 | Chrome | PowerVR DXT-48-1536 | WebGPU, compatibility mode, WebGL2 | PowerVR's new driver line, with known WebGPU faults | 15 |
-| Pixel 9 | Android 17 | Chrome | Mali-G715 | WebGPU, compatibility mode, WebGL2 | ARM's Mali line on the newest Android | 15 |
+| Pixel 9 | Android 16 | Chrome | Mali-G715 | WebGPU, compatibility mode, WebGL2 | ARM's Mali line | 15 |
 | Redmi Note 12 4G | Android 13 | Chrome | Adreno 610 | Compatibility mode, WebGL2 | A mid-range phone with compatibility mode only | 12 |
-| Windows 11 | Windows 11 | Chrome, newest | None on BrowserStack | WebGL2 in software; WebGPU with a GPU | The most common desktop | 12 |
+| Windows 11 | Windows 11 | Chrome, newest | None on TestMu | WebGL2 in software; WebGPU with a GPU | The most common desktop | 12 |
 
-- The Redmi Note 12 4G has the same chip and GPU as the Redmi Note 13 that TestingBot lent. Pass `--allow-no-webgpu` there and on the iPhone 16.
-- BrowserStack's Windows machines have only a software renderer, as [What BrowserStack offers](#what-browserstack-offers) says. So the Windows row runs with `--allow-no-webgpu`, and its run checks WebGL2 in software and the clear failure of WebGPU pages.
+- The Redmi Note 12 4G has the same chip and GPU as the Redmi Note 13 that TestingBot lent. TestMu has neither. In tier A the Galaxy Tab A9+ stands in: its Adreno 619 is of the same line, and it has little memory, but Chrome gives it core WebGPU. In tier B the Oppo A96 on Android 11 (Adreno 610) checks compatibility mode only.
+- TestMu's Windows machines have only a software renderer, as [What TestMu offers](#what-testmu-offers) says. So the Windows row runs with `--allow-no-webgpu`, and its run checks WebGL2 in software and the clear failure of WebGPU pages.
 
 ### Tier B: each milestone
 
@@ -1011,22 +993,21 @@ Tier B covers low memory, the other browser engines, more GPU lines and desktop 
 | iPad 10th | iPadOS 27 | Safari | Apple A14, 4 GB | WebGPU, compatibility mode, WebGL2 | WebGPU with little memory | 15 |
 | iPhone 14 | iOS 18 | Safari | Apple A15, 6 GB | WebGL2 | The oldest supported Safari on iPhones, on the oldest iPhone that null3D tests. The owner ruled Safari 17 out ([D-64](decisions/D-64-minimum-browsers.md)) | 10 |
 | iPhone 15 | iOS 26 | Safari | Apple A16, 6 GB | WebGPU, compatibility mode, WebGL2 | WebGPU on an older iPhone | 15 |
-| iPhone 17 | iOS 26 | Chrome | Apple A19 | WebGPU, compatibility mode, WebGL2 | One iOS browser other than Safari, as a check of WebKit | 12 |
-| Galaxy S24 | Android 16 | Chrome | Xclipse 940 or Adreno 750, by region | WebGL2 on Xclipse | Samsung's AMD-based GPU on the newest Android | 10 |
-| Galaxy S25 | Android 15 | Edge | Adreno 830 | WebGPU, compatibility mode, WebGL2 | Edge on Android | 12 |
-| Galaxy S25 | Android 15 | Firefox | Adreno 830 | WebGL2 | Firefox's own engine, Gecko, which has no WebGPU on Android | 10 |
+| Galaxy S24 | Android 14 | Chrome | Xclipse 940 | WebGL2 | Samsung's AMD-based GPU | 10 |
 | Galaxy A16 5G | Android 15 | Chrome | Mali-G68 MP2 or Mali-G57 MC2, 4 to 8 GB | WebGPU or compatibility mode | A low-end Mali with little memory | 15 |
 | Pixel 7 | Android 13 | Chrome | Mali-G710 | WebGPU, compatibility mode, WebGL2 | The oldest Pixel that null3D tests | 15 |
-| Galaxy Tab S11 | Android 16 | Chrome | Immortalis-G925 | WebGPU, compatibility mode, WebGL2 | An Android tablet with ARM's largest GPU | 15 |
-| Galaxy Tab S8 | Android 12 | Chrome | Adreno 730 | WebGPU, compatibility mode, WebGL2 | The mid-range Android tablet, the nearest to the Galaxy Tab S9 FE that Automate lacks; the owner accepted mid-range Android tablets at Low, though slow | 12 |
+| Galaxy Tab S12+ | Android 17 | Chrome | Mali-G1-Ultra MC12 | WebGPU, compatibility mode, WebGL2 | The newest large Android tablet. It stands in for the Galaxy Tab S11, which TestMu lacks | 15 |
+| Galaxy Tab S9 | Android 14 | Chrome | Adreno 740 | WebGPU, compatibility mode, WebGL2 | The nearest to the mid-range Galaxy Tab S9 FE, which TestMu lacks; the owner accepted mid-range Android tablets at Low, though slow | 12 |
+| Oppo A96 | Android 11 | Chrome | Adreno 610 | Compatibility mode, WebGL2 | A phone with compatibility mode only, on a real OpenGL ES driver | 12 |
 | Pixel 11 | Android 17 | Chrome | PowerVR CXTP-48-1536 | Not known yet | The newest Pixel GPU, which Chrome's WebGPU list does not name | 15 |
-| Windows 11 | Windows 11 | Edge, newest | None on BrowserStack | As Chrome in tier A | The default Windows browser | 12 |
-| Windows 11 | Windows 11 | Firefox, newest | None on BrowserStack | WebGPU and WebGL2 with a GPU | Firefox's own WebGPU code on Windows. Not on Automate: without a GPU it gives no WebGL2 either | 12 |
-| macOS Sequoia | macOS 15 | Safari 18.4 | Not published | WebGL2 | Desktop Safari without WebGPU | 8 |
+| Windows 11 | Windows 11 | Edge, newest | None on TestMu | As Chrome in tier A | The default Windows browser | 12 |
+| Windows 11 | Windows 11 | Firefox, newest | None on TestMu | WebGPU and WebGL2 with a GPU | Firefox's own WebGPU code on Windows. Not in the cloud list: a machine without a GPU tests nothing there that Chrome's run does not | 12 |
+| macOS Sequoia | macOS 15 | Safari 18.5 | Not published | WebGL2 | Desktop Safari without WebGPU | 8 |
 | macOS Tahoe | macOS 26 | Safari 26.4 | Not published | WebGPU, compatibility mode, WebGL2 | Desktop Safari 26, which CI's Safari on GitHub's Mac ran until its 28 October image moved to Safari 27.2. The memory checks of CI's Safari can be run here without a Mac | 8 |
 
-- The Galaxy S24 ships with Exynos and Xclipse in most regions, and with Snapdragon and Adreno in the US, China and Japan. If its GPU cell names Adreno, run the Galaxy S26 or the Galaxy S22 instead, which split the same way.
-- Pass `--allow-no-webgpu` on the iPhone 14, the Galaxy S24, Firefox, the Galaxy A16 5G, the Pixel 11, Edge on Windows, Safari 18.4 and Safari 26.4.
+- The Galaxy S24 ships with Exynos and Xclipse in most regions, and with Snapdragon and Adreno in the US, China and Japan. On TestMu, the one on Android 14 was the Xclipse model (SM-S921B), and the one on Android 16 the Adreno model (SM-S921E). So the tier asks for Android 14. If a run's GPU cell names Adreno, run the Galaxy S24+ on Android 14 instead.
+- TestMu has no Galaxy A16 5G, and no other phone with a low-end Mali GPU that is young enough. That row waits for a device of the team's own.
+- Pass `--allow-no-webgpu` on the iPhone 14, the Galaxy S24, the Oppo A96, the Galaxy A16 5G, the Pixel 11, Edge on Windows, Safari 18.5 and Safari 26.4.
 - On the newest iPads, the owner also wants a short bench run at the Medium and High presets. It shows whether newer iPads hold the presets that the team's iPad cannot hold when warm. Run it after the smoke plan passes, and read its timings as a rough guide.
 
 ### Tier C: once
@@ -1044,7 +1025,7 @@ Tier C covers the oldest browsers: the WebGL2 path in a Firefox without WebGPU, 
 
 - Where the engine should draw, run the smoke plan with `--allow-no-webgpu`.
 - Where it should fail, run only the pages that start the engine, with no skip flags: `--plan smoke --only capabilities,restarts-pipelined,restarts-single-threaded`. Each page must fail at once with the error in the table, not wait until its time limit.
-- An old browser may not run the runner page itself. Then open `https://bs-local.com:3001/tests/pages/engine.html` directly. The page prints its result, with the error, on screen. If the screen stays blank, read the console in BrowserStack's developer tools. Record what you saw by hand.
+- An old browser may not run the runner page itself. Then open `https://localhost.lambdatest.com:3001/tests/pages/engine.html` directly. The page prints its result, with the error, on screen. If the screen stays blank, read the console in the session's developer tools. Record what you saw by hand.
 
 ### Other devices
 
@@ -1056,67 +1037,84 @@ Swap these in when a device of a tier is busy, or to widen the cover from one mi
 - Xclipse: Galaxy S26 (Xclipse 960 outside the US, China and Japan) and Galaxy S22 (Xclipse 920 in Europe).
 - Desktops: Chrome on Windows 10, and Chrome and Firefox on macOS Tahoe.
 
-## BrowserStack Automate
+## TestMu's device cloud
 
-[BrowserStack Automate](https://www.browserstack.com/automate) runs the tiers with nobody at the browser. `bun run devices:cloud` opens a session on each device of a tier, through BrowserStack Local. The device runner then drives the runner page there, as it drives a page on the local network.
+`bun run devices:cloud` runs the tiers on TestMu with nobody at the browser. It opens a tunnel from TestMu's devices to this computer, and a session on each device. The device runner then drives the runner page there, as it drives a page on the local network.
 
-- Automate is not a lasting subscription, so nothing in CI or in nightly runs depends on it.
-- When it lapses, the command stops at its first check, because BrowserStack refuses the account. The manual steps of [BrowserStack Live](#browserstack-live) still work then, with the same tiers and runner names.
-- Cloud timings are only a rough guide, as in Live.
+- One account covers the web runs here and the native apps' runs.
 - A run needs no go-ahead from the owner, by the owner's ruling ([D-178](decisions/D-178-process-rulings.md)). Start it when a tier or a check needs it. Runs still happen by hand or on a helper's request, never on a timer.
+
+### Set up a computer
+
+The tunnel script runs on macOS only. Do these steps once.
+
+1. Keep the username in `~/.testmu-user` and the access key in `~/.testmu`. Give both files `chmod 600`. Never paste the key into a chat, a log or a commit. The command sends them only in a request header, and the tunnel script hands them to the tunnel program through a pipe. So no command line shows them.
+2. Make the folder `~/.testmu-tunnel`. Download TestMu's tunnel program for macOS from `https://downloads.lambdatest.com/tunnel/v3/mac/64bit/LT_Mac.zip`, and unpack `LT` into that folder.
+3. Check its signature with `codesign -dv --verbose=2 LT`. It must print `Authority=Developer ID Application: Asad Khan (ZXLGB4669T)`.
+4. In the folder, run `shasum -a 256 LT > LT.sha256`. The script refuses a program whose sum has changed.
+5. In each checkout that runs devices, run `bun run dev-cert`. The dev server needs the certificate, which git does not keep. Without it the run stops at `error: the server did not answer at https://localhost:<port>/tests/pages/index.html`, and the dev server names the missing folder.
 
 ### Run a tier
 
-1. Keep the username in `~/.browserstack-user` and the access key in `~/.browserstack`. Give both files `chmod 600`. The command sends them only in a request header, and never prints them.
-2. Start BrowserStack Local and the HTTPS dev server from a checkout of main, as steps 1 to 4 of [Set up a session](#set-up-a-session) say.
-3. From the same checkout, check the account and the devices: `NULL3D_PORT=3000 bun run devices:cloud --tier A --check`.
-4. Run the tier: `NULL3D_PORT=3000 bun run devices:cloud --tier A`.
-5. Add the run files that the runner prints to [the record of tested devices](tested-devices.md). A new folder's Where fact says BrowserStack Automate.
+1. From a checkout of main, check the account and the devices: `NULL3D_PORT=3000 bun run devices:cloud --tier A --check`.
+2. Run the tier: `NULL3D_PORT=3000 bun run devices:cloud --tier A`. The command starts the dev server and the tunnel, and ends both.
+3. Add the run files that the runner prints to [the record of tested devices](tested-devices.md). A new folder's Where fact says TestMu automation. Fill the GPU fact from the tiers' tables where the browser hides the GPU.
 
-- `--tier B` or `--tier A,B` picks other tiers. `--only bsiphone17-safari,bspixel10-chrome` picks runners from any tier.
+- Each runner is named `tm<device>-<browser>`, such as `tmiphone17-safari` or `tmwin11-edge`. Runs on BrowserStack have names that start with `bs`.
+- `--tier B` or `--tier A,B` picks other tiers. `--only tmiphone17-safari,tmpixel10-chrome` picks runners from any tier.
 - A fresh worktree holds no built engine package. Its pages then stop with E1406, because the browser cannot download the engine's WebAssembly. Copy the engine's build from a built checkout at the same commit, or run `bun run build` there, before the run.
-- `--part 2/3` runs only the second of three parts of the picked devices, in the list's order. Each part is a run of its own, with its own build on the dashboard. With one session at a time, tier A's 10 devices take about 2 hours, so run them as `--part 1/3`, `--part 2/3` and `--part 3/3`. The three parts take about 25, 18 and 47 minutes.
-- `--plan` picks the plan, which is `smoke` by default. `--parallel 2` opens at most two sessions at once.
-- Options after `--` go to the device runner as they are. For example, `bun run devices:cloud --only bspixel10-chrome -- --only capabilities` runs one page on one device.
-- Ctrl-C ends every open session before the command exits. So does a stop sent to the command's own process, such as `pkill -INT -f tests/devices-cloud.ts`.
+- `--part 2/3` runs only the second of three parts of the picked devices, in the list's order. Each part is a run of its own, with its own build on the dashboard.
+- `--plan` picks the plan, which is `smoke` by default.
+- The account runs one real phone at a time, for web runs and app runs together, and two desktops. TestMu shows separate limits for the two kinds, but its sessions never overlapped. So do not start an app run while a web run holds the phone. The command opens one session at a time, unless `--parallel 2` asks for more.
+- TestMu cuts a request that waits about a minute for a phone. The runner then asks again, up to 5 times.
+- Options after `--` go to the device runner as they are. For example, `bun run devices:cloud --only tmpixel10-chrome -- --only capabilities` runs one page on one device.
+- The tunnel uses the ports 19090 and 19091, so a computer runs one such command at a time.
+- Another tool can use the tunnel too: `tools/testmu-tunnel.sh ~/.testmu-tunnel <port> <command>` opens it for the time of one command, which finds the tunnel's name in `TUNNEL_NAME`.
 
 #### Stop a run
 
-The device runner holds the sessions, and the command passes each stop signal on to it. A stop then ends the open session before the command exits, and no further run starts.
+The device runner holds the sessions. The command and the tunnel script pass each stop signal on to it. A stop then ends the open session, then the tunnel, and no further run starts.
 
-- Send the stop to the command's own process. A stop sent only to a process above it, such as `bun run`, a shell or the load limiter, may not reach it.
-- Wait until the session's line has printed before you stop a run. A session that is still opening is not yet the runner's to end. It then holds the plan's only session until Automate's idle limit ends it.
+- Send the stop to the command's own process, such as `pkill -INT -f tests/devices-cloud.ts`. Ctrl-C does the same. A stop sent only to a process above it, such as `bun run`, a shell or the load limiter, may not reach it.
+- Wait until the session's line has printed before you stop a run. A session that is still opening is not yet the runner's to end. It then holds the account's only phone until the idle limit ends it.
 - A stopped command exits with code 130. A queue that runs cloud jobs one after another must count that code as a job to run again. A queue that counts it as finished never runs the job again.
 
 ### What the command does
 
-1. It reads the account's plan from BrowserStack's REST API, and opens at most as many sessions at once as the plan has free.
-2. It looks for each device in Automate's list of devices and browsers. When one is missing, it stops before any session opens, and names the nearest devices in the list.
-3. It splits the devices into two runs of the device runner: first the devices whose core WebGPU must work, then the ones that run with `--allow-no-webgpu`.
-4. Each run gives the device runner `--cloud` with the runner names, `--parallel` and the build name. Each runner's turn opens a session, which loads the runner page that waits at `https://bs-local.com:3001`. The page starts the run when its turn comes.
-5. Every 30 seconds, the runner reads the page's status line through the session, and prints it when it changes. A session ends after 300 seconds without a command, the longest idle time that Automate allows. So these reads also keep the session open.
-6. The session ends with the runner's turn. That happens when the page finishes, or a guard ends its turn: the page got no frames, or the browser keeps refusing memory. It also happens when the page goes quiet, does not start within 3 minutes, or loses its session.
-7. After the run, it marks each session passed or failed with the runner's summary line, and prints each session's link on BrowserStack's dashboard. Each session records video and the browser's console. Each session also turns on interactive debugging, so a person can take over the device from the dashboard while it runs. The owner asked for this.
+1. It opens the tunnel, and runs itself again inside it.
+2. It reads the account's use from TestMu's REST API, and stops when no session is free.
+3. It looks for each device in TestMu's lists of devices and browsers. When one is missing, it stops before any session opens, and names the nearest devices in the lists.
+4. It splits the devices into two runs of the device runner: first the devices whose core WebGPU must work, then the ones that run with `--allow-no-webgpu`.
+5. Each run gives the device runner `--cloud` with the runner names, `--parallel` and the build name. Each runner's turn opens a session, which loads the runner page that waits at `https://localhost.lambdatest.com:3001`. The page starts the run when its turn comes.
+6. Every 30 seconds, the runner reads the page's status line through the session, and prints it when it changes. A session ends after 300 seconds without a command, so these reads also keep it open.
+7. The session ends with the runner's turn. That happens when the page finishes, or a guard ends its turn: the page got no frames, or the browser keeps refusing memory. It also happens when the page goes quiet, does not start within 3 minutes, or loses its session.
+8. After the run, it marks each session passed or failed with the runner's summary line, and prints each session's link on TestMu's dashboard. Each session records video.
 
-- A command that is killed with no chance to clean up leaves its sessions open. BrowserStack ends them after 5 minutes without a command.
-- A session that stopped answering still gets the command that ends it. BrowserStack can time out a session's reads but keep the session open. Such a session holds the plan's only parallel session until someone ends it by hand.
-- Automate ends any session after 2 hours. A full smoke plan no longer fits in that time: run the pages that define a class with `--only`, or split the plan with the device runner's `--shard`.
-- Each 30-second read of the page's status may wait up to 2 minutes for an answer. Safari on an iPhone can leave one read unanswered while a page compiles its shaders, and the page still finishes its run. So only 3 unanswered reads in a row count the session as lost. A read whose script ran out of time counts as unanswered too. Chrome on the Pixel 9 and the Galaxy Tab A9+ answers the read with BrowserStack's `script timeout` while the shaders page compiles. A runner that took one such answer as a lost session would skip 127 of each device's 129 pages.
-- The device runner's `--network-logs`, given after `--`, makes Automate keep each session's network log, with each request's timing. The log comes from BrowserStack's own proxy, which changes how the browser treats the certificate and its cache. Use it to look at timings, not to count what the browser fetched.
-- The device runner can open cloud sessions without the command too: `NULL3D_PORT=3000 bun tests/real-browsers.ts --plan smoke --cloud bspixel10-chrome`. It then opens one session at a time.
+- A command that is killed with no chance to clean up leaves its session open. TestMu ends it after 5 minutes without a command.
+- A session that stopped answering still gets the command that ends it, because the cloud can keep such a session open. It would hold the account's only phone.
+- Each 30-second read of the page's status may wait up to 2 minutes for an answer. Safari on an iPhone can leave one read unanswered while a page compiles its shaders, and the page still finishes its run. So only 3 unanswered reads in a row count the session as lost. A read whose script ran out of time counts as unanswered too. Chrome on the Pixel 9 and the Galaxy Tab A9+ gave such an answer on BrowserStack while the shaders page compiled. A runner that took one such answer as a lost session would skip 127 of each device's 129 pages.
+- The device runner's `--network-logs`, given after `--`, makes TestMu keep each session's network log.
+
+### The tunnel
+
+`tools/testmu-tunnel.sh` runs TestMu's tunnel program in a closed box, for the time of one command.
+
+- Devices reach this computer by the name `localhost.lambdatest.com`, and only that name goes through the tunnel.
+- The program runs in its certificate mode (`mitm`). It answers the devices with a certificate that TestMu's devices trust, and takes the dev server's own certificate itself. So each page is a secure context, and no browser shows a warning. Without this mode, Safari on iOS shows "Safari can't open the page", and Chrome stops at a privacy warning.
+- The sandbox lets the program reach this computer's page server and look up names. Its only way out is a small proxy, `tools/testmu-gate.ts`, which passes connections to names under `lambdatest.com` on port 443. The script ends the program when it listens on more than its own port of the loopback, or reaches for the local network.
 
 The code is in these files:
 
-- `tests/devices-cloud.ts`: the command. It picks the devices, checks them and the plan, and starts the device runner.
-- `tests/lib/browserstack-devices.ts`: the devices of tiers A and B, with BrowserStack's names. Edit it when Automate's list changes.
-- `tests/lib/browserstack.ts`: the credentials, each session's capabilities, and the REST calls.
+- `tests/devices-cloud.ts`: the command. It picks the devices, checks them and the account, and starts the device runner inside the tunnel.
+- `tests/lib/cloud-devices.ts`: the devices of tiers A and B, with TestMu's names. Edit it when TestMu's lists change.
+- `tests/lib/testmu.ts`: the credentials, each session's capabilities, and the REST calls.
 - `tests/lib/cloud-sessions.ts`: the sessions' lifecycle. `tests/lib/webdriver.ts`: a small client for the W3C WebDriver protocol, so no WebDriver package is needed.
 
 ### A native prompt that holds the page
 
-Chrome on Android can ask "bs-local.com:7501 wants to access other apps and services on this device", with Allow and Block. This is Chrome's Local Network Access prompt. It shows on the device's own screen, outside the page, so the page cannot see it or answer it. In Automate nobody else answers it either.
+Chrome on Android can ask "<site> wants to access other apps and services on this device", with Allow and Block. This is Chrome's Local Network Access prompt. It shows on the device's own screen, outside the page, so the page cannot see it or answer it. In a cloud session nobody else answers it either. BrowserStack's devices showed it, and TestMu's tunnel gives the page a public address, which may keep it away. The runner looks for it all the same.
 
-- The prompt can show on the cloud Galaxy Tab A9 Plus after the runner page reloads itself, and stay for over 20 minutes. Pages still run behind it. In one run, the shaders pages after a tap on Allow ran 0.35 s per GLSL program, against about 0.49 s behind the prompt. One run cannot say whether the prompt slowed them.
+- The prompt could show on BrowserStack's Galaxy Tab A9 Plus after the runner page reloads itself, and stay for over 20 minutes. Pages still run behind it. In one run, the shaders pages after a tap on Allow ran 0.35 s per GLSL program, against about 0.49 s behind the prompt. One run cannot say whether the prompt slowed them.
 - So on Android, the runner looks at the device's own screen through Appium's `NATIVE_APP` context. It looks once after the runner page loads, and then with each 30-second status read. When the prompt shows, it taps Allow, says so in its output, and sends its commands to the page again. The session's summary line says how often the prompt held its pages.
 - Each command to the device's own screen may take 20 s at most (`SCREEN_COMMAND_TIMEOUT_MS` in `tests/lib/webdriver.ts`), so a slow device cannot hold up the status reads.
 - When the prompt has no Allow button, the output says once that the page waits on it. If the runner page then goes quiet or never starts, the output names the prompt as the likely cause. So does the session's summary line.
@@ -1124,7 +1122,9 @@ Chrome on Android can ask "bs-local.com:7501 wants to access other apps and serv
 
 ### Pages through the tunnel
 
-The dev server compresses its answers to every request that does not come from a Mac's loopback by a loopback name. That covers `bs-local.com`, the name by which every cloud device reaches a Mac through the tunnel, and a phone on the local network or a VPN. Without compression, the smoke plan's texture, material and preset pages run out of their 30 seconds on the Galaxy S25 and the Pixel 10. Their GPU work takes about a second.
+The figures here come from runs through BrowserStack's tunnel, where a browser accepted the dev server's certificate as an exception.
+
+The dev server compresses its answers to every request that does not come from a Mac's loopback by a loopback name. That covers `localhost.lambdatest.com`, the name by which every cloud device reaches a Mac through the tunnel, and a phone on the local network or a VPN. Without compression, the smoke plan's texture, material and preset pages run out of their 30 seconds on the Galaxy S25 and the Pixel 10. Their GPU work takes about a second.
 
 - The dev server sends the engine as separate modules. One image page asks for about 115 files in Safari on an iPhone, and 250 to 300 in Chrome on an Android phone. Each engine thread loads its own copies.
 - A cloud device's browser accepts the dev server's certificate as an exception. Chrome and Safari 26 keep no file from such a site in their cache, so they fetch every file again on each page. Safari 26 on the iPhone 17 and Chrome on the Galaxy S25 fetch every file in full, and reuse no file from an earlier page. So does Chromium on a Mac when it accepts the certificate as an exception. Safari 18 on the iPhone 16 keeps its copies: in one run, 2,655 of its 4,834 requests were checks that the file had not changed.
@@ -1138,32 +1138,26 @@ The dev server compresses its answers to every request that does not come from a
 
 These ways were weighed and set aside:
 
-- A longer cache time for tunnel answers. Chrome and Safari 26 keep nothing from the site in their cache, so a cache time changes nothing for them. It would help only Safari 18, which runs the fewest pages, and it would show stale files in a Live session after an edit.
+- A longer cache time for tunnel answers. Chrome and Safari 26 keep nothing from the site in their cache, so a cache time changes nothing for them. It would help only Safari 18, which runs the fewest pages, and it would show stale files in a live session after an edit.
 - A production build. The image page loads its sketch by an address in the query, which a production build cannot follow. The smoke plan also checks the development build.
 - A longer page limit for cloud devices. It hides the cost, and every page of a run pays it.
 - HTTP/2 for the tunnel by default. It would let the browser send every request at once. Safari on an iPad can stall on HTTP/2 while a worker loads its modules, and iOS devices use the tunnel too. A run on other devices can turn it on with `NULL3D_HTTP2=1`.
 
 The code is in `packages/vite-plugin/src/compress.ts`, which also compresses the answers of the preview server. The preview compresses each file when a request first asks for it, at Brotli quality 5. While no request is in flight, it compresses the file again at quality 11, one file at a time, for later visits. On a Mac, quality 11 makes the 2.0 MB core 613 KB in 3.2 s. Quality 5 makes it 717 KB in 32 ms. Compressed files written at build time were set aside. The examples build holds about 1,570 files and 820 MB, so quality 11 on every file would add minutes to each build. Such files would also land in every app's deploy folder, where most hosts ignore them.
 
-### Where Automate differs from Live
+### What cloud runs taught us
 
-These facts come from BrowserStack's Automate docs, read on 3 October 2026: [mobile browsers](https://www.browserstack.com/docs/automate/selenium/deliver-better-mobile-user-exp), [Chromium on iOS](https://www.browserstack.com/docs/automate/selenium/chromium-on-ios), [insecure certificates](https://www.browserstack.com/docs/automate/selenium/accept-insecure-certificates), [capabilities](https://www.browserstack.com/automate/capabilities), [timeouts](https://www.browserstack.com/docs/automate/selenium/timeouts) and the [REST API](https://www.browserstack.com/docs/automate/api-reference/selenium/plan). <!-- outside date -->
+These lessons come from runs on BrowserStack Automate, up to the end of 2026. They name its devices, and its `bs` runner names. Most of them come from the phones and browsers themselves, so expect the same on TestMu.
 
-- Real Android devices offer Chrome, Samsung Internet, Firefox and Edge. Edge sessions record no video.
-- Real Android devices offer one Chrome version, the newest. A session on the Galaxy S25 that asks for an older version, such as "latest-1", 148.0 or 147, opens the newest Chrome. So Samsung Internet stands in for an older Chrome: version 30.0 runs Chromium 143 ([D-76](decisions/D-76-16-bit-cascades.md)).
-- iPhones and iPads offer Safari, and Chromium in place of Chrome. Both draw with WebKit. So tier B's Chrome on the iPhone 17 runs as `bsiphone17-chromium`.
-- Automate's list lacks these devices of the tiers. In tier A, the Galaxy Tab A9 Plus stands in for the Redmi Note 12 4G. Its Adreno 619 is of the same line, but Chrome 152 gives it core WebGPU, so it does not stand in for the Redmi's compatibility mode only: the Moto G71 5G does that. In tier B, nothing stands in for the Galaxy A16 5G: no phone on the list has a low-end Mali GPU and is young enough. Run that row in Live, or on another cloud.
-- No toolbar setting is needed for the dev server's certificate. The capability `acceptInsecureCerts` accepts it in most browsers. In Safari and on iOS, BrowserStack's `acceptSsl` command passes the warning page after each load. Edge on Android ignores the capability, and BrowserStack does not support `acceptSsl` there. Its runner page would then stop at Edge's "Privacy error" page. So after each load there, the runner clicks the warning page's own link on to the page. `certificateScript` in `tests/lib/browserstack.ts` picks the way for each browser.
-- Android Chrome can hold the runner page's requests at its first load, behind its local network prompt. The prompt asks whether the page may access other apps and services on the device. The session finds its Allow button and taps it, and its output says so. On the cloud Galaxy S24 the prompt can show no button, and its first page then fails on the blocked requests. That S24 also has no WebGPU, so the Galaxy S25 can run the S24+'s items in its place.
+- On the cloud Galaxy S24, Chrome's local network prompt can show no button, and its first page then fails on the blocked requests. That S24 also has no WebGPU, so the Galaxy S25 can run the S24+'s items in its place.
 - Samsung Internet on the Galaxy S25 can open the page hidden: 2 of 3 Automate sessions reported the page as hidden right after it loaded. A hidden page gets no animation frames. So the runner page stops at "reading the device", where it measures the display's refresh rate. WebGPU, WebGL2 and the browser's own facts still answer at once. Samsung Internet passes in Live, where a person holds the device.
 - So each session asks the page for an animation frame right after it loads the runner page, and waits 3 seconds for it. Without one, it switches to the page's own window, which brings that tab to the front in Chromium's drivers. If the page still gets no frame within 3 seconds, the session loads the page again and waits once more. The output says which way worked, and what the browser reported each time. When neither works, the runner page stops after 20 seconds without frames. The runner then ends the turn with that reason, as [A page that gets no animation frames](#a-page-that-gets-no-animation-frames) says.
 - Only a frame counts. After the switch to its window, Samsung Internet on the S25 can report the page visible while the page still gets no frames. So a visible report alone does not stop the session from loading the page again.
 - An Android phone's screen can run at 24 to 30 Hz. The pages that limit the time between frames then fail, at 41.7 ms against a limit of 34 ms. The runner also marks every timing figure unreliable. Before you call a frame-rate failure on a cloud device a fault of the engine, read the runner's warning about the refresh rate.
-- A still screen gives such a low reading too. A runner page that measures on a still screen gives 24 Hz on the S24+ over USB. So do engine pages that run under the report, as [A hidden canvas and the display's rate](implementation-notes.md#a-hidden-canvas-and-the-displays-rate) says. A record of 24 to 30 Hz from a cloud phone, such as the cloud Galaxy S24, may show such a fault. It is not always the phone's real rate. To check on the Galaxy S25 and S24: `bun run devices:cloud --only bsgalaxys25-chrome,bsgalaxys24-chrome --plan checks -- --only capabilities,engine-webgl2-pipelined,engine-webgl2-low-latency,engine-webgl2-single-threaded --rounds 3`. Then read `refreshRateHz` in each phone's `device.json`, and each engine page's `refreshHz` and median frame interval.
+- A still screen gives such a low reading too. A runner page that measures on a still screen gives 24 Hz on the S24+ over USB. So do engine pages that run under the report, as [A hidden canvas and the display's rate](implementation-notes.md#a-hidden-canvas-and-the-displays-rate) says. A record of 24 to 30 Hz from a cloud phone, such as BrowserStack's Galaxy S24, may show such a fault. It is not always the phone's real rate. To check on the Galaxy S25 and S24: `bun run devices:cloud --only tmgalaxys25-chrome,tmgalaxys24-chrome --plan checks -- --only capabilities,engine-webgl2-pipelined,engine-webgl2-low-latency,engine-webgl2-single-threaded --rounds 3`. Then read `refreshRateHz` in each phone's `device.json`, and each engine page's `refreshHz` and median frame interval.
 - Cloud frame rates do not compare with real devices. The cloud iPad 10th draws S4 at Low at 22 fps on WebGPU, with its screen at 60 Hz. The page's GPU work takes 12 to 15 ms a frame, yet each frame waits 44 to 60 ms for the GPU. That holds with the session's video on and off. The runs: 20261005-041513-bench with video off, 20261005-041911-bench with video on, and 20261005-042324-bench with WebGL2 forced, at 33 fps. Work outside the page holds the GPU, likely the screen's compositing and the live stream that interactive debugging needs. So a cloud comparison of two commits uses the page's GPU time, measured in turns within one session, and never the frame rate.
-- A cloud timing row states the display's rate first. When a frame interval equals the display's own period, the row says the frame figures are the screen's cap, not the scene's cost. The CPU, triangle and memory figures then carry the evidence. The cloud Galaxy S24's 30 Hz display is the case. Its terrain rows sit at 33.33 ms, but their CPU time, triangles and textures still compare.
-- iOS does not send `localhost` through the tunnel, so every device opens `bs-local.com`. BrowserStack allows every port for current browsers.
-- An iPhone or iPad session names only the major iOS version, such as "iOS 26". Automate cannot ask for a minor version, so each session gets whichever Safari the device runs: on the iPhone 17, Safari 26.2, 26.5 or 26.6. A fault of one Safari release then shows only in the sessions that land on it. Read each session's user agent, and count results by Safari version. The Safari 26.2 shared-memory fault of [D-393](decisions/D-393-thread-memory-size-refresh.md) came up in 3 of 32 iPhone 17 sessions, then in none of 23 more.
+- A cloud timing row states the display's rate first. When a frame interval equals the display's own period, the row says the frame figures are the screen's cap, not the scene's cost. The CPU, triangle and memory figures then carry the evidence. BrowserStack's Galaxy S24, with its 30 Hz display, is the case. Its terrain rows sit at 33.33 ms, but their CPU time, triangles and textures still compare.
+- An iPhone or iPad session names only the major iOS version, such as "iOS 26". The cloud cannot ask for a minor version, so each session gets whichever Safari the device runs: on the iPhone 17, Safari 26.2, 26.5 or 26.6. A fault of one Safari release then shows only in the sessions that land on it. Read each session's user agent, and count results by Safari version. The Safari 26.2 shared-memory fault of [D-393](decisions/D-393-thread-memory-size-refresh.md) came up in 3 of 32 iPhone 17 sessions, then in none of 23 more.
 - On the cloud iPhone 16 (iOS 18), the memory of an engine in a frame that a live page removed does not come back. It stays held whether the engine ran or stopped, and with no worker kept for its canvas. In run 20261006-010201-checks, `frame-restarts-pipelined` started 5 engines in frames with a room of 6, and Safari refused the 6th for 40 s. The room stayed 0 through 31 s of counts, and the next two pages found it at 0 too. Each removed frame got its `pagehide`, and every job worker had left its loop. So the `frame-restarts-*` and `frame-destroyed-restarts-*` checks fail there.
 - Safari opened on a Mac with `open -a` gives that memory back in 12 of 12 frame rounds, and the owner's iPad passes the frame restart checks. Playwright's WebKit keeps it, with or without the engine's canvas reuse. A lead to test: the automation link that Automate and Playwright both drive the browser through keeps removed frames alive. Until that is tested, a frame restart failure on a cloud iPhone says nothing about the engine.
 - The same holds on newer Safari under Automate. In run 20261011-121744-smoke and its reruns, the cloud iPhone 18 Pro (Safari 27.0) and iPad Pro 13 (Safari 26.6.1) failed `frame-destroyed-restarts-pipelined` with E1109, twice each. The room fell from 6 to 0 within 4 to 5 starts in frames, in 99 s. The cloud iPhone 16 (Safari 18.6) failed it the same way.

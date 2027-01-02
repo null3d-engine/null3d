@@ -42,7 +42,7 @@ export function newPartsProblem(
 		...(now.loops > accepted.loops ? [`${now.loops} loops instead of ${accepted.loops}`] : []),
 	];
 	if (more.length === 0) return undefined;
-	return `the plants' shader that cuts out and fades leaves has ${more.join(' and ')}, so an Adreno 619 phone may refuse it and draw no leaves. Run the fading-leaves page on such a phone: bun run devices:cloud --only bsgalaxytaba9plus-chrome --plan fading-leaves. When the page says "accepted", write its run and its counts into ACCEPTED_LEAVES in tests/lib/fading-leaves.ts. The text has ${now.characters} characters, and the accepted one ${accepted.characters}`;
+	return `the plants' shader that cuts out and fades leaves has ${more.join(' and ')}, so an Adreno 619 phone may refuse it and draw no leaves. Run the fading-leaves page on such a phone: bun run devices:cloud --only tmgalaxytaba9plus-chrome --plan fading-leaves. When the page says "accepted", write its run and its counts into ACCEPTED_LEAVES in tests/lib/fading-leaves.ts. The text has ${now.characters} characters, and the accepted one ${accepted.characters}`;
 }
 
 /** One build of the shader as the engine asked the driver for it. */

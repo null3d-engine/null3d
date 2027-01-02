@@ -66,8 +66,10 @@ export default defineSketch(async ({ scene, materials, geometry, page, post, qua
 			added.setVisible(true);
 			// The lowest tier turns WebGL2's prepass setting off (D-382). The check counts the
 			// prepass from the setting the engine holds, and from where the screen texture reads
-			// depth, which draws the prepass whatever the setting says.
-			page.post('warmed', { depthPrepass: quality.settings.depthPrepass });
+			// depth, which draws the prepass whatever the setting says. It counts GPU occlusion
+			// culling from the setting too, which phones and tablets keep off.
+			const { depthPrepass, gpuOcclusion } = quality.settings;
+			page.post('warmed', { depthPrepass, gpuOcclusion });
 		});
 	});
 });

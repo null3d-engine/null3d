@@ -32,6 +32,8 @@ export interface WarmUpResult {
 	 * the prepass wherever it reads depth, whatever the setting says.
 	 */
 	depthPrepass?: boolean;
+	/** The GPU occlusion culling setting, which phones and tablets keep off at every preset (D-22). */
+	gpuOcclusion?: boolean;
 	/** Pipelines built after that. */
 	afterPipelines: number;
 	/** Pixels of the added object's color in the capture. */
@@ -66,8 +68,8 @@ export interface WarmUpResult {
  * A WebGPU device that draws directly culls on the CPU: it builds no culling pipeline, and the
  * engine turns GPU occlusion culling off for it, which the High and Ultra presets otherwise add
  * seven pipelines for. Its first frame therefore builds 11 pipelines at Low and Medium and 21 at
- * High and Ultra. The indirect count at High is 32 on a desktop GPU, whose device kind allows GPU
- * occlusion culling; a phone or tablet keeps that off at High, so it builds 25, and a direct device
+ * High and Ultra. The indirect count at High is 29 on a desktop GPU, whose device kind allows GPU
+ * occlusion culling; a phone or tablet keeps that off at High, so it builds 22, and a direct device
  * builds 21 either way. Safari 26 on an Apple GPU takes the direct path: its first frame builds 21
  * at High and 11 at Medium.
  */
@@ -82,6 +84,8 @@ const FIRST_FRAME_PIPELINES: Readonly<Record<string, Readonly<Record<string, num
 	webgpu: { low: 12, medium: 12, high: 29, ultra: 29 },
 	'webgpu-compat': { low: 12, medium: 12, high: 12, ultra: 12 },
 };
+/** The pipelines that GPU occlusion culling adds to the first frame from High up. */
+const OCCLUSION_PIPELINES = 7;
 /** Pixels the added quad covers at the least, in the page's 320 x 180 capture. */
 const ADDED_PIXELS = 100;
 /** True at High and Ultra. */
@@ -122,6 +126,10 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 	const counts: Readonly<Record<string, number>> = direct
 		? DIRECT_FIRST_FRAME_PIPELINES
 		: (FIRST_FRAME_PIPELINES[tier] ?? {});
+	// GPU occlusion culling draws on WebGPU from High up, where its setting is on and the GPU culls.
+	// A page that reports no setting holds a desktop's.
+	const occludes = (preset: string) =>
+		tier === 'webgpu' && highUp(preset) && !direct && result.gpuOcclusion !== false;
 	const tableName = direct ? 'the direct path' : tier;
 	const known = (preset: string | null): string | null =>
 		preset !== null && preset in counts ? preset : null;
@@ -139,7 +147,10 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 		// The direct WebGPU table already leaves that pipeline out.
 		const expected =
 			(counts[firstFramePreset] as number) -
-			(result.directDraws === true && tier !== 'webgpu' ? 1 : 0);
+			(result.directDraws === true && tier !== 'webgpu' ? 1 : 0) -
+			(!direct && tier === 'webgpu' && highUp(firstFramePreset) && !occludes(firstFramePreset)
+				? OCCLUSION_PIPELINES
+				: 0);
 		// A slow device can drop the render scale before the first frame ends, which builds the final
 		// pass's 8-bit variant beside its full-precision one: the count may hold one more.
 		if (result.firstFramePipelines !== expected && result.firstFramePipelines !== expected + 1)
@@ -155,11 +166,9 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 		// no setting holds its path's: on for WebGL2, off for the other paths.
 		const setting = result.depthPrepass ?? tier === 'webgl2';
 		const drawsPrepass = setting || screenReadsDepth(tier, playPreset);
-		// GPU occlusion culling, which WebGPU draws from High up, builds the quad a depth pipeline
-		// for the occluders' pass too, with or without the prepass. A device that draws directly
-		// culls on the CPU, so it builds no such pipeline.
-		const occludes = tier === 'webgpu' && highUp(playPreset) && !direct;
-		const perObject = 1 + (drawsPrepass ? 1 : 0) + (occludes ? 1 : 0);
+		// GPU occlusion culling builds the quad a depth pipeline for the occluders' pass too, with or
+		// without the prepass.
+		const perObject = 1 + (drawsPrepass ? 1 : 0) + (occludes(playPreset) ? 1 : 0);
 		// A preset that steps down during play can change the render scale, which builds the final
 		// pass's 8-bit variant beside its full-precision one: only that case may hold one more.
 		const stepping = result.firstFramePreset !== result.playPreset;

@@ -94,7 +94,7 @@ which is 72 to 76% of the passes' medians added up and close to the whole frame'
 second step's pass holds the rest, and that is where the gap sits. This reading cannot divide that
 time between the upscale's shading and the wait that ends the frame. The last pass is the one whose
 completion the engine times as the frame's end. On a cloud session, work outside the page holds the
-GPU ([Device sessions](../devices.md#where-automate-differs-from-live)). The price is recorded as
+GPU ([Device sessions](../devices.md#what-cloud-runs-taught-us)). The price is recorded as
 "the second step's pass, 20 to 35 ms at 0.75 scale on this cloud session". An iPad that is not
 streamed is needed to split it. Nothing in this reading calls for a change to the pass.
 

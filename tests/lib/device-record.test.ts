@@ -234,7 +234,7 @@ describe("the run's entry for the record of tested devices", () => {
 		]);
 	});
 
-	it('names a Windows PC, its Windows release, its GPU and BrowserStack', () => {
+	it('names a Windows PC, its Windows release, its GPU and TestMu', () => {
 		const windows = (platformVersion: string): DeviceFacts => ({
 			userAgent: UA.windowsEdge,
 			userAgentData: hints(
@@ -252,7 +252,7 @@ describe("the run's entry for the record of tested devices", () => {
 			hardwareConcurrency: 16,
 			screen: { width: 1920, height: 1080 },
 			devicePixelRatio: 1,
-			origin: 'https://bs-local.com:3001',
+			origin: 'https://localhost.lambdatest.com:3001',
 		});
 		const row = (device: DeviceFacts) =>
 			cells(
@@ -271,7 +271,7 @@ describe("the run's entry for the record of tested devices", () => {
 			'Edge 154.0.3510.41',
 			'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11); WebGPU adapter: nvidia ampere',
 			'WebGPU, compatibility mode, WebGL2',
-			'BrowserStack Live',
+			'TestMu live session',
 			'smoke 2026-10-04',
 		]);
 		expect(row(windows('10.0.0'))[1]).toBe('Windows 10');

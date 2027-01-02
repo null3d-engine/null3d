@@ -39,5 +39,5 @@ How the data was produced: the coordinator's log, the process table, and `git ls
 - A helper waits for its own jobs inside its turn, through a wait that records each job's process and exit status. When a tool call stops before the job ends, the helper waits on the same job again by name ([Coordinating helper agents](../pull-requests.md#coordinating-helper-agents)).
 - The check-in gives each job to the copy of the repository that it works in. A fresh agent, never the author, tries to disprove a task before its pull request merges ([D-379](D-379-one-pull-request-per-piece-of-work.md)).
 - The coordinator's own test suite checks the waits, the check-in's attribution and the cloud lane. It also runs the helper scripts under both tools, with a stand-in for opencode.
-- [Device sessions](../devices.md#browserstack-automate) says that cloud runs need no go-ahead. Runs still happen by hand or on request, never on a timer or in CI.
+- [Device sessions](../devices.md#testmus-device-cloud) says that cloud runs need no go-ahead. Runs still happen by hand or on request, never on a timer or in CI.
 - [Coordinating helper agents](../pull-requests.md#coordinating-helper-agents) gives the rules for the lanes and the fresh-agent audit.

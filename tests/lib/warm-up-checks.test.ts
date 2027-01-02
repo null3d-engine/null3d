@@ -93,6 +93,20 @@ describe('warmUpProblems', () => {
 		]);
 	});
 
+	it('counts no occlusion culling on a phone, which keeps its setting off', () => {
+		const phone = { ...result(false, 22), gpuOcclusion: false, addedPipelines: 2 };
+		expect(warmUpProblems(phone, 'webgpu')).toEqual([]);
+		// The calibration raised a phone from Low to High after the first frame.
+		const raised = { ...phone, firstFramePreset: 'low', firstFramePipelines: 12 };
+		expect(warmUpProblems(raised, 'webgpu')).toEqual([]);
+		expect(warmUpProblems({ ...phone, addedPipelines: 3 }, 'webgpu')).toEqual([
+			"the added object built 3 pipelines at 'high', not 2",
+		]);
+		expect(warmUpProblems({ ...phone, firstFramePipelines: 29 }, 'webgpu')).toEqual([
+			"the first frame built 29 pipelines at 'high', not 22 or 23",
+		]);
+	});
+
 	it('allows one more pipeline when the preset steps down during play', () => {
 		// The software GPU steps High to Medium; the scale change builds the final pass's 8-bit
 		// variant, so the object's measure holds two where its path builds one.

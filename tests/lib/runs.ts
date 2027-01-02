@@ -293,6 +293,19 @@ export const outOfMemory = (result: ItemResult | undefined): boolean =>
 			result.trail.some((step) => String(step).includes(MEMORY_REFUSED))));
 
 /**
+ * The pages that a turn which ended early for lack of memory leaves to a fresh browser: those with
+ * no result, and those that failed for lack of memory.
+ */
+export const pagesLeft = <Item extends { id: string }>(
+	items: readonly Item[],
+	resultOf: (id: string) => ItemResult | undefined,
+): Item[] =>
+	items.filter(({ id }) => {
+		const result = resultOf(id);
+		return !result || outOfMemory(result);
+	});
+
+/**
  * Whether a runner's browser keeps refusing memory, from whether each of its pages failed for lack
  * of memory, oldest first: enough of the latest pages did that the rest of its turn would fail too.
  */

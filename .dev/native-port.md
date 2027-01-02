@@ -112,7 +112,7 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
 
 - A macOS job builds and tests the iOS simulator app and signs the reference app.
 - A Linux job builds the Android AAR for the three ABIs and runs the emulator.
-- A device job (BrowserStack App Automate) runs the reference app on an iPhone 17 and an S24+.
+- A device job (TestMu AI) runs the reference app on an iPhone 17 and an S24+.
 - The web jobs stay as they are.
 
 ## 5. Host services
@@ -216,7 +216,7 @@ which phones have it and a sensible order.
   versions, JSC vs Hermes.
 - A `platforms/` guide in `.dev/` once the layout is built, and updates to the API and engine docs
   for the native host.
-- CI runners: macOS for iOS, Android SDK and emulator, and the BrowserStack device matrix.
+- CI runners: macOS for iOS, Android SDK and emulator, and TestMu AI's phones.
 - A licence and notices pass for Dawn, JSC and the bundled shaders.
 - The GPU-cost track: resolution scale, pass count, triangle/LOD budget, and a 60 fps target per
   device if the product wants one.

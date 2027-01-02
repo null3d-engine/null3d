@@ -44,6 +44,9 @@ impl Capabilities {
     /// Drawing and blending into color targets of 16-bit floats with one sample: every WebGPU
     /// device, and WebGL2 with `EXT_color_buffer_float` or `EXT_color_buffer_half_float`.
     pub const FLOAT16_TARGETS: Self = Self(1 << 16);
+    /// Compressed texels that a texture array takes only in whole layers of a level. Some OpenGL ES
+    /// drivers refuse a part that starts below the top.
+    pub const WHOLE_COMPRESSED_LAYERS: Self = Self(1 << 17);
     /// Reserved for 64-bit atomics, which only some browsers offer, on some GPUs. The engine does
     /// not use them, so always off.
     pub const ATOMIC64: Self = Self(1 << 32);
