@@ -77,11 +77,11 @@ export async function createGlade(
 	const trees = scatter({
 		...wood,
 		seed: 12,
-		tries: 1500,
+		tries: 900,
 		chance: (x, z) => 0.6 * smoothstep(Math.hypot(x, z), 6, 7.5) * (1 - open(x, z)),
 		size: [0.75, 1.25],
 		sink: 0.1,
-		room: 3.6,
+		room: 7,
 	});
 	const near: Stand[] = [
 		{ x: -3.6, y: -0.1, z: -3.6, yaw: 0.4, size: 0.72 },
@@ -111,13 +111,13 @@ export async function createGlade(
 		scatter({
 			...floor,
 			seed: 4,
-			tries: 1500,
+			tries: 1000,
 			chance: (x, z) =>
 				0.55 * away(x, z, 3.2) * smoothstep(noise.fbm2(x * 0.2, z * 0.2, 3), -0.1, 0.1),
 			size: [0.35, 0.8],
-			room: 0.7,
+			room: 1.0,
 		}),
-		{ tint: ({ yaw }) => (yaw > 2.4 ? [3.2, 0.95, 0.5] : [1.5, 0.95, 0.6]), reach: 40 },
+		{ tint: ({ yaw }) => (yaw > 2.4 ? [3.2, 0.95, 0.5] : [1.5, 0.95, 0.6]), reach: 28 },
 	);
 	flora.stand(
 		'autumn-clump',
@@ -155,11 +155,11 @@ export async function createGlade(
 	const strewn = scatter({
 		...floor,
 		seed: 7,
-		tries: 160,
+		tries: 100,
 		chance: (x, z) => 0.4 * away(x, z, 2.6),
 		size: [0.12, 0.55],
 		sink: 0.3,
-		room: 1.6,
+		room: 2.0,
 	});
 	standRocks(
 		ctx,

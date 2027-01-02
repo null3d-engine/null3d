@@ -17,8 +17,10 @@ const HOUR = 17.72;
 const BRIGHT = 2.5;
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, textures, post, time } = ctx;
+	const { scene, assets, textures, post, time, quality } = ctx;
 	reportLoading(ctx);
+	// Coarser foliage levels and earlier leaf-card thinning keep the wood in a frame's budget.
+	quality.set({ lodThreshold: 4, cardThinning: 24 });
 	const dusk = timeOfDay(HOUR, { heading: 0.5, model: 'physical' });
 	scene.setBackground({ atmosphere: { ...dusk.atmosphere, cloudCoverage: 0.25 } });
 	const skyLight = assets.skyEnvironment();
@@ -30,9 +32,7 @@ export default defineSketch(async (ctx) => {
 	});
 	post.set({
 		exposure: dusk.exposure * BRIGHT,
-		ao: { radius: 0.5 },
 		localExposure: {},
-		bloom: { intensity: 0.3, threshold: 1 },
 		vignette: { intensity: 0.4 },
 	});
 	const target = [-0.9, 1.35, -1.2] as const;
