@@ -110,7 +110,8 @@ ms of a 16.7 ms frame against 12.6 to 23.8 ms).
   the smallest lumps from a single lump's edge and greyed parts of sunlit faces. It also cost about
   half the cloud march. The ambient shares are now constants, 0.8 for the sky's light and 0.7 for
   the ground's: the ambient light falls on every point alike, and the march's own depth shades the
-  folds.
+  folds. With every slice of the store drawn, these two changes leave the picture a few levels
+  brighter; they do not account for the much larger brightening of the earlier build below.
 - **The slider.** The timelapse slider ran from x10 to x600 with a default of x60. It now runs from
   x1 to x300, step 1, with marks at x1, x60, x150 and x300, and keeps its opening of x60.
 
@@ -123,16 +124,19 @@ more than 8 levels and 3.1 per cent by more than 25 levels. The same held frame 
 the same colours as at 100 thousand pixels (mean difference 1.2 levels), so the visible change is
 the softness of the render scale: 419 x 238 on a 1512 x 860 window at High, a render scale of
 0.277. The faces shade smoothly without the grey and blue-grey patches, and the picture is a few
-levels brighter because the ambient shares no longer darken the folds. On the 320 x 180 test
+levels brighter: the ambient shares no longer darken the folds, and the removed lump read no
+longer throws the smallest lumps' shade. Together they account for the shift of about five levels.
+On the 320 x 180 test
 pictures the ten redrawn references move from a mean absolute difference of 1.0 to 5.8 levels per
 picture, with 0.3 to 3.6 per cent of pixels past 25 levels; `demo-sea-of-cloud` moves most, its
 mean red, green and blue higher by 4.7, 5.3 and 5.4 levels.
 
 An earlier build of this change wrote only the first four of the store's 32 slices, so the far
 depth of most cloud heights read zero and the clouds came out far brighter and flatter (mean red,
-green and blue 209.2, 165.7 and 125.2, 75 per cent of pixels past 25 levels). The corrected store
-draws the eight tiles of each row it names, and the pair pictures outside the repository and the
-references come from that build.
+green and blue 209.2, 165.7 and 125.2, 75 per cent of pixels past 25 levels). That fault, not the
+removed lump read, was the larger cause of the bright, flat picture in the first pair. The
+corrected store draws the eight tiles of each row it names, and the pair pictures outside the
+repository and the references come from that build.
 
 ## Decision
 
@@ -192,7 +196,7 @@ references come from that build.
 
 ## Owner ruling
 
-On 2026-01-02 the owner looked at the full-size pair pictures sea-of-cloud-before.png,
+On 2027-01-02 the owner looked at the full-size pair pictures sea-of-cloud-before.png,
 sea-of-cloud-after.png and sea-of-cloud-after-scale1.png in the coordinator's pairs folder
 (`coord/pairs`, kept outside the repository) and accepted the softer High look. <!-- outside date -->
 
