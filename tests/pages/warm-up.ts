@@ -43,13 +43,13 @@ run('warm-up', async () => {
 		settling = await engine.measure(SECONDS);
 	const play = await engine.measure(SECONDS);
 	progress('measured play');
-	/** The depth prepass setting while the object warmed up, as the sketch reported it. */
-	let depthPrepass: boolean | undefined;
+	/** The settings that add pipelines while the object warmed up, as the sketch reported them. */
+	let settings: { depthPrepass?: boolean; gpuOcclusion?: boolean } = {};
 	const warmed = new Promise<void>((resolve) => {
 		const off = engine.onSketchMessage((name, data) => {
 			if (name !== 'warmed') return;
 			off();
-			depthPrepass = (data as { depthPrepass?: boolean } | undefined)?.depthPrepass;
+			settings = (data as typeof settings | undefined) ?? {};
 			resolve();
 		});
 	});
@@ -84,7 +84,8 @@ run('warm-up', async () => {
 		firstFrameDoneMs: settling.load.firstFrameDoneMs,
 		playPipelines: play.pipelines,
 		addedPipelines: added.pipelines,
-		depthPrepass,
+		depthPrepass: settings.depthPrepass,
+		gpuOcclusion: settings.gpuOcclusion,
 		afterPipelines: after.pipelines,
 		magenta,
 		firstFrameSkippedDraws: settling.load.firstFrameSkippedDraws,
