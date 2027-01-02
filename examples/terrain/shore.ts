@@ -57,7 +57,7 @@ export async function dressShore(
 	const groves = (x: number, z: number) =>
 		smoothstep(noise.fbm2(x * 0.02, z * 0.02, 3), 0.02, 0.14);
 
-	// Boulders from the crag, thickest near the shore. Past 200 m the ground may draw a coarser shape,
+	// Boulders from the crag, thickest near the shore. Past 170 m the ground may draw a coarser shape,
 	// over which they would hang.
 	const stones = valley(430, {
 		seed: 5,
@@ -77,7 +77,7 @@ export async function dressShore(
 		ctx,
 		mossyStone(ctx, scans, { top: { scan: 'moss', color: [0.07, 0.085, 0.024], amount: 0.6 } }),
 		stones,
-		{ reach: 200 },
+		{ reach: 170 },
 	);
 	flora.stand(
 		'birch',
@@ -94,6 +94,7 @@ export async function dressShore(
 			sink: 0.1,
 			room: 6,
 		}),
+		{ reach: 210 },
 	);
 	flora.stand(
 		'juniper',
@@ -104,7 +105,7 @@ export async function dressShore(
 			size: [0.4, 0.95],
 			room: 3,
 		}),
-		{ reach: 260 },
+		{ reach: 200 },
 	);
 	const beds = await Promise.all(
 		// Four beds along the camera's circle, so the far ones cost nothing.
@@ -113,7 +114,7 @@ export async function dressShore(
 			return createGrass(ctx, {
 				height: ground,
 				area: { x, z, size: 230 },
-				count: 40_000,
+				count: 32_000,
 				clump: 0.8,
 				seed: 40 + k,
 				where: (px, pz) =>
@@ -128,7 +129,7 @@ export async function dressShore(
 				wind: wind.field,
 				camera,
 				swayDistance: swayDistanceFor(ctx.quality.preset),
-				drawDistance: 80,
+				drawDistance: 70,
 				shadowDistance: 25,
 			});
 		}),

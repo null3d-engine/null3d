@@ -1115,6 +1115,13 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			"A still lake in a 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks. Grass, gravel, rock and snow each carry a normal, a roughness and an occlusion beside their color, all made in code, and blend by a splat map filled from the height and the slope. The cliff maps its rock from the sides, wide patches vary the slopes, and the shore is dark where the water has soaked it. Grass, birches and boulders stand along the shore, and the clouds' shadows cross the hills.",
 		assets: "The birches, the shrubs and the mossy boulders on the shore are the Creek's.",
+		controls: [
+			{ keys: ['Drag'], does: 'Turn the camera around its target' },
+			{ keys: ['Right drag'], does: 'Move the camera over the land' },
+			{ keys: ['Wheel'], does: 'Move the camera closer or farther' },
+			{ keys: ['W', 'A', 'S', 'D'], does: 'Move the camera; with Shift, turn it' },
+			{ keys: ['R', 'F'], does: 'Raise or lower the camera' },
+		],
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		hold: 1,
 		// The software GPU draws the valley's terrain, sky and shadows past Chrome's GPU time limit

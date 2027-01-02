@@ -63,9 +63,23 @@ export default defineSketch(async (ctx) => {
 	const camera = scene.createPerspectiveCamera({ fov: 52, near: 0.3, far: 4000, layers: SEEN });
 	scene.setActiveCamera(camera);
 	const target = vec3.create();
+	/** Poses the camera on its slow circle along the shore, or in the view that a cost page holds. */
+	const circle = (now: number): void => {
+		const t = STILL ? 1.57 : 3.3 + (now + start) * 0.03;
+		const [x, z] = besideLake(t, 13);
+		camera.setPosition(x, ground(x, z) + 2.4, z);
+		const [ahead, aside] = besideLake(t + 0.55, 14);
+		vec3.set(target, ahead, 7, aside);
+		camera.lookAt(ahead, 7, aside);
+	};
 	const view = interact(ctx, camera, {
 		target,
 		...overLand((x, z) => Math.max(ground(x, z), 0), 150, 500),
+		// W, A, S and D move the camera and turn it with Shift, and R and F raise and lower it.
+		keyboard: true,
+		// When the user stops moving the camera, it eases back onto its circle after a few seconds.
+		resumeAfter: 4,
+		script: () => circle(time.now),
 	});
 
 	// The ground: four layers made in code, with the valley choosing which shows.
@@ -77,7 +91,7 @@ export default defineSketch(async (ctx) => {
 		splat: layerWeights,
 		splatResolution: 512,
 		steepFaces: true,
-		error: 10 * quality.settings.lodThreshold,
+		error: 12 * quality.settings.lodThreshold,
 		camera,
 		...(plain
 			? {
@@ -105,16 +119,6 @@ export default defineSketch(async (ctx) => {
 	});
 
 	const wind = await dressShore(ctx, camera);
-
-	/** Poses the camera on its slow circle along the shore, or in the view that a cost page holds. */
-	const circle = (now: number): void => {
-		const t = STILL ? 1.57 : 3.3 + (now + start) * 0.03;
-		const [x, z] = besideLake(t, 13);
-		camera.setPosition(x, ground(x, z) + 2.4, z);
-		const [ahead, aside] = besideLake(t + 0.55, 14);
-		vec3.set(target, ahead, 7, aside);
-		camera.lookAt(ahead, 7, aside);
-	};
 
 	// The first view's ground builds while the setup runs, so the first frame never lacks it.
 	const eye = vec3.create();
