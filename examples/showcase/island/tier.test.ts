@@ -14,8 +14,11 @@ import {
 	islandTierValues,
 	SUN_ANGULAR_SIZE,
 	TIER_CLIFF_STRAY,
+	TIER_TOWN_OBJECTS,
+	TIER_TOWN_PROPS,
 	TIER_WALL_STONES,
 } from './parts';
+import { TIER_PLANTING } from './trees';
 
 describe('the lowest quality tier of the Island', () => {
 	it('clears the air, hardens the sun, lightens the sky and drops the optional work', () => {
@@ -27,6 +30,7 @@ describe('the lowest quality tier of the Island', () => {
 			maxAnisotropy: 2,
 			terrainWetness: false,
 			farShadows: false,
+			terrainCoarse: true,
 			landShadowSteps: 0,
 			bounce: false,
 		});
@@ -41,6 +45,7 @@ describe('the lowest quality tier of the Island', () => {
 			maxAnisotropy: 16,
 			terrainWetness: true,
 			farShadows: true,
+			terrainCoarse: false,
 			landShadowSteps: null,
 			bounce: true,
 		});
@@ -81,6 +86,12 @@ describe('the lowest quality tier of the Island', () => {
 
 	it('leaves the dry walls without their loose stones at a tier start', () => {
 		expect(TIER_WALL_STONES).toBe(false);
+	});
+
+	it('thins the planting to a quarter and leaves the small town props and objects out', () => {
+		expect(TIER_PLANTING).toBe(0.25);
+		expect(TIER_TOWN_PROPS).toBe(false);
+		expect(TIER_TOWN_OBJECTS).toBe(false);
 	});
 
 	it('gives back the current preset’s far sun shadow steps in every order', () => {

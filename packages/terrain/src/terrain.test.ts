@@ -1048,6 +1048,37 @@ describe('a ground with full maps', () => {
 		expect(next('ultra')).toBe(base);
 	});
 
+	test('draws the coarse tier material with one read a layer and neither surface maps nor patches', () => {
+		const coarse = terrain({ maps, variation: true, steepFaces: true, coarse: true });
+		const bits =
+			bit('COARSE') +
+			bit('BAKED_NORMALS') +
+			bit('STEEP_FACES') +
+			bit('NARROW_JOINS') +
+			bit('FEW_READS');
+		expect(features(coarse)).toBe(bits);
+		// No layer hides its repeat, so each layer reads its tile once.
+		const look = (coarse.uniforms.at(-1) as Record<string, number[]>).layerLook?.[0] as number;
+		expect((look >> 16) & 255).toBe(0);
+		// Every preset keeps the coarse reads and sub-ten-bit savings.
+		const next = (preset: string) => {
+			coarse.quality.preset = preset;
+			coarse.ground.update([0, 0, 0]);
+			return coarse.grounds.at(-1)?.[2];
+		};
+		expect(next('low')).toBe(bits);
+		expect(next('medium')).toBe(bits);
+		expect(next('ultra')).toBe(bits);
+		// The ground picture that blends into it carries no patches either.
+		const plain = terrain({ maps, variation: true });
+		const out = [1, 1, 1, 1];
+		const tinted = [1, 1, 1, 1];
+		coarse.ground.ground().tint(1, 2, out);
+		plain.ground.ground().tint(1, 2, tinted);
+		expect(out[0]).toBe(1);
+		expect(tinted[0]).not.toBe(1);
+	});
+
 	test('packs three values of a layer into one number that a float holds', () => {
 		const packed = packBytes(1, 0.5, 0.25);
 		expect(Math.fround(packed)).toBe(packed);

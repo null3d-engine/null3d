@@ -79,6 +79,16 @@ WebGL2 at 10.26 and 138.0 MiB with one layout rebuild against 49. The particle c
 WebGPU drew 4.82 frames a second at 322.7 MiB (0.18 under its floor of 5) and on WebGL2 3.78 at
 367.4 MiB, both with 9 rebuilds. Skyway passed on both paths at 15.41 and 17.12 frames a second.
 
+The owner looked at held full-size WebGL2 pairs of the Island's lowest tier (1600x900, Morning, the
+square's overhead view; the coordinator's pairs folder, kept outside the repository:
+`tablet-island-plants-*`, `tablet-island-props-*`, `tablet-island-terrain-*`,
+`tablet-island-post-*` and `tablet-island-all-after`) and approved all the Island cuts on
+2027-01-02 ("take all the cuts", decision 12). Against the shared before picture, the planting
+thin moves 33.2% of pixels by more than 2 levels and 3.7% by more than 8; the town props and
+objects 0.21% and 0.13%; the coarser ground 20.5% and 5.9%; the local exposure 9.9% and 0.14%;
+all four together 38.2% and 9.5%. On a developer computer's held frame, the all-cuts picture drew
+642 draw calls against 655 before. <!-- outside date -->
+
 Summary: after the first AAA look and the second pass, the Adreno 619 refused the water add-on's
 WebGPU pipeline with E1307 on the Creek and the Island alike, and both scenes drew far under their
 floors. The lowest quality tier now draws a lighter water surface without the loops that read the
@@ -524,6 +534,36 @@ unchanged.
     conservative, so the pixels do not change. On a developer computer the Creek went from 35 rebuilds in 140 frames to none in
     162, with draws and triangles unchanged. Test: `a culling sphere holds births that grow
     within its margin, and follows them past it` in `packages/engine/src/scene/particles.test.ts`.
+12. **All the Island's remaining tier cuts, by the owner's approval.** The Island's WebGPU page
+    spent 113.8 ms of its 191.0 ms frame on the depth prepass (1,078,073 triangles, 1,155 draws),
+    and its WebGL2 page drew 3.78 frames a second with 173 ms of its 217 ms frame in the terrain,
+    the sky and the finishing passes. The owner looked at the held WebGL2 pairs and approved all
+    four cuts ("take all the cuts", 2027-01-02 <!-- outside date -->). At a tier start the Island
+    now:
+    - **Stands a quarter of its planting.** `TIER_PLANTING` is 0.25 (was 0.5), so the tier stands
+      a quarter of the trees, shrubs, undergrowth, turf, weeds, crops, flowers and vines that the
+      preset stands, on the rows that follow the tier as it enters and leaves.
+    - **Leaves the town's small props and objects out.** The coast and rubble stones, the rocks,
+      the boats and the parasols with their loungers (`TIER_TOWN_PROPS`), and the cafes' tables
+      and chairs, the pots and flowers, the lamp posts and the doorstep dressing
+      (`TIER_TOWN_OBJECTS`), draw nothing: their models are not stood and the code-built forms
+      they replace are destroyed. The walls, the houses, the landmarks, the cliffs and the sea
+      stay. The lamp posts' glow is not stood either, so the lowest tier draws no street lamps at
+      night.
+    - **Draws the ground with the coarser material.** `createLand` passes `coarse` to the terrain
+      add-on's mapped material: each layer reads its color map alone, with no hidden repeat, and
+      the ground draws no variation patches and keeps no relief, roughness or occlusion maps. The
+      layer colors, their blend and their heights stay; the ground looks flatter under the light
+      and its tiling repeats more. The ground picture that blends into it carries no patches
+      either. Like the wet band and the far height map, the material is made at creation only.
+    - **Leaves the local exposure's passes out.** The lowest tier's post draws no local exposure
+      (`localExposure: false`), so its light, grid and atlas passes draw nothing; the lens writes
+      its values again when the tier ends. The auto exposure, the ambient occlusion, the vignette
+      and the tone mapping stay.
+    The held pairs measure each look change's pixels on the square's overhead view: the planting
+    thin moves 33.2% of pixels by more than 2 levels (3.7% by more than 8), the props and objects
+    0.21% (0.13%), the coarser ground 20.5% (5.9%), the local exposure 9.9% (0.14%), and all four
+    together 38.2% (9.5%). The plan run of this build is owed.
 
 Rejected:
 
@@ -570,6 +610,14 @@ Rejected:
 - `packages/engine/src/scene/particles.ts` (`BOUNDS_MARGIN` and the kept-sphere test in
   `updateBounds`) and `packages/engine/src/scene/particles.test.ts` (the sphere holds births that
   grow within its margin, follows them past it, and tightens when they shrink).
+- `packages/terrain/src/maps-material.ts` (`coarse`), `terrain-maps.wgsl` (`COARSE`) and
+  `terrain.ts` (`coarse`): the coarser ground material, and `terrain.test.ts` (the coarse
+  material's features, one read a layer, the savings kept at every preset and the patchless
+  ground picture).
+- `examples/showcase/island/land.ts` (`coarse`), `parts.ts` (`terrainCoarse`, `TIER_TOWN_PROPS`,
+  `TIER_TOWN_OBJECTS`), `trees.ts` (`TIER_PLANTING` 0.25), `town.ts` (the props and objects left
+  out at a tier start) and `sketch.ts` (the coarse ground and the local exposure left out in the
+  tier) with `tier.test.ts` (the tier's cuts, the planting share and the two town flags).
 - Tests: `packages/water/src/water.test.ts`, `packages/water/src/cadence.test.ts` (shared state
   grids keep stepping in the tier and owned sea grids stop their solver), `packages/grass/src/grass.test.ts`,
   `examples/lib/tier-wishes.test.ts`, `examples/lib/showcase-effects.test.ts`,

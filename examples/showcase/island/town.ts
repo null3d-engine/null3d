@@ -116,7 +116,13 @@ import {
 	standObjects,
 } from './objects';
 import { atOnce, type Pace } from './pace';
-import { type IslandParts, partsOf, TIER_WALL_STONES } from './parts';
+import {
+	type IslandParts,
+	partsOf,
+	TIER_TOWN_OBJECTS,
+	TIER_TOWN_PROPS,
+	TIER_WALL_STONES,
+} from './parts';
 import {
 	bunkerSpots,
 	CHURCH_AT,
@@ -6281,7 +6287,9 @@ async function settleLandmarks(
 		});
 	}
 	await pace();
-	if (objects) {
+	// The lowest quality tier leaves the small objects out. Their code-built forms go too.
+	const objectsStand = objects !== undefined && (!coarse || TIER_TOWN_OBJECTS);
+	if (objectsStand) {
 		standObjects(ctx, objects, objectPlaces());
 		// Polished marble keeps a little of the plaster scan's mottle, and none of its relief.
 		const marble = scans
@@ -6294,10 +6302,12 @@ async function settleLandmarks(
 		standCafes(ctx, [...squareCafes(), ...quayCafes(underQuayLamp)], marble);
 		for (const batch of kit.furniture) batch.destroy();
 		standGlow(ctx, night, lampPosts(), SCANNED_LANTERN);
-	} else kit.standLampGlow();
+	} else if (!coarse || TIER_TOWN_OBJECTS) kit.standLampGlow();
+	else for (const batch of kit.furniture) batch.destroy();
 	await pace();
 	// Every prop model takes its code-built batch's own rows; a failed form keeps its kit.
-	if (props) {
+	const propsStand = props !== undefined && (!coarse || TIER_TOWN_PROPS);
+	if (propsStand) {
 		const swap = (kitBatch: Form, standings: readonly ModelStanding[]): void => {
 			if (standings.length === 0) return;
 			try {
@@ -6385,6 +6395,16 @@ async function settleLandmarks(
 				),
 				...loungerModels(props, loungerStands(spots, groundHeight)),
 			]);
+	} else if (coarse) {
+		for (const batch of [
+			kit.props.sailboats,
+			kit.props.skiffs,
+			kit.props.stones,
+			kit.props.rubble,
+			kit.props.parasols,
+			kit.props.coast,
+		])
+			batch.destroy();
 	}
 	// What no model replaced stands now.
 	for (const form of kit.forms) form.stand(ctx);

@@ -780,13 +780,17 @@ export default defineSketch(
 			const opened = !(Math.abs(sunny - high) < LENS_STEP);
 			if (opened) {
 				high = sunny;
-				const { low, high: day } = KEPT;
-				post.set({
-					localExposure: {
-						shadows: low.shadows + (day.shadows - low.shadows) * sunny,
-						highlights: low.highlights + (day.highlights - low.highlights) * sunny,
-					},
-				});
+				// The lowest tier draws no local exposure, so it writes none; the tier's end
+				// clears the held value and the next frame writes the look again.
+				if (!tier) {
+					const { low, high: day } = KEPT;
+					post.set({
+						localExposure: {
+							shadows: low.shadows + (day.shadows - low.shadows) * sunny,
+							highlights: low.highlights + (day.highlights - low.highlights) * sunny,
+						},
+					});
+				}
 			}
 			const mean = valueAt(BRIGHTNESS, stage.hours);
 			const low = mean - byLamps(EYE) - valueAt(TWILIGHT, stage.hours);
@@ -892,7 +896,12 @@ export default defineSketch(
 
 		// The island's one wind field: the trees, the lawns and the pools' water read the same air.
 		const wind = createIslandWind(ctx, camera);
-		const land = createLand(ctx, PARTS.farShadows && cuts.farShadows, cuts.terrainWetness);
+		const land = createLand(
+			ctx,
+			PARTS.farShadows && cuts.farShadows,
+			cuts.terrainWetness,
+			cuts.terrainCoarse,
+		);
 		// The ground's first blocks start to build for the first view while the rest of the setup
 		// runs, and the page's loading card waits for them.
 		const first = new Float32Array(6);
@@ -1079,8 +1088,9 @@ export default defineSketch(
 		 * Lightens the island in the lowest quality tier without touching the four presets: the air
 		 * goes clear and the lit shafts leave, the aerial perspective clears, the sun's shadows
 		 * harden, the physical sky gives way to the analytic one, the cloud shade leaves, the far
-		 * shadow cadence thins, far sun shadows stop, the probe grid leaves, the anisotropic filtering
-		 * drops and the water and sea add-ons lighten or pause their state grids. Each cut comes
+		 * shadow cadence thins, far sun shadows stop, the probe grid leaves, the local exposure's
+		 * passes leave, the anisotropic filtering drops and the water and sea add-ons lighten or
+		 * pause their state grids. Each cut comes
 		 * back when the tier ends, apart from the terrain's wet band and far height map, which are
 		 * made only at creation.
 		 */
@@ -1088,6 +1098,10 @@ export default defineSketch(
 			const next = islandTierCuts(tier);
 			stage.setAerialPerspective(next.aerialPerspective);
 			sun.setShadow({ angularSize: next.angularSize });
+			// The tier's finishing passes leave the local exposure out. Its light, grid and atlas
+			// passes draw nothing, and the lens's own values come back when the tier ends.
+			post.set({ localExposure: tier ? false : {} });
+			high = Number.NaN;
 			if (next.bounce) {
 				bounce ??= makeBounce();
 				bounce?.update();

@@ -146,10 +146,10 @@ export const treeShare: PerPreset = (preset) => TREE_SHARE[preset];
 
 /**
  * The share of its preset's planting that the lowest quality tier stands: the tier draws a coarser
- * planting level, half the trees, shrubs, undergrowth, turf, weeds, crops, flowers and vines
- * (D-590). The tier's end gives the preset's own share back.
+ * planting level, a quarter of the trees, shrubs, undergrowth, turf, weeds, crops, flowers and
+ * vines (D-590). The tier's end gives the preset's own share back.
  */
-export const TIER_PLANTING = 0.5;
+export const TIER_PLANTING = 0.25;
 
 /** How many times nearer a tree hands its meshes over to its card in the lowest quality tier. */
 const TIER_HAND_OVER = 2;

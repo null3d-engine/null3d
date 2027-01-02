@@ -62,6 +62,11 @@ export interface IslandTierCuts {
 	readonly terrainWetness: boolean;
 	/** Whether the hills shade past the last shadow cascade when the terrain is made. */
 	readonly farShadows: boolean;
+	/**
+	 * Whether the terrain is made with the coarser tier material: each layer's color alone, with
+	 * no hidden repeat, no variation patches and no relief maps.
+	 */
+	readonly terrainCoarse: boolean;
 	/** The steps of a far sun shadow's ray in the tier, or null for the preset's own. */
 	readonly landShadowSteps: 0 | null;
 	/** Whether the baked probe grid lights the town. */
@@ -73,8 +78,9 @@ export interface IslandTierCuts {
  * analytic sky, far shadow cascades every eighth frame, far sun shadows off, no probe grid, and
  * Low's own anisotropic filtering. The shared stage controls and the scene's switches clear the
  * fog and lit shafts and turn the cloud shade off in the tier. The terrain's wet band and far
- * height map are made only when the terrain is created; the other cuts are live and come back when
- * the tier ends. The sea add-on pauses its own state grid in the tier.
+ * height map and the coarser ground material are made only when the terrain is created; the other
+ * cuts are live and come back when the tier ends. The sea add-on pauses its own state grid in the
+ * tier.
  */
 export function islandTierCuts(tier: boolean): IslandTierCuts {
 	return {
@@ -85,6 +91,7 @@ export function islandTierCuts(tier: boolean): IslandTierCuts {
 		maxAnisotropy: tier ? 2 : 16,
 		terrainWetness: !tier,
 		farShadows: !tier,
+		terrainCoarse: tier,
 		landShadowSteps: tier ? 0 : null,
 		bounce: !tier,
 	};
@@ -132,6 +139,21 @@ export const TIER_CLIFF_STRAY = 1 / 4;
  * copies and the mortar beds under them draw nothing (D-590).
  */
 export const TIER_WALL_STONES = false;
+
+/**
+ * Whether the town's small props stand at a page start in the lowest quality tier: the coast and
+ * rubble stones, the rocks, the harbour boats and the beach parasols with their loungers. The tier
+ * leaves them out, so their models and the code-built forms they replace draw nothing (D-590).
+ */
+export const TIER_TOWN_PROPS = false;
+
+/**
+ * Whether the town's objects stand at a page start in the lowest quality tier: the cafes' tables
+ * and chairs, the square's pots and flowers, the lamp posts and what stands beside each door. The
+ * tier leaves them out, so their models and the code-built furniture they replace draw nothing
+ * (D-590).
+ */
+export const TIER_TOWN_OBJECTS = false;
 
 /**
  * The live settings that the Island's tier writes: the analytic sky, the far shadow cadence, the

@@ -69,6 +69,13 @@ export interface MapsMaterialOptions {
 	steepFaces?: boolean;
 	variation?: TerrainVariation;
 	wetness?: TerrainWetness;
+	/**
+	 * True draws the ground with a coarser material for the lowest quality tier: each layer reads
+	 * its color alone, with no hidden repeat, and the ground drops the variation patches and its
+	 * relief, roughness and occlusion maps. The layer colors, their blend and their heights stay.
+	 * The default is false.
+	 */
+	coarse?: boolean;
 	/** The faces along each side of a block's grid. */
 	quads: number;
 }
@@ -82,6 +89,7 @@ const SURFACES = 4;
 const PATCHES = 8;
 const WET_MAP = 16;
 const WET_BAND = 32;
+const COARSE = 256;
 
 /** The reads that a quality preset saves, in the same bits. */
 const NARROW_JOINS = 64;
@@ -133,15 +141,16 @@ function perLayer(layers: readonly TerrainLayer[], read: (layer: TerrainLayer) =
 
 /**
  * How a layer reads its maps, as one byte: whether it hides the repeat, and how many times wider its
- * far tile is, in quarters. A layer without a far tile holds zero quarters.
+ * far tile is, in quarters. A layer without a far tile holds zero quarters. A coarse material hides
+ * no repeat, so every layer reads its tile once.
  */
-function readsByte(layer: TerrainLayer): number {
+function readsByte(layer: TerrainLayer, coarse: boolean): number {
 	const tile = layer.tile ?? DEFAULT_TILE;
 	const wider =
 		layer.farTile === undefined
 			? 0
 			: Math.round(inRange(layer.farTile / tile, 1.25, 31, 'layer farTile over its tile') * 4);
-	return ((layer.hideRepeat ?? true) ? 128 : 0) + wider;
+	return (!coarse && (layer.hideRepeat ?? true) ? 128 : 0) + wider;
 }
 
 /** A ground's patches with every value set and checked. */
@@ -221,23 +230,30 @@ export function mapsMaterial(
 			`createTerrain() got the wetness.height ${wetness.height}, which is not a finite number.`,
 		);
 	const { band, roughness: wetRoughness } = wetDefaults(wetness ?? {});
+	const coarse = options.coarse === true;
+	// A coarse material reads no surface maps and draws no variation patches, and saves every read
+	// that a preset can save.
+	const surfaces = maps.surface !== undefined && !coarse;
 	const features =
 		(options.bakedNormals ? BAKED_NORMALS : 0) +
 		(options.steepFaces ? STEEP_FACES : 0) +
-		(maps.surface ? SURFACES : 0) +
-		(options.variation ? PATCHES : 0) +
+		(surfaces ? SURFACES : 0) +
+		(options.variation && !coarse ? PATCHES : 0) +
 		(wetness?.at ? WET_MAP : 0) +
-		(wetness?.height !== undefined ? WET_BAND : 0);
+		(wetness?.height !== undefined ? WET_BAND : 0) +
+		(coarse ? COARSE : 0);
+	const savings = (preset: QualityPreset): number =>
+		coarse ? SAVINGS[preset] | FEW_READS | NARROW_JOINS : SAVINGS[preset];
 	let running = ctx.quality.preset;
 	const held: { ground: Four } = {
-		ground: [options.size, options.metalness ?? 0, features + SAVINGS[running], wetRoughness],
+		ground: [options.size, options.metalness ?? 0, features + savings(running), wetRoughness],
 	};
 	const material = ctx.materials.shader({
 		wgsl: mapsShader,
 		textures: {
 			splatMap: options.splat,
 			layerColors: maps.color,
-			...(maps.surface ? { layerSurfaces: maps.surface } : {}),
+			...(surfaces ? { layerSurfaces: maps.surface as Texture } : {}),
 			...(options.groundMap ? { groundMap: options.groundMap } : {}),
 			patchNoise: options.noise,
 		},
@@ -254,7 +270,7 @@ export function mapsMaterial(
 				packBytes(
 					inRange(layer.variation ?? 1, 0, 1, 'layer variation'),
 					inRange(layer.porosity ?? 1, 0, 1, 'layer porosity'),
-					readsByte(layer) / 255,
+					readsByte(layer, coarse) / 255,
 				),
 			),
 			ground: [...held.ground],
@@ -272,7 +288,7 @@ export function mapsMaterial(
 		follow(preset) {
 			if (preset === running) return;
 			running = preset;
-			held.ground[2] = features + SAVINGS[preset];
+			held.ground[2] = features + savings(preset);
 			material.set(held);
 		},
 	};
