@@ -2644,9 +2644,10 @@ describe('the depth plan', () => {
 
 describe('how much of a device a run checks', () => {
 	it('is the whole device only for a whole plan of its test pages', () => {
-		expect(checkExtent({ plan: 'devices' }, false)).toBe('complete');
-		expect(checkExtent({ plan: 'smoke' }, true)).toBe('again');
-		expect(checkExtent({ plan: 'smoke', only: ['uploads'] }, false)).toBe('part');
-		expect(checkExtent({ plan: 'bench' }, false)).toBeUndefined();
+		expect(checkExtent({ plan: 'devices' }, 'first')).toBe('complete');
+		expect(checkExtent({ plan: 'smoke' }, 'again')).toBe('again');
+		expect(checkExtent({ plan: 'smoke' }, 'rest')).toBe('part');
+		expect(checkExtent({ plan: 'smoke', only: ['uploads'] }, 'first')).toBe('part');
+		expect(checkExtent({ plan: 'bench' }, 'first')).toBeUndefined();
 	});
 });

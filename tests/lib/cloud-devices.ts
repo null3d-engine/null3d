@@ -155,7 +155,7 @@ export const CLOUD_DEVICES: readonly CloudDevice[] = [
 		tier: 'B',
 		device: 'Galaxy S24',
 		os: 'android',
-		osVersion: '16',
+		osVersion: '14',
 		browser: 'chrome',
 		allowNoWebgpu: true,
 		model: 'sm-s921b',

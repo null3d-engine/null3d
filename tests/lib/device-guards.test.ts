@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import { MEMORY_REFUSED } from '../pages/lib/room.ts';
 import {
 	type EndedEarly,
+	finishInNewSessions,
 	memoryResetText,
 	noFramesTodo,
+	type PagesLeft,
 	refreshProblem,
 	refreshText,
 	summaryLine,
@@ -23,6 +25,8 @@ import {
 	OOM_WINDOW_PAGES,
 	outOfMemory,
 	type Plan,
+	type PlanItem,
+	pagesLeft,
 	readResult,
 	runName,
 	waitForRunners,
@@ -293,5 +297,58 @@ describe('the refresh rate guard', () => {
 		).toBe(
 			'ipad-safari: 4 passed, 0 skipped, 0 failed; timing figures unreliable: the display ran at 37 Hz (expected 60)',
 		);
+	});
+});
+
+describe('the pages that a cloud browser had no memory left for', () => {
+	const pages = (count: number) =>
+		Array.from({ length: count }, (_, i) => ({ id: `page-${i}` }) as PlanItem<Check>);
+	/** A new session that leaves this many pages, or none, and the failures it counts. */
+	const session = (left: number, failures: number) => ({
+		failures,
+		left: new Map<string, PagesLeft>(
+			left > 0 ? [['tmiphone17-safari', { items: pages(left), failed: 3 }]] : [],
+		),
+	});
+	const finish = async (sessions: ReturnType<typeof session>[]) => {
+		const asked: number[] = [];
+		const result = await finishInNewSessions(
+			'tmiphone17-safari',
+			{ items: pages(12), failed: 3 },
+			async (items) => {
+				asked.push(items.length);
+				return sessions[asked.length - 1] as ReturnType<typeof session>;
+			},
+		);
+		return { asked, failures: result.failures, outcomes: result.outcomes.length };
+	};
+
+	it('are those with no result and those that failed for lack of memory', () => {
+		const results: Record<string, ItemResult> = {
+			'page-0': PASSED,
+			'page-1': E1109,
+			'page-2': OTHER_FAILURE,
+		};
+		expect(pagesLeft(pages(4), (id) => results[id]).map(({ id }) => id)).toEqual([
+			'page-1',
+			'page-3',
+		]);
+	});
+
+	it('run in one new session after another until none is left', async () => {
+		// The last session has one failure of its own, and the three for lack of memory are gone.
+		expect(await finish([session(5, 3), session(0, 1)])).toEqual({
+			asked: [12, 5],
+			failures: -2,
+			outcomes: 2,
+		});
+	});
+
+	it('stop when a new session gets no further, and stay failed', async () => {
+		expect(await finish([session(5, 3), session(5, 3)])).toEqual({
+			asked: [12, 5],
+			failures: 0,
+			outcomes: 2,
+		});
 	});
 });

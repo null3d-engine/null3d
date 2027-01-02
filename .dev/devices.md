@@ -78,6 +78,7 @@ The runner watches each browser's results while a run goes on. Three guards keep
   ipad-safari: the browser keeps refusing the engine's memory (E1109 on 3 of its last 5 pages). Quit and reopen Safari on the iPad, bring the runner page to the front, then run again with --only <the pages left>
   ```
 
+- On a cloud device the runner goes on by itself. It opens a new session, which has a fresh browser, and runs the pages that are left there. It repeats this while each session leaves fewer pages than the one before. Each session has a run folder of its own.
 - The `--only` list holds the pages without a result and the pages that failed for lack of memory. A page of a later round appears under its own id. Give the new run no `--shard`, because the list holds only the pages of the shard that ran.
 - To end the turn, the runner first takes the browser out of the run's turn list. A reloaded runner page then does not start the run again. Next, the runner marks the browser's claim on its results as ended.
 - The dev server then refuses the runner page's next result, and any new claim, with 410. The runner page stops at the end of the page that runs. A runner page that waits on the local network waits for the next run, and a runner page in a Mac app closes its tab.
@@ -928,6 +929,7 @@ The tiers name the phones, tablets and desktops that null3D is tested on, and ho
 These facts come from TestMu's own lists and from sessions on 2 January 2027. <!-- outside date -->
 
 - Android phones and tablets offer Chrome. Samsung Internet, Firefox and Edge are refused there. The owner accepted that loss: those runs are no longer part of a tier.
+- Each iPhone session can get another release of Safari 26, and a run cannot choose it. Safari 26.2 and 26.3 ran out of memory during the smoke plan, 26.2 after 6 or 7 pages. Safari 26.0 and 26.4 each held a part of 18 pages. So an iPhone run can need several sessions ([A browser that keeps refusing memory](#a-browser-that-keeps-refusing-memory)).
 - iPhones and iPads offer Safari. Chrome on iOS is refused. It draws with WebKit as Safari does, so Safari's run covers the engine.
 - The phones and tablets run Android 9 to 18 and iOS 14 to 27. Each name comes with a few system versions, and the data centres in the United States, Europe and Asia each hold devices of their own.
 - The desktops run Windows 7 to 11, and macOS from El Capitan to Golden Gate. Each macOS has one Safari: 18.5 on Sequoia and 26.4 on Tahoe. Old versions of Chrome, Edge and Firefox are on offer too.
@@ -989,7 +991,7 @@ Tier B covers low memory, the other browser engines, more GPU lines and desktop 
 | iPad 10th | iPadOS 27 | Safari | Apple A14, 4 GB | WebGPU, compatibility mode, WebGL2 | WebGPU with little memory | 15 |
 | iPhone 14 | iOS 18 | Safari | Apple A15, 6 GB | WebGL2 | The oldest supported Safari on iPhones, on the oldest iPhone that null3D tests. The owner ruled Safari 17 out ([D-64](decisions/D-64-minimum-browsers.md)) | 10 |
 | iPhone 15 | iOS 26 | Safari | Apple A16, 6 GB | WebGPU, compatibility mode, WebGL2 | WebGPU on an older iPhone | 15 |
-| Galaxy S24 | Android 16 | Chrome | Xclipse 940 or Adreno 750, by region | WebGL2 on Xclipse | Samsung's AMD-based GPU on the newest Android | 10 |
+| Galaxy S24 | Android 14 | Chrome | Xclipse 940 | WebGL2 | Samsung's AMD-based GPU | 10 |
 | Galaxy A16 5G | Android 15 | Chrome | Mali-G68 MP2 or Mali-G57 MC2, 4 to 8 GB | WebGPU or compatibility mode | A low-end Mali with little memory | 15 |
 | Pixel 7 | Android 13 | Chrome | Mali-G710 | WebGPU, compatibility mode, WebGL2 | The oldest Pixel that null3D tests | 15 |
 | Galaxy Tab S12+ | Android 17 | Chrome | Mali-G1-Ultra MC12 | WebGPU, compatibility mode, WebGL2 | The newest large Android tablet. It stands in for the Galaxy Tab S11, which TestMu lacks | 15 |
@@ -1001,7 +1003,7 @@ Tier B covers low memory, the other browser engines, more GPU lines and desktop 
 | macOS Sequoia | macOS 15 | Safari 18.5 | Not published | WebGL2 | Desktop Safari without WebGPU | 8 |
 | macOS Tahoe | macOS 26 | Safari 26.4 | Not published | WebGPU, compatibility mode, WebGL2 | Desktop Safari 26, which CI's Safari on GitHub's Mac ran until its 28 October image moved to Safari 27.2. The memory checks of CI's Safari can be run here without a Mac | 8 |
 
-- The Galaxy S24 ships with Exynos and Xclipse in most regions, and with Snapdragon and Adreno in the US, China and Japan. If its GPU cell names Adreno, run the Galaxy S26 or the Galaxy S22 instead, which split the same way.
+- The Galaxy S24 ships with Exynos and Xclipse in most regions, and with Snapdragon and Adreno in the US, China and Japan. On TestMu, the one on Android 14 was the Xclipse model (SM-S921B), and the one on Android 16 the Adreno model (SM-S921E). So the tier asks for Android 14. If a run's GPU cell names Adreno, run the Galaxy S24+ on Android 14 instead.
 - TestMu has no Galaxy A16 5G, and no other phone with a low-end Mali GPU that is young enough. That row waits for a device of the team's own.
 - Pass `--allow-no-webgpu` on the iPhone 14, the Galaxy S24, the Oppo A96, the Galaxy A16 5G, the Pixel 11, Edge on Windows, Safari 18.5 and Safari 26.4.
 - On the newest iPads, the owner also wants a short bench run at the Medium and High presets. It shows whether newer iPads hold the presets that the team's iPad cannot hold when warm. Run it after the smoke plan passes, and read its timings as a rough guide.
