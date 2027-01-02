@@ -1,8 +1,8 @@
 # D-594: The sea-of-cloud clouds hold still at still and keep 60 frames a second
 
-Status: decided and built. The owner accepted the softer render size at High, and the corrected
-shading awaits the owner's look on the new pair. The SwiftShader pictures await a CI run. Measured
-on an Apple M3 Max in Chrome.
+Status: decided and built. The owner accepted the softer render size at High and approved the
+corrected shading on the new pair. The SwiftShader pictures await a CI run. Measured on an Apple M3
+Max in Chrome.
 
 Summary: The sea-of-cloud demo drew 2.1 frames a second at High on the desktop Mac and showed blocky
 clouds, soft off-colour patches on their faces and shapes that kept changing at still. It now holds
@@ -10,9 +10,10 @@ clouds, soft off-colour patches on their faces and shapes that kept changing at 
 per CSS pixel, the clouds take even shares of the sky's and the ground's light in place of the
 stored cells' shares, and the light store draws one depth march in place of nine. The lower pixel
 budget softens the edges, and the shading stays within a few levels of the old picture (mean red,
-green and blue 144.8, 114.2 and 102.5 against 140.0, 108.8 and 97.1). At still the clouds hold their
-shapes, the Timelapse slider runs x1 to x300, and a history frame that sees only a tick of the sky's
-clock marches every pixel.
+green and blue 144.8, 114.2 and 102.5 against 140.0, 108.8 and 97.1). The owner accepted the softer
+render size and approved the corrected shading. At still the clouds hold their shapes, the Timelapse
+slider runs x1 to x300, and a history frame that sees only a tick of the sky's clock marches every
+pixel.
 
 ## Question
 
@@ -209,7 +210,14 @@ On 2027-01-02 the owner looked at the full-size pair pictures sea-of-cloud-befor
 sea-of-cloud-after.png and sea-of-cloud-after-scale1.png in the coordinator's pairs folder
 (`coord/pairs`, kept outside the repository) and accepted the softer High look. <!-- outside date -->
 
-That ruling covers the render-size softness only. The pictures the owner saw came from a build
+That ruling covers the render-size softness only. The pictures the owner saw then came from a build
 whose light store wrote four slices of 32, which made the clouds far brighter and flatter than the
-shader intends. The pair pictures now come from the corrected store, which keeps the mauve shadows
-and the folds' shape. The corrected shading awaits the owner's look on the new pair.
+shader intends. The pair pictures were then redone from the corrected store, which keeps the mauve
+shadows and the folds' shape, and the owner ruled on them separately.
+
+On 2027-01-02 the owner looked at the corrected pair, sea-of-cloud-before.png,
+sea-of-cloud-after.png, sea-of-cloud-after-scale1.png and their close-up crops in the
+coordinator's pairs folder (kept outside the repository), and said the volumetric clouds look
+good: the corrected shading is approved. Its held frame at High reads mean red, green and blue
+144.8, 114.2 and 102.5 against 140.0, 108.8 and 97.1 before, a mean difference of 6.3 levels; the
+rest of the change is the softer render size at 100 thousand pixels. <!-- outside date -->
