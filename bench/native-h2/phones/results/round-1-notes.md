@@ -1,6 +1,6 @@
 # Wide round 1 phone results
 
-Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack App Automate phones. The 12 rows live in this folder (`bench/native-h2/phones/results/`), with their picture folders beside them; the generated table is `round-1-table.md` in this folder.
+Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack App Automate phones. The 12 rows live in `browserstack/` beside this file (`bench/native-h2/phones/results/browserstack/`), with their picture folders; the generated table is `round-1-table.md` in this folder.
 
 ## Rules, apps and references
 
@@ -9,7 +9,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 
 - **Limits:** unchanged. CI sketch comparison `limits-galaxy-s20-ci.json`; game picture `limits-release-creek.json`. Rules and limits were not changed during the round.
 
-- **Rows and looks:** all 12 look entries were recorded with `table.mjs look` from the reviewer-supplied per-row text quoted below; every look verdict is `same`. Picture and scene pictures are beside the rows in `bench/native-h2/phones/results/<key>/`; the remaining look pictures are named by hash in each row.
+- **Rows and looks:** all 12 look entries were recorded with `table.mjs look` from the reviewer-supplied per-row text quoted below; every look verdict is `same`. Picture and scene pictures are beside the rows in `bench/native-h2/phones/results/browserstack/<key>/`; the remaining look pictures are named by hash in each row.
 
 - **References (old vs new):** the tracked defaults at `30bc9dcaa` still have old core `0ebc8cd5…`; the two updated JSON files placed here are `pixel9-ci-run.json` (`eebb46b0…` → `cf2163cb2b8c2441bbd6e4c03312fea748d396be0925b1e7d65e8aac2e5a1fe8`) and `pixel9-native-creek-run.json` (`61f84079…` → `68ab41309d2b1b1548d6252eb0dba42ceb9660b06c9efd2fa66cf621cbea574f`). Before Biome formatting, the repo-relative rewrite gave `3c5a832ca790f84780110a62f70df9a6e4012b7dbe75fa927764dba17a61c319` and `c8acb7b77818e28ed69235108705b4c64e684000492654703177862f37833a15`. They differ from the raw working-folder records (`875c56a5…`, `7d18cc86…`) only in the 10 path fields plus a trailing newline: `apk.path`, `native.log` and `reference.picture`/`reference.json` are repo-relative working paths (`target/ws10/...`), and the two `native.picture` fields point at the tracked pictures. The old tracked PNG `pixel9-native-creek.png` (`1a9a5029…`) stays as the old-core A0/A1 picture and its existing notes/tests; the round's final-core scene reference picture is the tracked sibling `pixel9-native-creek-34c4e1d92.png` (`f36853f4a7b6d3854399144752aad56e8d4977b7b711fe57c731bd3449fd153d`), matching the new record's `pngSha256`; the new record's `native.picture` is `bench/native-h2/creek-frame/results/pixel9-native-creek-34c4e1d92.png`. The CI reference picture `pixel9-ci.png` is unchanged (`263da045c61549d683d32a0d6e69790e9f66d103ab4f7c850c65aad51163c5e7`), and the CI record's `native.picture` is `bench/native-h2/creek-frame/results/pixel9-ci.png`. The old tracked defaults give rules hash `ab749140…`; with these files the clean `30bc9dcaa` tree gives H3 `03aedd73…`. Editing either JSON changes `rulesHash`.
 
@@ -36,7 +36,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### huawei-nova-11-se — Huawei Nova 11 SE, Android 12.0 (cheap-adreno, target 30 fps)
 
 - **Elapsed:** 00:19:03 to 01:02:06 (43m03s); sound retry 01:03:18 to 01:05:35 (2m17s).
-- **Row:** `bench/native-h2/phones/results/huawei-nova-11-se.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/huawei-nova-11-se.json`.
 
 - **picture** (1.5 min): start FAIL (the first picture took 10247 ms, and at most 10000 may pass); picture PASS
 
@@ -72,7 +72,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### galaxy-tab-a9-plus — Samsung Galaxy Tab A9 Plus, Android 14.0 (cheap-adreno, target 30 fps)
 
 - **Elapsed:** 03:40:36 to 04:03:56 (23m20s), run by the lead under bs-app.
-- **Row:** `bench/native-h2/phones/results/galaxy-tab-a9-plus.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/galaxy-tab-a9-plus.json`.
 
 - **picture** (1.5 min): start PASS; picture PASS
 
@@ -102,7 +102,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### pixel-7 — Google Pixel 7, Android 13.0 (fast-mali, target 60 fps)
 
 - **Elapsed:** 01:18:51 to 02:01:07 (42m16s).
-- **Row:** `bench/native-h2/phones/results/pixel-7.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/pixel-7.json`.
 
 - **picture** (1 min): start PASS; picture PASS
 
@@ -133,7 +133,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### galaxy-tab-s10-plus — Samsung Galaxy Tab S10 Plus, Android 15.0 (fast-mali, target 60 fps)
 
 - **Elapsed:** 02:05:04 to 02:35:11 (30m07s).
-- **Row:** `bench/native-h2/phones/results/galaxy-tab-s10-plus.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/galaxy-tab-s10-plus.json`.
 
 - **picture** (0.9 min): start PASS; picture PASS
 
@@ -163,7 +163,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### pixel-9 — Google Pixel 9, Android 16.0 (fast-mali, target 60 fps)
 
 - **Elapsed:** 02:35:48 to 03:04:36 (28m48s).
-- **Row:** `bench/native-h2/phones/results/pixel-9.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/pixel-9.json`.
 
 - **picture** (1 min): start PASS; picture PASS
 
@@ -193,7 +193,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### galaxy-s23 — Samsung Galaxy S23, Android 13.0 (fast-adreno, target 60 fps)
 
 - **Elapsed:** 03:09:26 to 03:39:20 (29m54s).
-- **Row:** `bench/native-h2/phones/results/galaxy-s23.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/galaxy-s23.json`.
 
 - **picture** (1.1 min): start PASS; picture PASS
 
@@ -224,7 +224,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### galaxy-s24-ultra — Samsung Galaxy S24 Ultra, Android 14.0 (fast-adreno, target 60 fps)
 
 - **Elapsed:** 03:43:57 to 04:25:52 (41m55s).
-- **Row:** `bench/native-h2/phones/results/galaxy-s24-ultra.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/galaxy-s24-ultra.json`.
 
 - **picture** (1 min): start PASS; picture PASS
 
@@ -254,7 +254,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### galaxy-s25 — Samsung Galaxy S25, Android 15.0 (fast-adreno, target 60 fps)
 
 - **Elapsed:** 04:30:02 to 04:57:59 (27m57s).
-- **Row:** `bench/native-h2/phones/results/galaxy-s25.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/galaxy-s25.json`.
 
 - **picture** (0.7 min): start PASS; picture FAIL (refused: 1 tiles past their limits, the worst at 160,128 with 0.098% of pixels and a mean of 1.05)
 
@@ -285,7 +285,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### galaxy-s22 — Samsung Galaxy S22, Android 12.0 (xclipse, target 60 fps)
 
 - **Elapsed:** 05:00:07 to 05:30:59 (30m52s).
-- **Row:** `bench/native-h2/phones/results/galaxy-s22.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/galaxy-s22.json`.
 
 - **picture** (1.2 min): start PASS; picture FAIL (refused: 1 tiles past their limits, the worst at 160,128 with 0.098% of pixels and a mean of 1.24)
 
@@ -318,7 +318,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### galaxy-s24 — Samsung Galaxy S24, Android 16.0 (xclipse, target 60 fps)
 
 - **Elapsed:** 05:32:26 to 05:59:56 (27m30s).
-- **Row:** `bench/native-h2/phones/results/galaxy-s24.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/galaxy-s24.json`.
 
 - **picture** (0.8 min): start PASS; picture FAIL (refused: 1 tiles past their limits, the worst at 160,128 with 0.098% of pixels and a mean of 1.24)
 
@@ -353,7 +353,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### pixel-10 — Google Pixel 10, Android 16.0 (new-powervr, target 60 fps)
 
 - **Elapsed:** 06:17:20 to 06:46:26 (29m06s), run by the lead under bs-app.
-- **Row:** `bench/native-h2/phones/results/pixel-10.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/pixel-10.json`.
 
 - **picture** (1 min): start PASS; picture PASS
 
@@ -387,7 +387,7 @@ Date: 23 December 2026. These are the round-1 results for the 12 BrowserStack Ap
 ### pixel-11 — Google Pixel 11, Android 17.0 (new-powervr, target 60 fps)
 
 - **Elapsed:** 06:46:27 to 07:14:54 (28m27s), run by the lead under bs-app.
-- **Row:** `bench/native-h2/phones/results/pixel-11.json`.
+- **Row:** `bench/native-h2/phones/results/browserstack/pixel-11.json`.
 
 - **picture** (0.9 min): start PASS; picture PASS
 

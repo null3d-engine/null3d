@@ -10,6 +10,7 @@ import { errorText } from '../../../packages/engine/src/host/error-text.ts';
 import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { loadPng } from '../creek-frame/web/page.mjs';
 import { deathIn } from '../runner/lib/app-log.mjs';
+import { appiumPhone } from '../runner/lib/phone-service.mjs';
 import { lockPhone, phonesOf, picturesIn, takePhone } from './phone.mjs';
 import {
 	brokenCopies,
@@ -29,7 +30,6 @@ import {
 	wrongPhone,
 } from './rules.mjs';
 import { takeRun } from './runs.mjs';
-import { appiumPhone } from './services.mjs';
 import {
 	coverage,
 	picturesOf,
@@ -46,7 +46,10 @@ interface Phone {
 	readonly later?: boolean;
 	readonly standsInFor?: string;
 	readonly noBrowser?: string;
+	readonly ageException?: string;
 	readonly key: string;
+	/** The class of the phone, which the table puts beside the phone's own facts. */
+	readonly class: string;
 	readonly service: string;
 	readonly brand: string;
 	readonly firstSold: string;
@@ -383,27 +386,20 @@ describe('every line refuses a broken run', () => {
 	test(
 		'game picture: a phone whose service offers no Chrome uses the Pixel 9 reference',
 		() => {
-			const huawei = phonesOf(table).find(
-				(phone: Phone) => phone.key === 'huawei-nova-11-se',
-			) as Phone;
-			expect(huawei.noBrowser).toBeTruthy();
-			const good = sceneRun();
-			const declared = sceneReference(good, huawei);
-			expect(declared.reference).toBe(good.reference);
-			expect(declared.limits).toBe(good.limits);
-			expect(declared.text).toContain(huawei.noBrowser as string);
-			expect(judgeRun('scene', good, huawei).scene.passed).toBe(true);
-			// A phone with no declared reason still needs its own Chrome picture.
-			const undeclared = { ...huawei, noBrowser: undefined };
-			expect(sceneReference(good, undeclared).problem).toBe(
-				"nobody asked this phone's Chrome for its picture",
-			);
-			expect(judgeRun('scene', good, undeclared).scene.passed).toBe(false);
 			const pixel = phonesOf(table).find((phone: Phone) => phone.key === 'pixel-9') as Phone;
 			expect(pixel.noBrowser).toBeUndefined();
+			const without = { ...pixel, noBrowser: 'the service offers no Chrome on this phone' };
+			const good = sceneRun();
+			const declared = sceneReference(good, without);
+			expect(declared.reference).toBe(good.reference);
+			expect(declared.limits).toBe(good.limits);
+			expect(declared.text).toContain(without.noBrowser);
+			expect(judgeRun('scene', good, without).scene.passed).toBe(true);
+			// A phone with no declared reason still needs its own Chrome picture.
 			expect(sceneReference(good, pixel).problem).toBe(
 				"nobody asked this phone's Chrome for its picture",
 			);
+			expect(judgeRun('scene', good, pixel).scene.passed).toBe(false);
 		},
 		WHOLE_PICTURES_MS,
 	);
@@ -1244,18 +1240,19 @@ describe('the table', () => {
 
 	test('phones whose app the service refuses stay in the count, and their classes stay open', () => {
 		const refusal = 'the service did not take the app file: the web firewall refused the upload';
+		const refused = ['cheap-powervr', 'narrow-powervr'];
 		const rows = round((phone) =>
-			phone.service === 'testmu' ? stopped('upload', refusal) : undefined,
+			refused.includes(phone.class) ? stopped('upload', refusal) : undefined,
 		);
 		const all = coverage(table, rows);
-		expect([all.passing, all.phones]).toEqual([12, 22]);
+		expect([all.passing, all.phones]).toEqual([19, 21]);
 		expect(all.brandShare).toBeNull();
-		for (const id of ['cheap-powervr', 'narrow-powervr'])
+		for (const id of refused)
 			expect(all.openClasses).toContain(
 				table.classes.find((group: { id: string }) => group.id === id).name,
 			);
 		const text = tableOf(table, rows);
-		expect(text).toContain('12 of 22 phones');
+		expect(text).toContain('19 of 21 phones');
 		expect(text).toContain('| app refused by the service |');
 		expect(text).not.toContain('%');
 	});
@@ -1264,15 +1261,15 @@ describe('the table', () => {
 			phone.key === 'galaxy-tab-a9-plus' ? stopped('app') : undefined,
 		);
 		const all = coverage(table, rows);
-		expect([all.passing, all.phones]).toEqual([21, 22]);
+		expect([all.passing, all.phones]).toEqual([20, 21]);
 		expect(all.brandShare).toBeNull();
 		expect(all.brands).not.toContain('Samsung');
 		expect(tableOf(table, rows)).toContain('| app does not install or start |');
 	});
 	test('a phone that never opened stays in the count and keeps the share away', () => {
-		const rows = round((phone) => (phone.key === 'huawei-nova-11-se' ? noPhone(3) : undefined));
+		const rows = round((phone) => (phone.key === 'huawei-p50-pro' ? noPhone(3) : undefined));
 		const all = coverage(table, rows);
-		expect([all.passing, all.phones]).toEqual([21, 22]);
+		expect([all.passing, all.phones]).toEqual([20, 21]);
 		expect(all.brandShare).toBeNull();
 		expect(tableOf(table, rows)).toContain('| not opened by the service |');
 	});
@@ -1390,6 +1387,14 @@ describe('the table', () => {
 		expect(count('2021-12', '2026-12-20')).toBe(1);
 		expect(count('2021-12-20', '2026-12-21')).toBe(1);
 	});
+	test('the owner can take one old phone for a reason, and no other', () => {
+		const taken = phonesOf(table).filter((phone: Phone) => phone.ageException);
+		expect(taken.map((phone: Phone) => phone.key)).toEqual(['huawei-p50-pro']);
+		const plain = structuredClone(table);
+		for (const group of plain.classes) for (const phone of group.phones) delete phone.ageException;
+		const old = tooOld(plain, table.age.countedOn).map((phone: Phone) => phone.key);
+		expect(old).toEqual(['huawei-p50-pro']);
+	});
 	test('a release does not pass with a phone that is too old, also when every phone passes', () => {
 		const older = structuredClone(table);
 		older.classes[0].phones[0].firstSold = '2020-01';
@@ -1434,7 +1439,7 @@ describe('the table', () => {
 		expect(new Set(phones.map((phone: Phone) => phone.key)).size).toBe(phones.length);
 		for (const phone of phones) {
 			const sources = [phone.gpuSource].flat();
-			expect(sources).toHaveLength(phone.gpu.split(' or ').length);
+			expect(sources).toHaveLength(phone.gpu ? phone.gpu.split(' or ').length : 0);
 			for (const source of sources) expect(source).toMatch(/^https:\/\//);
 			expect(Object.keys(table.services)).toContain(phone.service);
 			expect(Object.keys(table.listed)).toContain(phone.listed);

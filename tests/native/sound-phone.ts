@@ -6,32 +6,17 @@
 //   bun tests/native/sound-phone.ts run --serial <device> [--silent] --app <apk> [--evidence <file>]
 //       plays on a connected device or emulator
 //   bun tests/native/sound-phone.ts cloud --device <name> --os <version> [--silent] --app <apk> [--evidence <file>]
-//       plays on a BrowserStack App Automate phone
+//       plays on a cloud phone
 //
 // The app holds tests/pages/sketches/native-sound-sketch.ts. With --silent the app plays only its
 // non-positional rain loop at level zero, with no sound from a place; the check must refuse it for
 // silence and for nothing else. A passing run is also read again with one fault at a time added to
 // its readings, and each copy must fail.
 
-import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import {
-	fetchPlan,
-	findSessionByBuild,
-	HUB_URL,
-	markSession,
-	uploadApp,
-} from '../../bench/native-h2/runner/lib/api.mjs';
-import { appiumClient } from '../../bench/native-h2/runner/lib/appium.mjs';
-import {
-	authHeaders,
-	makeRedactor,
-	readCredentials,
-} from '../../bench/native-h2/runner/lib/credentials.mjs';
-import { appCapabilities } from '../../bench/native-h2/runner/lib/devices.mjs';
-import { logText } from '../../bench/native-h2/runner/lib/marker.mjs';
-import { buildStamp } from '../../bench/native-h2/runner/lib/util.mjs';
+import { phoneService } from '../../bench/native-h2/runner/lib/phone-service.mjs';
+import { buildStamp, sha256 } from '../../bench/native-h2/runner/lib/util.mjs';
 import { androidAdb } from '../../tools/lib/android-device.ts';
 import { samplesDir } from '../../tools/lib/samples.ts';
 import { checkRules, FAILURES, phoneProblems, readingsOf } from './sound-rules.ts';
@@ -102,54 +87,30 @@ async function playHere(apk: string): Promise<{ log: string; device: object }> {
 
 /** Plays on a cloud phone. The account's name and key never reach a message or a file. */
 async function playInCloud(apk: string): Promise<{ log: string; device: object }> {
-	const credentials = readCredentials();
-	const redact = makeRedactor(credentials);
-	const device = {
-		platform: 'android',
-		device: needed('--device'),
-		osVersion: needed('--os'),
-		automationName: 'UiAutomator2',
-	};
-	const plan = await fetchPlan(credentials, { redact });
-	if (plan.parallel_sessions_running > 0) throw new Error('another cloud session runs');
-	const app = await uploadApp(credentials, basename(apk), readFileSync(apk), { redact });
-	const names = {
+	const service = phoneService();
+	service.closeOnStop();
+	const phone = { device: needed('--device'), osVersion: needed('--os') };
+	const bytes = readFileSync(apk);
+	const appUrl = await service.upload({ record: { path: apk, sha256: sha256(bytes) }, bytes });
+	const session = await service.open(appUrl, phone, {
 		build: `sound-${buildStamp()}`,
-		session: `${device.device} sound${silent ? ' silent' : ''}`,
-	};
-	const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-	const session = await client.newSession(appCapabilities(device, app.appUrl, names, credentials));
+		session: `${phone.device} sound${silent ? ' silent' : ''}`,
+	});
 	let passed = false;
 	try {
-		// The cloud opens only an app's launcher activity by itself.
-		await client.execute(session, 'mobile: startActivity', [
-			{
-				component: ACTIVITY,
-				stop: true,
-				wait: true,
-				extras: silent ? [['z', 'silent', 'true']] : [],
-			},
-		]);
+		await session.open(ACTIVITY, silent ? [['z', 'silent', 'true']] : []);
 		// Each read gives the lines since the last one.
 		let log = '';
 		await waitForEnd(async () => {
-			log += `${logText(await client.getLog(session, 'logcat'))}\n`;
+			log += `${await session.readLog()}\n`;
 			return log;
 		});
 		passed = true;
-		return { log: redact(log), device: { model: device.device, android: device.osVersion } };
+		return { log: service.redact(log), device: { model: phone.device, android: phone.osVersion } };
 	} finally {
-		const details = await findSessionByBuild(credentials, {
-			buildName: names.build,
-			sessionName: names.session,
-			device: device.device,
-			redact,
-		}).catch(() => undefined);
-		if (details?.hashed_id)
-			await markSession(credentials, details.hashed_id, passed, 'the sound run', { redact }).catch(
-				() => {},
-			);
-		await client.deleteSession(session).catch(() => {});
+		const fault = await service.end(session.id);
+		if (fault) service.log(`WARNING  ${fault}`);
+		await service.mark(session.id, passed);
 	}
 }
 
@@ -175,7 +136,7 @@ if (mode === 'files') {
 				{
 					at: new Date().toISOString(),
 					device,
-					apk: { name: basename(apk), sha256: createHash('sha256').update(bytes).digest('hex') },
+					apk: { name: basename(apk), sha256: sha256(bytes) },
 					control: silent ? 'only the non-positional rain loop at level zero' : null,
 					passes: problems.length === 0,
 					problems,

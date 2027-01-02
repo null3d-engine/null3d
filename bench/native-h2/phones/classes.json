@@ -35,7 +35,6 @@
 		}
 	},
 	"services": {
-		"browserstack": "BrowserStack App Automate",
 		"testmu": "TestMu AI",
 		"partner-labs": "Google's Android Device Streaming"
 	},
@@ -126,26 +125,13 @@
 			"memoryGb": "4 to 8",
 			"phones": [
 				{
-					"key": "huawei-nova-11-se",
-					"device": "Huawei Nova 11 SE",
-					"osVersion": "12.0",
-					"brand": "Huawei",
-					"firstSold": "2023-11-03",
-					"firstSoldSource": "https://www.lowyat.net/2023/310165/huawei-nova-11-se-launches-china/",
-					"service": "browserstack",
-					"gpu": "Adreno 610",
-					"gpuSource": "https://gadgets.beebom.com/mobile/huawei-nova-11-se",
-					"listed": "api",
-					"noBrowser": "the rental services offer no Chrome on this phone, and its Adreno 610 draws Chrome only in compatibility mode, not on the app's WebGPU path"
-				},
-				{
 					"key": "galaxy-tab-a9-plus",
-					"device": "Samsung Galaxy Tab A9 Plus",
-					"osVersion": "14.0",
+					"device": "Samsung Galaxy Tab A9+",
+					"osVersion": "15",
 					"brand": "Samsung",
 					"firstSold": "2023-10-17",
 					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_Tab_A9",
-					"service": "browserstack",
+					"service": "testmu",
 					"gpu": "Adreno 619",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=45634",
 					"listed": "api"
@@ -316,7 +302,7 @@
 		},
 		{
 			"id": "fast-mali",
-			"name": "Fast Mali: G77, G710, G715 and G720",
+			"name": "Fast Mali: G77, G710 and G715",
 			"tier": "webgpu",
 			"targetFps": 60,
 			"memoryGb": "8 to 12",
@@ -324,35 +310,23 @@
 				{
 					"key": "pixel-7",
 					"device": "Google Pixel 7",
-					"osVersion": "13.0",
+					"osVersion": "13",
 					"brand": "Google",
 					"firstSold": "2022-10-13",
 					"firstSoldSource": "https://en.wikipedia.org/wiki/Pixel_7",
-					"service": "browserstack",
+					"service": "testmu",
 					"gpu": "Mali-G710",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=46266",
 					"listed": "api"
 				},
 				{
-					"key": "galaxy-tab-s10-plus",
-					"device": "Samsung Galaxy Tab S10 Plus",
-					"osVersion": "15.0",
-					"brand": "Samsung",
-					"firstSold": "2024-10-03",
-					"firstSoldSource": "https://news.samsung.com/global/galaxy-tab-s10-series",
-					"service": "browserstack",
-					"gpu": "Mali-G720",
-					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=50964",
-					"listed": "api"
-				},
-				{
 					"key": "pixel-9",
 					"device": "Google Pixel 9",
-					"osVersion": "16.0",
+					"osVersion": "16",
 					"brand": "Google",
 					"firstSold": "2024-08-22",
 					"firstSoldSource": "https://en.wikipedia.org/wiki/Pixel_9",
-					"service": "browserstack",
+					"service": "testmu",
 					"gpu": "Mali-G715",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=52097",
 					"listed": "api"
@@ -381,11 +355,11 @@
 				{
 					"key": "galaxy-s23",
 					"device": "Samsung Galaxy S23",
-					"osVersion": "13.0",
+					"osVersion": "13",
 					"brand": "Samsung",
 					"firstSold": "2023-02-17",
 					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S23",
-					"service": "browserstack",
+					"service": "testmu",
 					"gpu": "Adreno 740",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53287",
 					"listed": "api"
@@ -393,11 +367,11 @@
 				{
 					"key": "galaxy-s24-ultra",
 					"device": "Samsung Galaxy S24 Ultra",
-					"osVersion": "14.0",
+					"osVersion": "14",
 					"brand": "Samsung",
 					"firstSold": "2024-01-31",
 					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S24",
-					"service": "browserstack",
+					"service": "testmu",
 					"gpu": "Adreno 750",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53683",
 					"listed": "api"
@@ -405,11 +379,11 @@
 				{
 					"key": "galaxy-s25",
 					"device": "Samsung Galaxy S25",
-					"osVersion": "15.0",
+					"osVersion": "15",
 					"brand": "Samsung",
 					"firstSold": "2025-02-07",
 					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S25",
-					"service": "browserstack",
+					"service": "testmu",
 					"gpu": "Adreno 830",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=49865",
 					"listed": "api"
@@ -425,12 +399,12 @@
 			"phones": [
 				{
 					"key": "galaxy-s22",
-					"device": "Samsung Galaxy S22",
-					"osVersion": "12.0",
+					"device": "Samsung Galaxy S22 5G",
+					"osVersion": "13",
 					"brand": "Samsung",
 					"firstSold": "2022-02-25",
 					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S22",
-					"service": "browserstack",
+					"service": "testmu",
 					"gpu": "Xclipse 920 or Adreno 730",
 					"gpuSource": [
 						"https://vulkan.gpuinfo.org/displayreport.php?id=14243",
@@ -441,11 +415,11 @@
 				{
 					"key": "galaxy-s24",
 					"device": "Samsung Galaxy S24",
-					"osVersion": "16.0",
+					"osVersion": "14",
 					"brand": "Samsung",
 					"firstSold": "2024-01-31",
 					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S24",
-					"service": "browserstack",
+					"service": "testmu",
 					"gpu": "Xclipse 940",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=49028",
 					"listed": "api"
@@ -475,11 +449,11 @@
 				{
 					"key": "pixel-10",
 					"device": "Google Pixel 10",
-					"osVersion": "16.0",
+					"osVersion": "16",
 					"brand": "Google",
 					"firstSold": "2025-08-28",
 					"firstSoldSource": "https://en.wikipedia.org/wiki/Pixel_10",
-					"service": "browserstack",
+					"service": "testmu",
 					"gpu": "PowerVR DXT-48-1536",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=51806",
 					"listed": "api"
@@ -487,13 +461,35 @@
 				{
 					"key": "pixel-11",
 					"device": "Google Pixel 11",
-					"osVersion": "17.0",
+					"osVersion": "17",
 					"brand": "Google",
 					"firstSold": "2026-08-20",
 					"firstSoldSource": "https://en.wikipedia.org/wiki/Pixel_11",
-					"service": "browserstack",
+					"service": "testmu",
 					"gpu": "PowerVR CXTP-48-1536",
 					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53788",
+					"listed": "api"
+				}
+			]
+		},
+		{
+			"id": "not-known",
+			"name": "GPU not known yet: Huawei P50 Pro",
+			"tier": "webgpu",
+			"targetFps": 60,
+			"memoryGb": "8 to 12",
+			"phones": [
+				{
+					"key": "huawei-p50-pro",
+					"device": "Huawei P50 Pro",
+					"osVersion": "12",
+					"brand": "Huawei",
+					"firstSold": "2021-08-12",
+					"firstSoldSource": "https://www.engadget.com/huawei-p50-pro-smartphones-harmony-os-2-snapdragon-888-144502211.html",
+					"ageException": "TestMu AI offers no younger Huawei phone",
+					"service": "testmu",
+					"gpu": null,
+					"gpuSource": [],
 					"listed": "api"
 				}
 			]

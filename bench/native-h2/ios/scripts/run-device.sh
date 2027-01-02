@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs and runs H2Bench on a connected iPad with devicectl. No BrowserStack.
+# Installs and runs H2Bench on a connected iPad with devicectl.
 # Usage: bash scripts/run-device.sh [binding|scene]
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

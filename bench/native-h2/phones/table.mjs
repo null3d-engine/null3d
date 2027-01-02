@@ -150,12 +150,15 @@ const sum = (shares, names) =>
 
 /**
  * The phones that are too old for a release on a day, because their first sale lies more years back
- * than the rule allows. A first sale of which only the month is known counts from its first day.
+ * than the rule allows. A first sale of which only the month is known counts from its first day. A
+ * phone with an `ageException`, the reason why the owner takes it all the same, is not one of them.
  */
 export function tooOld(table, day) {
 	const oldest = new Date(day);
 	oldest.setUTCFullYear(oldest.getUTCFullYear() - table.age.mostYears);
-	return phonesOf(table).filter((phone) => Date.parse(phone.firstSold) < oldest.getTime());
+	return phonesOf(table).filter(
+		(phone) => !phone.ageException && Date.parse(phone.firstSold) < oldest.getTime(),
+	);
 }
 
 /**

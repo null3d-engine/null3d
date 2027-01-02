@@ -1,41 +1,22 @@
-// Runs the live Android app's small CI sketch capture on a BrowserStack App Automate phone, waits
-// for the held picture, copies the PNG out of the phone and records the hashes and held-frame
+// Runs the live Android app's small CI sketch capture on a cloud phone, waits for the held
+// picture, copies the PNG out of the phone and records the hashes and held-frame
 // facts. With --invalid-call it runs the same capture and then the app's one invalid WebGPU call.
 //
 //   node bench/native-h2/creek-frame/web/ci-live-app.mjs \
 //     --app platforms/android/live/build/outputs/apk/debug/live-debug.apk \
-//     --device "Google Pixel 9" --os-version 17.0 \
+//     --device "Google Pixel 9" --os-version 16 \
 //     --out bench/native-h2/creek-frame/results/pixel9-ci.png \
 //     --run bench/native-h2/creek-frame/results/pixel9-ci-run.json \
 //     --log bench/native-h2/creek-frame/results/pixel9-ci-log.txt
 //   node bench/native-h2/creek-frame/web/ci-live-app.mjs --dry-run
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
-import {
-	fetchDeviceLog,
-	fetchDevices,
-	fetchPlan,
-	fetchSession,
-	findSessionByBuild,
-	HUB_URL,
-	markSession,
-	uploadApp,
-} from '../../runner/lib/api.mjs';
-import { failureIn } from '../../runner/lib/app-log.mjs';
-import { appiumClient } from '../../runner/lib/appium.mjs';
+import { dirname, relative, resolve } from 'node:path';
 import { parseOptions } from '../../runner/lib/cli.mjs';
-import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
-import { logText } from '../../runner/lib/marker.mjs';
-import {
-	buildStamp,
-	formatBytes,
-	sha256,
-	shortHash,
-	sleep,
-	writeJson,
-	writeText,
-} from '../../runner/lib/util.mjs';
+import { phoneService } from '../../runner/lib/phone-service.mjs';
+import { phoneTag, regionOption } from '../../runner/lib/testmu.mjs';
+import { buildStamp, formatBytes, sha256, writeJson } from '../../runner/lib/util.mjs';
+import { captureInApp } from './app-capture.mjs';
 import {
 	CI_ACTIVITY,
 	CI_CAPTURE_FILE,
@@ -51,6 +32,7 @@ import {
 	verifyCaptureFile,
 } from './ci-shared.mjs';
 import { engineBuild, repo } from './page.mjs';
+import { checkPhone } from './phone-chrome.mjs';
 
 const RESULTS = resolve(repo, 'bench/native-h2/creek-frame/results');
 const DEFAULT_APK = resolve(repo, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -61,8 +43,9 @@ const USAGE = `usage: node bench/native-h2/creek-frame/web/ci-live-app.mjs [opti
 
 Options:
   --app <file>           the live APK, with its build record beside it
-  --device <name>        the App Automate phone; default "Google Pixel 9"
-  --os-version <v>       the phone's Android version; default 17.0
+  --device <name>        the phone; default "Google Pixel 9"
+  --os-version <v>       the phone's Android version; default 16
+  --region <name>        the data center that must give the phone
   --out <file.png>       where the pulled picture goes
   --run <file.json>      where the run record goes
   --log <file.txt>       where the redacted device log goes
@@ -72,7 +55,7 @@ Options:
   --accepted-run <file>  the accepted normal run for --invalid-call
   --wait <seconds>       how long to wait for the capture and control; default 900
   --build <name>         the build name on the dashboard; default creek-ci-live
-  --dry-run              check the account, plan, device, APK and engine, and start no session
+  --dry-run              check the account, device, APK and engine, and start no session
   --help                 print this text`;
 
 const parsed = parseOptions(process.argv.slice(2), {
@@ -80,6 +63,7 @@ const parsed = parseOptions(process.argv.slice(2), {
 		'--app',
 		'--device',
 		'--os-version',
+		'--region',
 		'--out',
 		'--run',
 		'--log',
@@ -100,12 +84,13 @@ if (parsed.rest.length > 0) throw new Error(`unknown argument ${parsed.rest[0]}\
 const invalidCall = options.invalidCall === true;
 const dryRun = options.dryRun === true;
 const deviceName = options.device ?? 'Google Pixel 9';
-const osVersion = options.osVersion ?? '17.0';
+const osVersion = options.osVersion ?? '16';
+const region = regionOption(options.region);
 const omit = options.omit ?? null;
 const waitSeconds = Number(options.wait ?? 900);
 const buildName = options.build ?? 'creek-ci-live';
 if (!Number.isFinite(waitSeconds) || waitSeconds <= 0) throw new Error('--wait takes seconds');
-const deviceTag = deviceName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+const deviceTag = phoneTag(deviceName);
 const suffix = invalidCall ? 'invalid-call' : 'ci';
 const outPath = resolve(options.out ?? resolve(RESULTS, `${deviceTag}-${suffix}.png`));
 const runPath = resolve(options.run ?? resolve(RESULTS, `${deviceTag}-${suffix}-run.json`));
@@ -117,7 +102,7 @@ const acceptedRunPath = resolve(
 
 const build = engineBuild();
 const apk = readApk(resolve(appSource));
-let apkRecord = apk.record;
+const apkRecord = apk.record;
 
 if (invalidCall && !existsSync(acceptedRunPath))
 	throw new Error(`--invalid-call needs the accepted picture run at ${acceptedRunPath}`);
@@ -169,42 +154,10 @@ function readReference(path) {
 }
 const reference = !invalidCall && options.reference ? readReference(options.reference) : null;
 
-const credentials = readCredentials();
-const redact = makeRedactor(credentials);
-const log = (line) => console.log(redact(String(line)));
-
-const [plan, devices] = await Promise.all([
-	fetchPlan(credentials, { redact }),
-	fetchDevices(credentials, { redact }),
-]);
-const listed = (devices ?? []).find(
-	(entry) =>
-		entry?.os === 'android' &&
-		entry.device === deviceName &&
-		String(entry.os_version) === osVersion,
-);
-if (!listed) {
-	const same = [
-		...new Set(
-			(devices ?? [])
-				.filter((entry) => entry?.os === 'android' && entry.device === deviceName)
-				.map((entry) => entry.os_version),
-		),
-	];
-	throw new Error(
-		`App Automate has no ${deviceName} on Android ${osVersion}${same.length ? `; it has ${same.join(', ')}` : ''}`,
-	);
-}
-const freeSessions =
-	Number(plan.parallel_sessions_max_allowed) - Number(plan.parallel_sessions_running);
-if (!(freeSessions >= 1))
-	throw new Error(
-		`all ${plan.parallel_sessions_max_allowed} parallel sessions of the ${plan.automate_plan} plan are in use`,
-	);
-log(
-	`plan: ${plan.automate_plan}, ${plan.parallel_sessions_max_allowed} parallel sessions, ${plan.parallel_sessions_running} running`,
-);
-log(`device: ${deviceName}, Android ${osVersion} (tier ${listed.device_tier ?? 'unknown'})`);
+const service = phoneService();
+const { log } = service;
+const phone = { device: deviceName, osVersion, region };
+await checkPhone(service, phone);
 log(`app: ${apkRecord.fileName} (${formatBytes(apkRecord.sizeBytes)}, sha256 ${apkRecord.sha256})`);
 log(`app source: commit ${apkRecord.commit}, core sha256 ${apkRecord.coreSha256}`);
 if (reference) log(`reference: ${reference.picture} (sha256 ${reference.pngSha256})`);
@@ -221,141 +174,23 @@ if (dryRun) {
 	process.exit(0);
 }
 
-const { appUrl, customId } = await uploadApp(credentials, apkRecord.fileName, apk.bytes, {
-	customId: `creek-ci-${shortHash(apkRecord.sha256)}`,
-	redact,
-});
-apkRecord = {
-	...apkRecord,
-	appUrl,
-	customId: customId ?? null,
-	uploadedAt: new Date().toISOString(),
-};
-log(`uploaded: ${appUrl}`);
-
-const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-const sessionName = `${invalidCall ? 'creek ci invalid call' : 'creek ci picture'} ${deviceTag} ${buildStamp()}`;
-const capabilities = {
-	platformName: 'android',
-	'appium:deviceName': deviceName,
-	'appium:platformVersion': osVersion,
-	'appium:automationName': 'UiAutomator2',
-	'appium:app': appUrl,
-	'appium:autoLaunch': false,
-	'appium:newCommandTimeout': 300,
-	'bstack:options': {
-		userName: credentials.user,
-		accessKey: credentials.key,
-		projectName: 'null3D CI sketch trial',
-		buildName,
-		sessionName,
-		deviceLogs: true,
-		networkLogs: false,
-		video: false,
-		debug: true,
-		idleTimeout: 300,
-	},
-};
-
-function isGone(error) {
-	return (
-		error?.name === 'AppiumError' &&
-		(['invalid session id', 'no such session', 'session not found', 'unknown session'].includes(
-			error.code,
-		) ||
-			/session.*(ended|not found|not exist)/i.test(error.message))
-	);
-}
-
-async function pullPicture(sessionId) {
-	const attempts = [];
-	for (const path of CI_PULL_PATHS) {
-		try {
-			const data = await client.pullFile(sessionId, path);
-			const bytes = Buffer.from(String(data ?? ''), 'base64');
-			if (bytes.length < 24 || bytes.toString('latin1', 1, 4) !== 'PNG')
-				throw new Error('the answer is not a PNG');
-			return { path, bytes };
-		} catch (error) {
-			attempts.push(`${path}: ${redact(error.message).slice(0, 240)}`);
-			log(`no picture from ${path}: ${redact(error.message).slice(0, 240)}`);
-		}
-	}
-	throw new Error(`could not copy ${CI_CAPTURE_FILE} from the device:\n  ${attempts.join('\n  ')}`);
-}
-
-async function endSession(sessionId) {
-	if (!sessionId) return;
-	try {
-		await client.deleteSession(sessionId);
-	} catch (error) {
-		if (!isGone(error)) log(`ending the session failed: ${redact(error.message)}`);
-	}
-}
-
-async function resolveDetails(sessionId) {
-	const deadline = Date.now() + 90_000;
-	while (Date.now() < deadline) {
-		try {
-			const details = await fetchSession(credentials, sessionId, { redact });
-			if (details?.hashed_id || details?.device_logs_url) return details;
-		} catch {}
-		try {
-			const details = await findSessionByBuild(credentials, {
-				buildName,
-				sessionName,
-				device: deviceName,
-				redact,
-			});
-			if (details?.hashed_id) return details;
-		} catch {}
-		await sleep(3_000);
-	}
-	return undefined;
-}
-
-let sessionId;
-let liveText = '';
-let outcome = null;
-let captureError;
-try {
-	sessionId = await client.newSession(capabilities);
-	log(`session: ${sessionId}`);
-	// The cloud opens only launcher activities by itself, and the CI activity is not one.
-	await client.execute(sessionId, 'mobile: startActivity', [
-		{ component: CI_ACTIVITY, stop: true, wait: true, extras },
-	]);
-	const startedAt = Date.now();
-	const deadline = startedAt + waitSeconds * 1000;
-	let lastLogError;
-	let markers = {};
-	const finished = () =>
+const finished = (text) => {
+	const markers = ciMarkersFromLog(text);
+	return Boolean(
 		markers.firstFrame &&
-		markers.frameOk &&
-		markers.capture &&
-		(!invalidCall || (markers.control && markers.controlOk));
-	while (Date.now() < deadline) {
-		try {
-			const raw = await client.getLog(sessionId, 'logcat');
-			const chunk = typeof raw === 'string' ? raw : logText(raw);
-			if (chunk) liveText += `${chunk}\n`;
-			const failure = failureIn(liveText);
-			if (failure) throw new Error(`the app reported a failure: ${failure}`);
-			markers = ciMarkersFromLog(liveText);
-			if (finished()) break;
-		} catch (error) {
-			if (isGone(error) || /the app reported a failure/.test(error.message)) throw error;
-			if (error.message !== lastLogError) {
-				lastLogError = error.message;
-				log(`the live log: ${redact(error.message)}`);
-			}
-		}
-		const unstarted = missingStart(liveText);
-		if (unstarted && Date.now() - startedAt > START_SECONDS * 1000)
-			throw new Error(`no start of the sketch within ${START_SECONDS} s: ${unstarted}`);
-		await sleep(2_000);
-	}
-	if (!finished()) throw new Error(`the capture did not finish within ${waitSeconds} s`);
+			markers.frameOk &&
+			markers.capture &&
+			(!invalidCall || (markers.control && markers.controlOk)),
+	);
+};
+const stalled = (text, seconds) => {
+	const unstarted = seconds > START_SECONDS && missingStart(text);
+	return unstarted ? `no start of the sketch within ${START_SECONDS} s: ${unstarted}` : undefined;
+};
+
+/** Checks the picture against what the app logged, and makes the record of the run. */
+function recordOf({ text, bytes, sessionId, appUrl }) {
+	const markers = ciMarkersFromLog(text);
 	const { firstFrame, frameOk, held, capture, control, controlOk } = markers;
 	if (firstFrame.width !== CI_WIDTH || firstFrame.height !== CI_HEIGHT)
 		throw new Error(
@@ -365,10 +200,8 @@ try {
 		throw new Error(`the sketch drew on ${firstFrame.tier}, expected WebGPU`);
 	if (!Number.isFinite(frameOk.ms))
 		throw new Error(`the frame line names no draw time: ${frameOk.line}`);
-	await sleep(1_000);
-	const pulled = await pullPicture(sessionId);
-	mkdirSync(resolve(outPath, '..'), { recursive: true });
-	writeFileSync(outPath, pulled.bytes);
+	mkdirSync(dirname(outPath), { recursive: true });
+	writeFileSync(outPath, bytes);
 	const picture = verifyCaptureFile(outPath, capture);
 	const checkedHeld = checkNativeHeld(held);
 	if (String(markers.device?.release).split('.')[0] !== osVersion.split('.')[0])
@@ -380,23 +213,25 @@ try {
 		key: deviceTag,
 		device: deviceName,
 		os: `Android ${osVersion}`,
-		tier: listed.device_tier ?? null,
 		reported: markers.device,
 		gpu: markers.gpu,
 	};
-	if (!invalidCall) {
-		const record = {
+	const ran = {
+		service: service.name,
+		commit: apkRecord.commit,
+		coreSha256: apkRecord.coreSha256,
+		tool: { commit: build.commit },
+		apk: { ...apkRecord, appUrl },
+		device: deviceRecord,
+		sessionId,
+		intentArguments,
+	};
+	if (!invalidCall)
+		return {
 			generatedAt: new Date().toISOString(),
 			kind: 'ci-app-capture',
 			build: buildName,
-			commit: apkRecord.commit,
-			coreSha256: apkRecord.coreSha256,
-			tool: { commit: build.commit },
-			apk: apkRecord,
-			device: deviceRecord,
-			sessionId,
-			session: null,
-			intentArguments,
+			...ran,
 			method:
 				'PixelCopy SurfaceView latest queued 320x180 canvas buffer; opaque RGBA hashed and encoded as RGB PNG from one buffer',
 			native: {
@@ -416,7 +251,6 @@ try {
 				capabilities: checkedHeld.capabilities,
 				method: capture.method ?? null,
 				devicePath: capture.path ?? null,
-				pullPath: pulled.path,
 				log: relative(repo, logPath),
 				drawMs: frameOk.ms,
 				firstFrame: {
@@ -447,104 +281,78 @@ try {
 				},
 			},
 		};
-		outcome = { kind: 'picture', record };
-	} else {
-		if (!control) throw new Error('no NULL3D_CI_CONTROL marker found for the invalid GPU call');
-		const validationErrors = Number.isInteger(control.validationErrors)
-			? control.validationErrors
-			: 0;
-		const detected = control.detected === true && validationErrors > 0;
-		const pictureUnchanged =
-			picture.pngSha256 === acceptedRun.native.pngSha256 &&
-			picture.rgbaSha256 === acceptedRun.native.rgbaSha256;
-		const right =
-			control.control === 'invalid-gpu-call' &&
-			validationErrors > 0 &&
-			detected &&
-			control.errorName === 'GPUValidationError' &&
-			controlOk &&
-			pictureUnchanged;
-		const record = {
-			generatedAt: new Date().toISOString(),
-			kind: 'ci-app-invalid-call',
-			commit: apkRecord.commit,
-			coreSha256: apkRecord.coreSha256,
-			tool: { commit: build.commit },
-			apk: apkRecord,
-			device: deviceRecord,
-			sessionId,
-			session: null,
-			intentArguments,
-			command: `node bench/native-h2/creek-frame/web/ci-live-app.mjs ${process.argv.slice(2).join(' ')}`,
-			pullCommand: `Appium legacy pull_file ${CI_PULL_PATHS[0]}`,
-			picture: acceptedRun.native.picture,
-			capturedPicture: relative(repo, outPath),
-			pictureSha256AtRun: picture.pngSha256,
-			passedPictureSha256: acceptedRun.native.pngSha256,
-			pictureRgbaSha256AtRun: picture.rgbaSha256,
-			passedPictureRgbaSha256: acceptedRun.native.rgbaSha256,
-			pictureUnchanged,
-			log: relative(repo, logPath),
-			control,
-			controlOk,
-			validationErrors,
-			detected,
-			right,
-			held: {
-				hold: checkedHeld.hold,
-				time: checkedHeld.time,
-				frame: checkedHeld.frame,
-				tier: checkedHeld.tier,
-				directDraws: checkedHeld.directDraws,
-				canvas: checkedHeld.canvas,
-				presentDelta: checkedHeld.presentDelta,
-			},
-		};
-		outcome = { kind: 'invalid', record };
-	}
-} catch (error) {
-	captureError = error;
-} finally {
-	await endSession(sessionId);
+	if (!control) throw new Error('no NULL3D_CI_CONTROL marker found for the invalid GPU call');
+	const validationErrors = Number.isInteger(control.validationErrors)
+		? control.validationErrors
+		: 0;
+	const detected = control.detected === true && validationErrors > 0;
+	const pictureUnchanged =
+		picture.pngSha256 === acceptedRun.native.pngSha256 &&
+		picture.rgbaSha256 === acceptedRun.native.rgbaSha256;
+	const right =
+		control.control === 'invalid-gpu-call' &&
+		validationErrors > 0 &&
+		detected &&
+		control.errorName === 'GPUValidationError' &&
+		controlOk &&
+		pictureUnchanged;
+	return {
+		generatedAt: new Date().toISOString(),
+		kind: 'ci-app-invalid-call',
+		...ran,
+		command: `node bench/native-h2/creek-frame/web/ci-live-app.mjs ${process.argv.slice(2).join(' ')}`,
+		pullCommand: `Appium legacy pull_file ${CI_PULL_PATHS[0]}`,
+		picture: acceptedRun.native.picture,
+		capturedPicture: relative(repo, outPath),
+		pictureSha256AtRun: picture.pngSha256,
+		passedPictureSha256: acceptedRun.native.pngSha256,
+		pictureRgbaSha256AtRun: picture.rgbaSha256,
+		passedPictureRgbaSha256: acceptedRun.native.rgbaSha256,
+		pictureUnchanged,
+		log: relative(repo, logPath),
+		control,
+		controlOk,
+		validationErrors,
+		detected,
+		right,
+		held: {
+			hold: checkedHeld.hold,
+			time: checkedHeld.time,
+			frame: checkedHeld.frame,
+			tier: checkedHeld.tier,
+			directDraws: checkedHeld.directDraws,
+			canvas: checkedHeld.canvas,
+			presentDelta: checkedHeld.presentDelta,
+		},
+	};
 }
 
-let details;
-if (sessionId) {
-	details = await resolveDetails(sessionId);
-	if (details?.browser_url && outcome) outcome.record.session = redact(details.browser_url);
-	try {
-		if (details) {
-			const deviceLog = await fetchDeviceLog(credentials, details, { redact });
-			if (deviceLog) liveText = `${liveText}\n${deviceLog}`;
-		}
-	} catch (error) {
-		log(`the device log: ${redact(error.message)}`);
-	}
-}
-if (liveText) writeText(logPath, redact(liveText));
-if (!captureError) {
-	const failure = failureIn(liveText);
-	if (failure) captureError = new Error(`the device log reports a failure: ${failure}`);
-}
-if (details?.hashed_id && outcome) {
-	await markSession(
-		credentials,
-		details.hashed_id,
-		outcome.record.right !== false,
-		outcome.kind === 'invalid' ? 'invalid GPU call control' : 'CI picture captured',
-		{ redact },
-	).catch((error) => log(`the session mark: ${redact(error.message)}`));
-}
-if (captureError) throw captureError;
-if (!outcome) throw new Error('the run produced no outcome');
-writeJson(runPath, outcome.record);
-if (outcome.kind === 'picture') {
+const record = await captureInApp({
+	service,
+	app: apk,
+	phone,
+	names: {
+		build: buildName,
+		session: `${invalidCall ? 'creek ci invalid call' : 'creek ci picture'} ${deviceTag} ${buildStamp()}`,
+	},
+	component: CI_ACTIVITY,
+	extras,
+	pullPaths: CI_PULL_PATHS,
+	waitSeconds,
+	finished,
+	stalled,
+	use: recordOf,
+	accepts: (answer) => answer.right !== false,
+	logPath,
+});
+writeJson(runPath, record);
+if (invalidCall) {
 	log(
-		`wrote ${outcome.record.native.picture} (PNG sha256 ${outcome.record.native.pngSha256}, RGBA sha256 ${outcome.record.native.rgbaSha256}) and ${relative(repo, runPath)}`,
+		`invalid GPU call: validationErrors=${record.validationErrors}, detected=${record.detected}, controlOk=${record.controlOk}, pictureUnchanged=${record.pictureUnchanged}, right=${record.right}; wrote ${relative(repo, runPath)}`,
 	);
+	if (!record.right) process.exitCode = 1;
 } else {
 	log(
-		`invalid GPU call: validationErrors=${outcome.record.validationErrors}, detected=${outcome.record.detected}, controlOk=${outcome.record.controlOk}, pictureUnchanged=${outcome.record.pictureUnchanged}, right=${outcome.record.right}; wrote ${relative(repo, runPath)}`,
+		`wrote ${record.native.picture} (PNG sha256 ${record.native.pngSha256}, RGBA sha256 ${record.native.rgbaSha256}) and ${relative(repo, runPath)}`,
 	);
-	if (!outcome.record.right) process.exitCode = 1;
 }

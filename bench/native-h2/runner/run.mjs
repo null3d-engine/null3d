@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Runs the H2 benchmark app on the device matrix through BrowserStack App Automate: one session
-// per device, then reads the result from the device log, a live log, or the screen. It writes
+// Runs the H2 benchmark app on the device matrix in the device cloud: one session per device,
+// one after the other, then reads the result from the device log, a live log, or the screen. It writes
 // one record per device to results.json and never prints the account's credentials.
 //
 //   node bench/native-h2/runner/run.mjs --apps apps.json --dry-run
@@ -10,28 +10,10 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import {
-	fetchAppiumLog,
-	fetchDeviceLog,
-	fetchDevices,
-	fetchPlan,
-	fetchSession,
-	findSessionByBuild,
-	HUB_URL,
-	markSession,
-	uploadApp,
-} from './lib/api.mjs';
 import { appiumClient } from './lib/appium.mjs';
-import { platformOf, readApps, saveApp } from './lib/apps.mjs';
+import { PLATFORMS, platformOf, readApp, readApps, uploadApp } from './lib/apps.mjs';
 import { listOption, parseOptions, positiveNumber } from './lib/cli.mjs';
-import { authHeaders, makeRedactor, readCredentials } from './lib/credentials.mjs';
-import {
-	APP_DEVICES,
-	appCapabilities,
-	appDeviceLabel,
-	appDeviceProblems,
-	pickDevices,
-} from './lib/devices.mjs';
+import { APP_DEVICES, deviceLabel, launchOf, osText, pickDevices } from './lib/devices.mjs';
 import {
 	describeFrames,
 	framesEnded,
@@ -50,6 +32,7 @@ import {
 	parseMarkers,
 	parseMarkersFromLog,
 } from './lib/marker.mjs';
+import { isGone, phoneService } from './lib/phone-service.mjs';
 import { acceptResults, corpusOf, MODE_KEYS, modeRecord, modeResults } from './lib/result.mjs';
 import {
 	acceptScene,
@@ -61,11 +44,9 @@ import {
 } from './lib/scene-result.mjs';
 import {
 	buildStamp,
-	formatBytes,
 	readJson,
 	safeName,
 	sha256,
-	shortHash,
 	sleep,
 	writeBase64,
 	writeJson,
@@ -74,20 +55,18 @@ import {
 
 const USAGE = `usage: node bench/native-h2/runner/run.mjs [options]
 
-The app comes from --app or from the app record. --app takes a bs:// URL, an app file that this
+The app comes from --app or from the app record. --app takes an lt:// URL, an app file that this
 command uploads, or an app record's JSON file.
 
 Options:
-  --app <source>       a bs:// URL, an .ipa or .apk file, or an app record
+  --app <source>       an lt:// URL, an .ipa or .apk file, or an app record
   --apps <file>        the app record; by default ./apps.json
-  --platform <name>    ios or android, for a bs:// URL or an app file
+  --platform <name>    ios or android, for an lt:// URL or an app file
   --only <keys>        the device keys to run, comma separated; by default all four
   --build <name>       the build name on the dashboard; by default from the time
   --wait <seconds>     how long one device may take before its session ends; default 240
-  --parallel <n>       at most n sessions at once; default 1
   --marker <text>      the prefix before the result JSON; default H2RESULT
   --out <file>         the results file; by default ./results.json
-  --custom-id <id>     a name for an app that this command uploads
   --android-jit        launch the Android app with the jit boolean extra
   --intent-arguments <args>  the Appium optionalIntentArguments for Android
   --expect-runtime <label>   reject a mode whose runtime differs from this label
@@ -97,11 +76,11 @@ Options:
   --reference <file>   with --frame, the picture to judge with
   --limits <file>      with --frame, limits from creek-frame/web/limits.mjs for another GPU
   --allow-shader-changes <n>  with --frame, how many shaders the app may change; default 0
-  --hub <url>          with --frame, a local Appium server in place of BrowserStack
+  --hub <url>          with --frame, a local Appium server in place of the device cloud
   --udid <serial>      the device of the local server
   --check-result <file>  check a saved result or log, and start nothing
   --save-logs          save each device log, redacted, under artifacts/
-  --dry-run            check the credentials, the plan and the devices, and start nothing
+  --dry-run            check the credentials, the free phone and the devices, and start nothing
   --help               print this text
 
 Device keys: ${APP_DEVICES.map((device) => device.key).join(', ')}`;
@@ -113,16 +92,8 @@ const DEFAULTS = {
 	waitSeconds: 240,
 	pollMs: 4_000,
 	logPollMs: 15_000,
-	detailWaitMs: 60_000,
 };
 
-/** The log line that the runner treats as the session's own result. */
-const GONE = new Set([
-	'invalid session id',
-	'no such session',
-	'session not found',
-	'unknown session',
-]);
 const UNSUPPORTED = new Set([
 	'unknown command',
 	'unknown method',
@@ -131,11 +102,6 @@ const UNSUPPORTED = new Set([
 	'invalid argument',
 	'no such command',
 ]);
-
-/** The Appium error codes, and messages, that say that the session ended. */
-const isGone = (error) =>
-	error?.name === 'AppiumError' &&
-	(GONE.has(error.code) || /session.*(ended|not found|not exist)/i.test(error.message));
 
 /** The Appium error codes, and messages, that say that a command is not offered. */
 const isUnsupported = (error) =>
@@ -146,9 +112,6 @@ const isUnsupported = (error) =>
 function tail(text, limit = 4_000_000) {
 	return text.length > limit ? `[earlier lines left out]\n${text.slice(-limit)}` : text;
 }
-
-/** The system and version of a device, as the results file names it. */
-const osText = (device) => `${device.platform === 'ios' ? 'iOS' : 'Android'} ${device.osVersion}`;
 
 /** The commit of the checkout, which a result cites when the app's own result names none. */
 function repoCommit() {
@@ -271,81 +234,29 @@ function failedRecord(device, app, startedAt, started, error, extra = {}) {
 	};
 }
 
-/** Runs `worker` over `items`, at most `limit` at a time, and keeps the order of the items. */
-async function runPool(items, limit, worker) {
-	const results = new Array(items.length);
-	let next = 0;
-	const lane = async () => {
-		while (next < items.length) {
-			const index = next++;
-			results[index] = await worker(items[index], index);
-		}
-	};
-	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => lane()));
-	return results;
-}
-
 /** Resolves the app URLs for the platforms that the run needs. */
-async function resolveApps(appSource, options, credentials, redact, log) {
-	const { appsFile, dryRun } = options;
-	const chosenPlatform = options.platform;
-
-	if (appSource?.startsWith('bs://')) {
-		if (chosenPlatform !== 'ios' && chosenPlatform !== 'android')
-			throw new Error('--app bs://... needs --platform ios or android');
-		return {
-			[chosenPlatform]: {
-				platform: chosenPlatform,
-				appUrl: appSource,
-				source: 'the command line',
-			},
-		};
+async function resolveApps(appSource, { appsFile, dryRun, platform }, service) {
+	if (appSource?.startsWith('lt://')) {
+		if (!PLATFORMS.includes(platform))
+			throw new Error('--app lt://... needs --platform ios or android');
+		return { [platform]: { platform, appUrl: appSource, source: 'the command line' } };
 	}
-
-	const filePlatform = appSource ? platformOf(appSource) : undefined;
-	if (appSource && filePlatform) {
-		const platform = chosenPlatform ?? filePlatform;
-		if (platform !== 'ios' && platform !== 'android')
-			throw new Error(`cannot tell the platform of ${appSource}; pass --platform ios or android`);
-		if (!existsSync(appSource)) throw new Error(`no app file at ${appSource}`);
-		const buffer = readFileSync(appSource);
-		const hash = sha256(buffer);
-		const customId = options.customId ?? `h2-${platform}-${shortHash(hash)}`;
-		log(`app: ${basename(appSource)} (${formatBytes(buffer.length)}, sha256 ${hash.slice(0, 12)})`);
-		if (dryRun)
-			return {
-				[platform]: {
-					platform,
-					appUrl: '(would upload)',
-					customId,
-					fileName: basename(appSource),
-					sizeBytes: buffer.length,
-					sha256: hash,
-				},
-			};
-		const uploaded = await uploadApp(credentials, basename(appSource), buffer, {
-			customId,
-			redact,
-		});
-		const record = {
-			platform,
-			appUrl: uploaded.appUrl,
-			customId: uploaded.customId ?? customId,
-			fileName: basename(appSource),
-			sizeBytes: buffer.length,
-			sha256: hash,
-			uploadedAt: new Date().toISOString(),
+	if (appSource && (platform ?? platformOf(appSource))) {
+		const given = readApp(appSource, platform);
+		service.log(`app: ${given.text}`);
+		const { app } = given;
+		return {
+			[app.platform]: dryRun
+				? { ...app, appUrl: '(would upload)' }
+				: await uploadApp(service, given, appsFile),
 		};
-		saveApp(appsFile, platform, record);
-		log(`uploaded: ${uploaded.appUrl}`);
-		return { [platform]: record };
 	}
 
 	const recordFile = appSource ?? appsFile;
 	const apps = readApps(recordFile);
 	if (Object.keys(apps).length === 0)
 		throw new Error(
-			`no app record at ${recordFile}: upload an app with upload.mjs, or pass --app with a bs:// URL or an app file`,
+			`no app record at ${recordFile}: upload an app with upload.mjs, or pass --app with an lt:// URL or an app file`,
 		);
 	return apps;
 }
@@ -427,7 +338,7 @@ async function pullPictures(client, sessionId, pictures, prefix, log) {
 	const files = {};
 	for (const { record, path } of pictures) {
 		const file = `${prefix}-${safeName(record)}.png`;
-		// App Automate accepts the shared folder as /sdcard/Android/data/<package>; the app's own
+		// A cloud phone gives the shared folder as /sdcard/Android/data/<package>; the app's own
 		// folder is the fallback for a local Appium server.
 		const shared = path.replace(/^\/storage\/emulated\/0\//, '/sdcard/');
 		for (const from of [...new Set([path, shared, `@dev.null3d.creekframe/files/${record}.png`])]) {
@@ -440,9 +351,8 @@ async function pullPictures(client, sessionId, pictures, prefix, log) {
 			}
 		}
 		if (files[record]) continue;
-		// Where another driver allows mobile: shell, read the app's own copy as base64 and check
-		// that the answer is a PNG. App Automate keeps adb_shell disabled, so its legacy
-		// pull_file route above is the one that copies the picture there.
+		// Where the driver allows mobile: shell, read the app's own copy as base64 and check that the
+		// answer is a PNG.
 		const name = basename(path);
 		const attempts = [
 			['run-as', ['dev.null3d.creekframe', 'base64', `files/${name}`]],
@@ -468,32 +378,20 @@ async function pullPictures(client, sessionId, pictures, prefix, log) {
 }
 
 /** Runs the recorded frame's app in an open session, ends the session and returns the record. */
-async function runFrames(client, sessionId, device, app, context, names, prefix, start) {
-	const { credentials, redact, fetchFn, log } = context;
+async function runFrames(client, sessionId, device, app, context, prefix, start) {
+	const { redact, log, close } = context;
 	let live = '';
 	let captured = {};
 	let files = {};
+	let ended;
 	try {
 		live = await waitForFrames(client, sessionId, context);
 		captured = await captureScreen(client, sessionId, prefix, redact, log);
 		files = await pullPictures(client, sessionId, framesFromLog(live).pictures, prefix, log);
 	} finally {
-		await endSession(client, sessionId, log);
+		ended = await close(sessionId, (text) => framesEnded(framesFromLog(text)));
 	}
-	const options = { fetchFn, redact };
-	const details = context.hub
-		? undefined
-		: await resolveDetails(credentials, sessionId, names, device, {
-				...options,
-				log,
-				waitMs: DEFAULTS.detailWaitMs,
-			});
-	let deviceLog = '';
-	if (details)
-		deviceLog = await fetchDeviceLog(credentials, details, options).catch((error) => {
-			log(`${device.key}: the device log did not arrive: ${error.message}`);
-			return '';
-		});
+	const { log: deviceLog, mark } = ended;
 	const fromDevice = framesFromLog(deviceLog);
 	const whole = framesEnded(fromDevice);
 	const result = whole ? fromDevice : framesFromLog(live);
@@ -501,17 +399,14 @@ async function runFrames(client, sessionId, device, app, context, names, prefix,
 	const judged = judgeFrames(result, { files, ...context.frameRules });
 	const { accepted } = judged;
 	const summary = [describeFrames(judged), ...judged.problems].join('\n');
-	if (details?.hashed_id)
-		await markSession(credentials, details.hashed_id, accepted, summary, options).catch((error) =>
-			log(`${device.key}: marking the session failed: ${error.message}`),
-		);
+	await mark(accepted);
 	log(`${device.key}: ${accepted ? 'accepted' : 'REJECTED'}\n${summary}`);
 	return {
 		...baseRecord(device, app, start.at, start.ms),
 		resultVersion: 'frame',
 		commit: context.commit ?? null,
 		source: whole ? 'device-log' : 'live-log',
-		session: details?.browser_url ? redact(details.browser_url) : null,
+		session: sessionId,
 		status: accepted ? 'ok' : 'rejected',
 		accepted,
 		...(accepted ? {} : { error: judged.problems.join('; ') }),
@@ -551,58 +446,13 @@ async function captureScreen(client, sessionId, prefix, redact, log) {
 	return captured;
 }
 
-/** Ends the session, and ignores an ending that the cloud already did. */
-async function endSession(client, sessionId, log) {
-	try {
-		await client.deleteSession(sessionId);
-	} catch (error) {
-		if (!isGone(error)) log(`  ending the session failed: ${error.message}`);
-	}
-}
-
-/** The session record on the REST API, found by the driver session ID or by its build and name. */
-async function resolveDetails(credentials, sessionId, names, device, options) {
-	const { fetchFn, redact, log, waitMs } = options;
-	const deadline = Date.now() + waitMs;
-	let last;
-	let said = false;
-	while (Date.now() < deadline) {
-		try {
-			const details = await fetchSession(credentials, sessionId, { fetchFn, redact });
-			if (details?.hashed_id || details?.device_logs_url) return details;
-		} catch (error) {
-			last = error;
-		}
-		try {
-			const details = await findSessionByBuild(credentials, {
-				buildName: names.build,
-				sessionName: names.session,
-				device: device.device,
-				fetchFn,
-				redact,
-			});
-			if (details?.hashed_id) return details;
-		} catch (error) {
-			last = error;
-		}
-		if (!said) {
-			said = true;
-			log('  waiting for the session record');
-		}
-		await sleep(3_000);
-	}
-	log(`  no session record after ${Math.round(waitMs / 1000)} s${last ? `: ${last.message}` : ''}`);
-	return undefined;
-}
-
 /** Reads every mode, and the corpus, from the most authoritative source that has each. */
-function pickModes(deviceLog, live, appiumLog, captured, marker) {
+function pickModes(deviceLog, live, captured, marker) {
 	const fromDeviceLog = resultsFromLog(deviceLog, marker);
 	const fromLive = live ?? {};
-	const fromAppium = resultsFromLog(appiumLog, marker);
 	const screen = decodeEntities(captured?.sourceText ?? '');
 	const fromScreen = resultsFromText(screen, marker);
-	const sources = [fromDeviceLog, fromLive, fromAppium, fromScreen];
+	const sources = [fromDeviceLog, fromLive, fromScreen];
 	const modes = {};
 	for (const mode of MODE_KEYS)
 		modes[mode] = sources.map((source) => source.modes?.[mode]).find(Boolean);
@@ -610,19 +460,17 @@ function pickModes(deviceLog, live, appiumLog, captured, marker) {
 	let via = 'none';
 	if (hasV1Modes(fromDeviceLog.modes)) via = 'device-log';
 	else if (hasV1Modes(fromLive.modes)) via = fromLive.via ?? 'live-log';
-	else if (hasV1Modes(fromAppium.modes)) via = 'appium-log';
 	else if (hasV1Modes(fromScreen.modes)) via = 'screen';
 	else if (hasV1Modes(modes)) via = 'mixed';
 	return { modes, corpus, via, screen };
 }
 
 /** Reads a scene result from the most authoritative source that has one, with the screen text. */
-function pickScene(deviceLog, live, appiumLog, captured) {
+function pickScene(deviceLog, live, captured) {
 	const screen = decodeEntities(captured?.sourceText ?? '');
 	const candidates = [
 		['device-log', scenesFromLog(deviceLog).scene],
 		[live?.via ?? 'live-log', live?.scene],
-		['appium-log', scenesFromLog(appiumLog).scene],
 		['screen', scenesFromText(screen).scene],
 	];
 	const found = candidates.find(([, scene]) => scene);
@@ -631,22 +479,19 @@ function pickScene(deviceLog, live, appiumLog, captured) {
 
 /** Runs one device and returns its record. */
 async function runDevice(device, app, context) {
-	const { credentials, redact, build, marker, waitMs, pollMs, logPollMs, fetchFn, log } = context;
+	const { service, redact, build, marker, waitMs, pollMs, logPollMs, log } = context;
 	const started = Date.now();
 	const startedAt = new Date().toISOString();
 	const names = { build, session: `${device.key} h2 replay` };
 	const prefixBase = join(context.artifactsDir, safeName(build), device.key);
-	const client = appiumClient(HUB_URL, authHeaders(credentials), { fetchFn, redact });
+	const { client } = service;
 
-	log(`\n${device.key}: opening a session on ${appDeviceLabel(device)}`);
+	log(`\n${device.key}: opening a session on ${deviceLabel(device)}`);
 	let sessionId;
 	try {
-		sessionId = await client.newSession(
-			appCapabilities(device, app.appUrl, names, credentials, {
-				intentArguments: context.intentArguments,
-				scene: context.scene,
-			}),
-		);
+		sessionId = (
+			await service.open(app.appUrl, device, names, { launch: launchOf(device, context) })
+		).id;
 	} catch (error) {
 		log(`${device.key}: the session did not open: ${error.message}`);
 		return failedRecord(
@@ -660,13 +505,18 @@ async function runDevice(device, app, context) {
 	}
 	log(`${device.key}: session ${sessionId}`);
 	if (context.frame)
-		return runFrames(client, sessionId, device, app, context, names, prefixBase, {
+		return runFrames(client, sessionId, device, app, context, prefixBase, {
 			at: startedAt,
 			ms: started,
 		});
 
+	const completeIn = (text) =>
+		context.scene
+			? Boolean(scenesFromLog(text).scene)
+			: hasV1Modes(resultsFromLog(text, marker).modes);
 	let live;
 	let captured = {};
+	let ended;
 	try {
 		live = await waitForResult(client, sessionId, device, {
 			marker,
@@ -692,61 +542,26 @@ async function runDevice(device, app, context) {
 	} catch (error) {
 		log(`${device.key}: the wait failed: ${error.message}`);
 	} finally {
-		await endSession(client, sessionId, log);
+		const gaveResult = Boolean(live?.scene) || hasV1Modes(live?.modes);
+		ended = await context.close(sessionId, gaveResult ? completeIn : undefined);
 	}
+	const { log: deviceLog, mark } = ended;
 
-	const details = await resolveDetails(credentials, sessionId, names, device, {
-		fetchFn,
-		redact,
-		log,
-		waitMs: DEFAULTS.detailWaitMs,
-	});
-
-	let deviceLog = '';
-	if (details) {
-		try {
-			deviceLog = await fetchDeviceLog(credentials, details, { fetchFn, redact });
-		} catch (error) {
-			log(`${device.key}: the device log did not arrive: ${error.message}`);
-		}
-	}
-	let appiumLog = '';
-	const deviceComplete = context.scene
-		? Boolean(scenesFromLog(deviceLog).scene)
-		: hasV1Modes(resultsFromLog(deviceLog, marker).modes);
-	if (!deviceComplete && details) {
-		try {
-			appiumLog = await fetchAppiumLog(credentials, details, {
-				fetchFn,
-				redact,
-				attempts: 3,
-				gapMs: 2_000,
-			});
-		} catch {
-			// An Appium log is a last source; its absence does not change the result.
-		}
-	}
-
-	const picked = pickModes(deviceLog, live, appiumLog, captured, marker);
+	const picked = pickModes(deviceLog, live, captured, marker);
 	const modes = picked.modes;
 	const meta =
 		parseMarkerFromLog(deviceLog, 'H2META') ??
-		parseMarkerFromLog(appiumLog, 'H2META') ??
 		parseMarker(decodeEntities(captured?.sourceText ?? ''), 'H2META');
-	const sessionLink = details?.browser_url ? redact(details.browser_url) : null;
 	const artifacts = { ...captured };
 	if (artifacts.screenshot)
 		artifacts.screenshot = relative(import.meta.dirname, artifacts.screenshot);
 	if (artifacts.source) artifacts.source = relative(import.meta.dirname, artifacts.source);
 
 	if (context.scene) {
-		const pickedScene = pickScene(deviceLog, live, appiumLog, captured);
+		const pickedScene = pickScene(deviceLog, live, captured);
 		if (!pickedScene.scene) {
 			const appError =
-				live?.h2Error ??
-				errorFromLog(deviceLog) ??
-				errorFromLog(appiumLog) ??
-				errorFromLog(captured?.sourceText);
+				live?.h2Error ?? errorFromLog(deviceLog) ?? errorFromLog(captured?.sourceText);
 			const reason = appError
 				? `the app reported: ${appError}`
 				: live?.ended
@@ -755,15 +570,10 @@ async function runDevice(device, app, context) {
 						? `the H2SCENE result did not appear in ${Math.round(waitMs / 1000)} s`
 						: 'the H2SCENE result is missing';
 			if (deviceLog) writeText(`${prefixBase}-device.log`, tail(redact(deviceLog)));
-			if (appiumLog) writeText(`${prefixBase}-appium.log`, tail(redact(appiumLog)));
-			if (details?.hashed_id)
-				await markSession(credentials, details.hashed_id, false, reason, {
-					fetchFn,
-					redact,
-				}).catch((error) => log(`${device.key}: marking the session failed: ${error.message}`));
+			await mark(false);
 			log(`${device.key}: no scene result: ${reason}`);
 			return failedRecord(device, app, startedAt, started, reason, {
-				session: sessionLink,
+				session: sessionId,
 				artifacts,
 				commit: context.commit ?? null,
 				bundle: context.bundle ?? null,
@@ -781,16 +591,7 @@ async function runDevice(device, app, context) {
 		const sceneRec = sceneRecord(pickedScene.scene);
 		if (context.saveLogs && deviceLog)
 			writeText(`${prefixBase}-device.log`, tail(redact(deviceLog)));
-		if (details?.hashed_id)
-			await markSession(
-				credentials,
-				details.hashed_id,
-				accepted,
-				accepted
-					? `the scene result accepted from ${pickedScene.via}`
-					: `the scene result rejected: ${checked.problems.join('; ')}`,
-				{ fetchFn, redact },
-			).catch((error) => log(`${device.key}: marking the session failed: ${error.message}`));
+		await mark(accepted);
 		const figureText = SCENE_MODE_KEYS.filter((mode) => sceneRec.modes[mode])
 			.map(
 				(mode) =>
@@ -810,7 +611,7 @@ async function runDevice(device, app, context) {
 			label: sceneRec.label,
 			measuredAt: sceneRec.measuredAt,
 			source: pickedScene.via,
-			session: sessionLink,
+			session: sessionId,
 			status: accepted ? 'ok' : 'rejected',
 			accepted,
 			modes: sceneRec.modes,
@@ -843,16 +644,7 @@ async function runDevice(device, app, context) {
 		}
 		if (context.saveLogs && deviceLog)
 			writeText(`${prefixBase}-device.log`, tail(redact(deviceLog)));
-		if (details?.hashed_id)
-			await markSession(
-				credentials,
-				details.hashed_id,
-				accepted,
-				accepted
-					? `the ${checked.version} result accepted from ${picked.via}`
-					: `the ${checked.version} result rejected: ${problems.join('; ')}`,
-				{ fetchFn, redact },
-			).catch((error) => log(`${device.key}: marking the session failed: ${error.message}`));
+		await mark(accepted);
 		log(
 			accepted
 				? `${device.key}: ${checked.version} result from the ${picked.via}: js p50 ${js.percentiles.p50} p95 ${js.percentiles.p95} ms, native p50 ${native.percentiles.p50} p95 ${native.percentiles.p95} ms, ${native.nativeCallsPerFrame} native calls per frame`
@@ -867,7 +659,7 @@ async function runDevice(device, app, context) {
 			percentiles: native.percentiles,
 			unit: native.unit ?? 'ms',
 			source: picked.via,
-			session: sessionLink,
+			session: sessionId,
 			status: accepted ? 'ok' : 'rejected',
 			accepted,
 			modes: modeRecords,
@@ -885,11 +677,7 @@ async function runDevice(device, app, context) {
 	const missing = [];
 	if (!modes.js) missing.push('js');
 	if (!modes.nativeHook) missing.push('nativeHook');
-	const appError =
-		live?.h2Error ??
-		errorFromLog(deviceLog) ??
-		errorFromLog(appiumLog) ??
-		errorFromLog(captured?.sourceText);
+	const appError = live?.h2Error ?? errorFromLog(deviceLog) ?? errorFromLog(captured?.sourceText);
 	const reason = appError
 		? `the app reported: ${appError}`
 		: live?.ended
@@ -900,14 +688,10 @@ async function runDevice(device, app, context) {
 					? `both ${marker} results did not appear in ${Math.round(waitMs / 1000)} s`
 					: `both ${marker} results are missing`;
 	if (deviceLog) writeText(`${prefixBase}-device.log`, tail(redact(deviceLog)));
-	if (appiumLog) writeText(`${prefixBase}-appium.log`, tail(redact(appiumLog)));
-	if (details?.hashed_id)
-		await markSession(credentials, details.hashed_id, false, reason, { fetchFn, redact }).catch(
-			(error) => log(`${device.key}: marking the session failed: ${error.message}`),
-		);
+	await mark(false);
 	log(`${device.key}: no two-mode result: ${reason}`);
 	return failedRecord(device, app, startedAt, started, reason, {
-		session: sessionLink,
+		session: sessionId,
 		artifacts,
 		commit: context.commit ?? null,
 		bundle: context.bundle ?? null,
@@ -1054,8 +838,14 @@ async function runLocalFrames(options, frameRules) {
 		// Start from an empty log so that a line from an earlier run cannot end the wait.
 		'appium:clearDeviceLogsOnStart': true,
 	});
+	const close = async (id) => {
+		await client.deleteSession(id).catch((error) => {
+			if (!isGone(error)) log(`  ending the session failed: ${error.message}`);
+		});
+		return { log: '', mark: async () => {} };
+	};
 	const context = {
-		hub: options.hub,
+		close,
 		redact: String,
 		frameRules,
 		waitMs,
@@ -1071,7 +861,6 @@ async function runLocalFrames(options, frameRules) {
 		device,
 		{ appUrl: app },
 		context,
-		{},
 		prefix,
 		start,
 	);
@@ -1088,10 +877,8 @@ async function main() {
 			'--only',
 			'--build',
 			'--wait',
-			'--parallel',
 			'--marker',
 			'--out',
-			'--custom-id',
 			'--expect-runtime',
 			'--check-result',
 			'--reference',
@@ -1142,10 +929,8 @@ async function main() {
 		return runLocalFrames(options, frameRules);
 	}
 
-	let redact = (text) => String(text);
-	const credentials = readCredentials();
-	redact = makeRedactor(credentials);
-
+	const service = phoneService();
+	const { log, redact } = service;
 	const scene = Boolean(options.scene);
 	const frame = Boolean(options.frame);
 	if (frame && frameRules.shaderChanges > 0)
@@ -1158,12 +943,10 @@ async function main() {
 	const build = options.build ?? `h2-native-${buildStamp()}`;
 	const marker = options.marker ?? DEFAULT_MARKER;
 	const waitMs = positiveNumber(options.wait, DEFAULTS.waitSeconds, '--wait') * 1_000;
-	const askedParallel = positiveNumber(options.parallel, 1, '--parallel');
 	const appsFile = options.apps ?? DEFAULTS.apps;
 	const out = options.out ?? DEFAULTS.out;
 	const appSource = options.app ?? rest[0];
 	const dryRun = Boolean(options.dryRun);
-	const log = (line) => console.log(redact(line));
 
 	const commit = repoCommit();
 	const bundle = frame ? undefined : bundleInfo();
@@ -1176,10 +959,8 @@ async function main() {
 		);
 	const apps = await resolveApps(
 		appSource,
-		{ appsFile, platform: options.platform, customId: options.customId, dryRun },
-		credentials,
-		redact,
-		log,
+		{ appsFile, platform: options.platform, dryRun },
+		service,
 	);
 
 	const selected = pickDevices(listOption(options.only), APP_DEVICES);
@@ -1196,27 +977,11 @@ async function main() {
 			'--android-jit and --intent-arguments apply to Android only; use --only galaxys24,pixel9',
 		);
 
-	const [plan, listed] = await Promise.all([
-		fetchPlan(credentials, { redact }),
-		fetchDevices(credentials, { redact }),
-	]);
-	const problems = appDeviceProblems(selected, listed);
-	if (problems.length > 0)
-		throw new Error(`the device matrix does not fit App Automate:\n  ${problems.join('\n  ')}`);
-	const freeSessions = plan.parallel_sessions_max_allowed - plan.parallel_sessions_running;
-	if (freeSessions < 1)
-		throw new Error(
-			`all ${plan.parallel_sessions_max_allowed} parallel sessions of the ${plan.automate_plan} plan are in use; end them on the dashboard, or wait`,
-		);
-	const parallel = Math.min(askedParallel, freeSessions);
-
-	log(
-		`plan: ${plan.automate_plan}, ${plan.parallel_sessions_max_allowed} parallel sessions, ${plan.parallel_sessions_running} running`,
-	);
-	log(`devices: ${selected.length} sessions, up to ${parallel} at a time`);
+	await service.checkAccount();
+	log(`devices: ${selected.length} sessions, one after the other`);
 	for (const device of selected) {
 		const app = apps[device.platform];
-		log(`  ${device.key}: ${appDeviceLabel(device)}  app ${app.appUrl}`);
+		log(`  ${device.key}: ${deviceLabel(device)}  app ${app.appUrl}`);
 	}
 	if (intentArguments) log(`android intent arguments: ${intentArguments}`);
 	if (expectedRuntime) log(`expected runtime: ${expectedRuntime}`);
@@ -1228,7 +993,8 @@ async function main() {
 	}
 
 	const context = {
-		credentials,
+		service,
+		close: (id, isWhole) => service.close({ id }, isWhole),
 		redact,
 		build,
 		commit,
@@ -1243,14 +1009,14 @@ async function main() {
 		waitMs,
 		pollMs: DEFAULTS.pollMs,
 		logPollMs: DEFAULTS.logPollMs,
-		fetchFn: fetch,
 		artifactsDir: DEFAULTS.artifacts,
 		saveLogs: Boolean(options.saveLogs),
 		log,
 	};
-	const results = await runPool(selected, parallel, (device) =>
-		runDevice(device, apps[device.platform], context),
-	);
+	service.closeOnStop();
+	const results = [];
+	for (const device of selected)
+		results.push(await runDevice(device, apps[device.platform], context));
 
 	const stored = readJson(out);
 	const byKey = new Map();
@@ -1265,7 +1031,6 @@ async function main() {
 			platform,
 			{
 				appUrl: app.appUrl,
-				customId: app.customId ?? null,
 				fileName: app.fileName ?? null,
 				sha256: app.sha256 ?? null,
 				sizeBytes: app.sizeBytes ?? null,
@@ -1297,12 +1062,6 @@ main()
 		process.exitCode = code;
 	})
 	.catch((error) => {
-		let message = error?.message ?? String(error);
-		try {
-			message = makeRedactor(readCredentials())(message);
-		} catch {
-			// A missing credential file is itself a reason that the run cannot start.
-		}
-		console.error(message);
+		console.error(error?.message ?? String(error));
 		process.exitCode = 1;
 	});

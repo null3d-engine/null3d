@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { zipOf } from '../../bench/native-h2/phones/zip-of.ts';
 import { EngineError } from '../../packages/engine/src/errors/engine-error.ts';
 import { errorText } from '../../packages/engine/src/host/error-text.ts';
 import { scaledBudget } from '../../tests/lib/run-budget.ts';
@@ -321,6 +322,9 @@ describe('the tools that measure the live app', () => {
 });
 
 describe('the tool that takes a Creek picture on a cloud phone', () => {
+	const account = mkdtempSync(join(folder, 'account-'));
+	for (const name of ['.testmu-user', '.testmu'])
+		writeFileSync(join(account, name), 'stand-in', { mode: 0o600 });
 	const accepted = readFileSync(join(RESULTS, 'pixel9-live-app-log.txt'), 'utf8');
 	const acceptedPicture = join(RESULTS, 'pixel9-live-app-low.png');
 
@@ -334,21 +338,22 @@ describe('the tool that takes a Creek picture on a cloud phone', () => {
 			`${name}-cloud.mjs`,
 			`import { readFileSync } from 'node:fs';
 const answers = [
-	['GET', /\\/plan\\.json$/, { automate_plan: 'stand-in', parallel_sessions_max_allowed: 1, parallel_sessions_running: 0 }],
-	['GET', /\\/devices\\.json$/, [{ os: 'android', os_version: '17.0', device: 'Google Pixel 9' }]],
+	['GET', /\\/org\\/concurrency$/, { data: { max_concurrency: 1, running: 0, queued: 0 } }],
+	['GET', /\\/sessions\\?status=running/, { data: null }],
+	['GET', /\\/list\\?region=/, [{ deviceName: 'Pixel 9', platformVersion: '16' }]],
+	['POST', /\\/app\\/upload\\//, { app_url: 'lt://stand-in' }],
 	['POST', /\\/session$/, { value: { sessionId: 'stand-in' } }],
 	['POST', /\\/session\\/stand-in\\/log$/, { value: [${JSON.stringify(live)}] }],
 	['POST', /\\/session\\/stand-in\\/execute\\/sync$/, { value: readFileSync(${JSON.stringify(acceptedPicture)}).toString('base64') }],
 	['DELETE', /\\/session\\/stand-in$/, { value: null }],
-	['GET', /\\/sessions\\/stand-in\\.json$/, { hashed_id: 'stand-in', device_logs_url: 'https://stand-in.invalid/log' }],
-	['GET', /stand-in\\.invalid\\/log$/, ${JSON.stringify(whole)}],
-	['PUT', /\\/sessions\\/stand-in\\.json$/, {}],
+	['GET', /\\/sessions\\/stand-in\\/log\\/devicelogzip$/, Buffer.from('${zipOf(whole).toString('base64')}', 'base64')],
+	['PATCH', /\\/sessions\\/stand-in$/, {}],
 ];
 globalThis.fetch = async (url, { method = 'GET', body } = {}) => {
 	const found = answers.find((each) => each[0] === method && each[1].test(String(url)));
 	if (!found) throw new Error('the stand-in cloud does not know ' + method + ' ' + url);
-	if (method === 'PUT') console.log('session marked ' + JSON.parse(body).status);
-	return new Response(typeof found[2] === 'string' ? found[2] : JSON.stringify(found[2]));
+	if (method === 'PATCH') console.log('session marked ' + JSON.parse(body).status_ind);
+	return new Response(Buffer.isBuffer(found[2]) ? found[2] : JSON.stringify(found[2]));
 };
 `,
 		);
@@ -359,13 +364,13 @@ globalThis.fetch = async (url, { method = 'GET', body } = {}) => {
 				'--import',
 				cloud,
 				join(ROOT, 'bench/native-h2/creek-frame/web/pixel9-live-app.mjs'),
-				...['--app', 'bs://stand-in', '--wait', '30'],
+				...['--app', inFolder(`${name}.apk`, 'app'), '--wait', '30'],
 				...['--limits', join(RESULTS, 'limits-galaxy-s24.json')],
 				...['--emulator', acceptedPicture, '--pixel9', acceptedPicture],
 				...['--out', join(folder, `${name}.png`), '--run', record],
 				...['--log', join(folder, `${name}-log.txt`)],
 			],
-			{ BROWSERSTACK_USERNAME: 'stand-in-user', BROWSERSTACK_ACCESS_KEY: 'stand-in-key' },
+			{ HOME: account },
 		);
 		return { ...result, recorded: existsSync(record) };
 	}

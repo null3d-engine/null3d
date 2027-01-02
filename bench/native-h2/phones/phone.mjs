@@ -15,6 +15,8 @@
 //   --browser <file>    the record of the game picture from this phone's own Chrome, which
 //                       pixel9-reference.mjs writes; default results/<key>/chrome-creek.png.json.
 //                       chrome-creek-later.png.json beside it holds the later frame, when it exists
+//   --region <name>     the data center that must give the phone, of ap, eu and us; default the
+//                       first one that lists it
 //   --logs <folder>     where the whole device logs go; default target/phones
 //   --dry-run           check the files and the service, and open no phone
 //
@@ -29,6 +31,8 @@ import { loadPng, repo } from '../creek-frame/web/page.mjs';
 import { appLines, failureIn, hasAppLines } from '../runner/lib/app-log.mjs';
 import { listOption, parseOptions } from '../runner/lib/cli.mjs';
 import { parseMarkerFromLog } from '../runner/lib/marker.mjs';
+import { phoneService } from '../runner/lib/phone-service.mjs';
+import { regionOption } from '../runner/lib/testmu.mjs';
 import { buildStamp, readJson, sha256, writeJson, writeText } from '../runner/lib/util.mjs';
 import {
 	closedBy,
@@ -41,7 +45,6 @@ import {
 	wrongPhone,
 } from './rules.mjs';
 import { appOf, takeRun } from './runs.mjs';
-import { SERVICES } from './services.mjs';
 
 const HERE = import.meta.dirname;
 const ROWS = resolve(HERE, 'results');
@@ -119,7 +122,7 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 	const shown = [given.log, given.invalidLog].filter(Boolean).join('\n');
 	const ended = reachesEnd(run, shown);
 	const isWhole = ended ? (text) => reachesEnd(run, text) : hasAppLines;
-	const { log: whole, mark, notClosed } = await service.close(session, phone, isWhole);
+	const { log: whole, mark, notClosed } = await service.close(session, isWhole);
 	let lines;
 	try {
 		lines = judgeRun(run, evidenceOf(run, given), phone);
@@ -307,6 +310,7 @@ async function main() {
 			'--scene-reference',
 			'--scene-limits',
 			'--browser',
+			'--region',
 			'--logs',
 		],
 		flags: ['--dry-run'],
@@ -314,8 +318,9 @@ async function main() {
 	const phones = phonesOf(readJson(resolve(HERE, 'classes.json')));
 	const phone = phones.find((one) => one.key === options.phone);
 	if (!phone) throw new Error(`--phone takes one of ${phones.map((one) => one.key).join(', ')}`);
-	if (!SERVICES[phone.service])
-		throw new Error(`no service in this runner has ${phone.device}: it is on ${phone.service}`);
+	if (phone.service !== 'testmu')
+		throw new Error(`this runner cannot open ${phone.device}: it is on ${phone.service}`);
+	const region = regionOption(options.region);
 	if (!options.apps) throw new Error('--apps names the file that lists the app files');
 	const runs = listOption(options.runs ?? RUNS.join(','));
 	const unknown = runs.filter((run) => !RUNS.includes(run));
@@ -338,10 +343,11 @@ async function main() {
 	held.scene.browser = browser && { ...browser, later };
 	const list = resolve(options.apps);
 	const apps = readApps(readJson(list), dirname(list), held.picture.coreSha256);
-	const service = SERVICES[phone.service]();
-	const log = (line) => console.log(service.redact(String(line)));
-	await service.check(phone);
+	const service = phoneService();
+	const { log } = service;
+	const listedIn = await service.check(phone);
 	log(`${phone.device}, Android ${phone.osVersion}, on ${service.name}; runs: ${runs.join(', ')}`);
+	log(listedIn ? `listed in ${listedIn}` : 'no data center lists it now, so it may be busy');
 	if (options.dryRun) return;
 
 	const folder = resolve(ROWS, phone.key);
@@ -384,14 +390,7 @@ async function main() {
 	};
 	const rowPath = resolve(ROWS, `${phone.key}.json`);
 	const unlock = lockPhone(resolve(tmpdir(), `null3d-phone-${phone.key}.lock`));
-	// A stopped run must not leave a phone open, because an open session blocks the next one.
-	const stop = async () => {
-		log('closing the phone; stop again to leave it open');
-		for (const fault of await service.closeAll()) log(`WARNING  ${fault}`);
-		unlock();
-		process.exit(130);
-	};
-	for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop);
+	service.closeOnStop(unlock);
 	try {
 		let row = existsSync(rowPath) ? readJson(rowPath) : {};
 		const uploaded = new Map();
@@ -399,7 +398,7 @@ async function main() {
 		for (const run of runs) {
 			row = await takePhone({
 				service,
-				phone,
+				phone: { ...phone, region },
 				apps,
 				runs: [run],
 				row,

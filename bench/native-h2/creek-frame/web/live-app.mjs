@@ -6,12 +6,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { refusePrivateData } from '../../../../tools/lib/private-data.ts';
-import { HUB_URL, uploadApp } from '../../runner/lib/api.mjs';
 import { deathIn, failureIn, LATE_ERROR_MS } from '../../runner/lib/app-log.mjs';
-import { appiumClient } from '../../runner/lib/appium.mjs';
-import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
-import { logText } from '../../runner/lib/marker.mjs';
-import { sha256, sleep } from '../../runner/lib/util.mjs';
+import { phoneService } from '../../runner/lib/phone-service.mjs';
+import { regionOption } from '../../runner/lib/testmu.mjs';
+import { buildStamp, sha256, sleep } from '../../runner/lib/util.mjs';
 import { option } from './page.mjs';
 
 const BOOT = 'assets/boot.js';
@@ -67,10 +65,10 @@ export function packApp(from, to, prelude, changes) {
 
 /** Sends the app file to the device cloud and prints its address there. */
 export async function uploadLiveApp(app, name) {
-	const credentials = readCredentials();
-	const redact = makeRedactor(credentials);
-	const { appUrl } = await uploadApp(credentials, name, readFileSync(app), { redact });
-	console.log(appUrl);
+	const bytes = readFileSync(app);
+	console.log(
+		await phoneService().upload({ record: { path: name, sha256: sha256(bytes) }, bytes }),
+	);
 }
 
 /** Starts and reads the app through adb. */
@@ -101,63 +99,45 @@ function adbPhone(serial, app) {
 	};
 }
 
-/** Starts and reads the app in one App Automate session. */
-function cloudPhone(device, osVersion, appUrl, buildName) {
-	const credentials = readCredentials();
-	const redact = makeRedactor(credentials);
-	const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-	const phone = {
+/** Starts and reads the app in one session of the device cloud. */
+function cloudPhone(phone, appUrl, name) {
+	const service = phoneService();
+	let session;
+	return {
 		async open() {
-			phone.name = await client.newSession({
-				platformName: 'android',
-				'appium:deviceName': device,
-				'appium:platformVersion': osVersion,
-				'appium:automationName': 'UiAutomator2',
-				'appium:app': appUrl,
-				'appium:autoLaunch': false,
-				'appium:newCommandTimeout': 300,
-				'bstack:options': {
-					userName: credentials.user,
-					accessKey: credentials.key,
-					projectName: 'frame trial',
-					buildName,
-					sessionName: `${buildName} ${device}`,
-					deviceLogs: true,
-					video: false,
-					idleTimeout: 300,
-				},
-			});
+			service.closeOnStop();
+			const names = { build: `${name} ${buildStamp()}`, session: `${name} ${phone.device}` };
+			session = await service.open(appUrl, phone, names);
+			this.name = session.id;
 		},
 		async start(extras) {
-			await client.getLog(phone.name, 'logcat');
-			await client.execute(phone.name, 'mobile: startActivity', [
-				{ component: ACTIVITY, stop: true, wait: true, extras },
-			]);
+			// The reading leaves the lines of an earlier start out of the next one.
+			await session.readLog();
+			await session.open(ACTIVITY, extras);
 		},
-		read: async () => ({ more: logText(await client.getLog(phone.name, 'logcat')) }),
+		read: async () => ({ more: await session.readLog() }),
 		async close() {
-			if (phone.name) await client.deleteSession(phone.name);
+			const [fault] = await service.closeAll();
+			if (fault) throw new Error(fault);
 		},
 	};
-	return phone;
 }
 
 /** The phone that the command names, by --serial or by --device, --os-version and --app-url. */
 function namedPhone(app, buildName) {
 	const serial = option('--serial');
-	return serial
-		? adbPhone(serial, app)
-		: cloudPhone(option('--device'), option('--os-version'), option('--app-url'), buildName);
+	if (serial) return adbPhone(serial, app);
+	const phone = {
+		device: option('--device'),
+		osVersion: option('--os-version'),
+		region: regionOption(option('--region')),
+	};
+	return cloudPhone(phone, option('--app-url'), buildName);
 }
 
 /** Opens the phone that the command names, gives it to `use`, and closes it whatever happens. */
 export async function withPhone(app, buildName, use) {
 	const phone = namedPhone(app, buildName);
-	// A caller's time limit must not leave the phone taken.
-	process.once('SIGTERM', async () => {
-		await phone.close().catch(() => {});
-		process.exit(143);
-	});
 	try {
 		await phone.open();
 		console.log(`session ${phone.name}`);

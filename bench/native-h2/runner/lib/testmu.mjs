@@ -1,24 +1,35 @@
-// TestMu AI, once LambdaTest, as the runner uses it: the account from the home files, the limit of
-// the plan, the phones that a script can open now, the app upload, the session options, the facts
-// of an open phone, and the log and the verdict of a session that ended. Everything else on the
-// phone goes through the shared Appium client. Every error text passes through the redactor.
+// The interface of TestMu AI, once LambdaTest, as the runner uses it: the account from the home
+// files, whether the plan has a free phone, the phones that a script can open now, the app upload,
+// the session options, the facts of an open phone, and the log and the verdict of a session that
+// ended. Everything else on the phone goes through the shared Appium client. Every error text
+// passes through the redactor.
 
-import { readFileSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { refusePrivateData } from '../../../../tools/lib/private-data.ts';
-import { authHeaders, makeRedactor } from './credentials.mjs';
+import { authHeaders, makeRedactor, readAccount } from './credentials.mjs';
 import { sleep as realSleep } from './util.mjs';
 
 export const HUB_URL = 'https://mobile-hub.lambdatest.com/wd/hub';
 export const API_BASE = 'https://mobile-api.lambdatest.com/mobile-automation/api/v1';
+/** The interface of the web sessions, which a browser on a phone is one of. */
+export const WEB_API_BASE = 'https://api.lambdatest.com/automation/api/v1';
 export const UPLOAD_URL = 'https://manual-api.lambdatest.com/app/upload/realDevice';
 
 /** The data centers, in the order in which a phone is looked for. */
 export const REGIONS = ['ap', 'eu', 'us'];
-/** The Appium that the service starts. Later major versions drop the log call that the runner uses. */
-const APPIUM_VERSION = '2.12.1';
+/** What an app session needs on each system, besides the phone. */
+const DRIVERS = {
+	android: {
+		automationName: 'UiAutomator2',
+		// Later major versions drop the log call that the runner uses.
+		appiumVersion: '2.12.1',
+		// Some phones write these lines without end, and the service then loses lines of the app.
+		logcatFilterSpecs: ['libnfc_nci:S', 'StNfcHal:S', 'CompatConfig:S', '*:V'],
+	},
+	ios: { automationName: 'XCUITest' },
+};
+/** The browser of each system. */
+const BROWSERS = { android: 'chrome', ios: 'safari' };
 /** How long a session may stay silent, in seconds. */
 const IDLE_SECONDS = 300;
 /** How long a session may wait for a busy phone, in seconds: the least that the service takes. */
@@ -43,33 +54,31 @@ export class TestMuError extends Error {
 	}
 }
 
-function readSecret(home, name, what) {
-	const path = join(home, name);
-	let mode;
-	try {
-		mode = statSync(path).mode;
-	} catch {
-		throw new Error(`no TestMu ${what}: put it in ~/${name} and run chmod 600 ~/${name}`);
-	}
-	if ((mode & 0o077) !== 0)
-		throw new Error(`~/${name} can be read by other users: run chmod 600 ~/${name}`);
-	const value = readFileSync(path, 'utf8').trim();
-	if (!value) throw new Error(`~/${name} is empty: put the TestMu ${what} in it`);
-	return value;
-}
-
 /** Reads the account from two home files that their owner alone may read. */
-export function readTestMuCredentials(home = homedir()) {
-	return {
-		user: readSecret(home, '.testmu-user', 'username'),
-		key: readSecret(home, '.testmu', 'access key'),
-	};
-}
+export const readTestMuCredentials = (home) =>
+	readAccount('TestMu', { userFile: '.testmu-user', keyFile: '.testmu' }, home);
 
 /** The makers that the service leaves out of its phone names. */
 const UNNAMED_MAKERS = /^(Google|Samsung|Motorola) /;
 
-/** The name and the Android version by which the service knows a phone of the runner. */
+/** A short name of a phone for a file, such as `pixel9`. */
+export const phoneTag = (device) =>
+	device
+		.replace(UNNAMED_MAKERS, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '');
+
+/** A data center that a command names, or undefined when it names none. */
+export function regionOption(name) {
+	if (name !== undefined && !REGIONS.includes(name))
+		throw new Error(`--region takes one of ${REGIONS.join(', ')}`);
+	return name;
+}
+
+/** The system of a phone. A phone that names none has Android. */
+export const systemOf = (phone) => phone.platform ?? 'android';
+
+/** The name and the system version by which the service knows a phone of the runner. */
 export function testMuPhone(phone) {
 	return {
 		deviceName: phone.device.replace(UNNAMED_MAKERS, ''),
@@ -78,23 +87,24 @@ export function testMuPhone(phone) {
 }
 
 /**
- * The session options for a phone, with an app, or with Chrome when there is no app. Without a data
- * center the service takes the nearest one. A tunnel name lets the phone reach this computer.
+ * The session options for a phone, with an app, or with the system's browser when there is no app.
+ * Without a data center the service takes the nearest one. A tunnel name lets the phone reach this
+ * computer. The app starts with the session when `launch` is given, which holds the driver's own
+ * options for that start, such as the arguments of the app.
  */
-export function testMuCapabilities(phone, appUrl, names, region) {
+export function testMuCapabilities(phone, appUrl, names, { region, launch } = {}) {
+	const platformName = systemOf(phone);
 	return {
-		platformName: 'android',
-		...(!appUrl && { browserName: 'chrome' }),
+		platformName,
+		...(!appUrl && { browserName: BROWSERS[platformName] }),
 		'LT:Options': {
 			w3c: true,
 			isRealMobile: true,
-			platformName: 'android',
+			platformName,
 			...testMuPhone(phone),
 			...(region && { region: region.toUpperCase() }),
-			appiumVersion: APPIUM_VERSION,
-			automationName: 'UiAutomator2',
-			// The screens that the runner opens are not the app's launcher screen.
-			...(appUrl && { app: appUrl, autoLaunch: false }),
+			...DRIVERS[platformName],
+			...(appUrl && { app: appUrl, autoLaunch: launch !== undefined, ...launch }),
 			build: names.build,
 			name: names.session,
 			...(names.tunnel && { tunnel: true, tunnelName: names.tunnel }),
@@ -195,25 +205,43 @@ export function testMuApi(credentials, options = {}) {
 		}
 		throw failure;
 	}
-	const read = async (what, path) => JSON.parse(String(await call(what, `${API_BASE}${path}`)));
+	const read = async (what, path, base = API_BASE) =>
+		JSON.parse(String(await call(what, `${base}${path}`)));
 	const sessionPath = (id) => `/sessions/${encodeURIComponent(id)}`;
 
+	/** How many app sessions on phones the plan allows at a time, and how many run or wait now. */
+	async function appSessions() {
+		const { data } = await read('the session limit', '/org/concurrency');
+		const limit = { most: data?.max_concurrency, running: data?.running, queued: data?.queued };
+		if (!Object.values(limit).every(Number.isInteger))
+			throw new TestMuError('TestMu answered the session limit without figures');
+		return limit;
+	}
+	/** How many browser sessions run on phones now. Those on desktops take no phone. */
+	async function browsersOnPhones() {
+		const path = '/sessions?status=running&limit=100';
+		const { data } = await read('the list of browser sessions', path, WEB_API_BASE);
+		return (data ?? []).filter(({ platform }) => /^(android|ios)/i.test(platform)).length;
+	}
+
 	return {
-		/** How many sessions the plan allows at a time, and how many run or wait now. */
-		async limit() {
-			const { data } = await read('the session limit', '/org/concurrency');
-			const limit = { most: data?.max_concurrency, running: data?.running, queued: data?.queued };
-			if (!Object.values(limit).every(Number.isInteger))
-				throw new TestMuError('TestMu answered the session limit without figures');
-			return limit;
-		},
-		/** Refuses when the plan has no free app session, after `tries` looks with a pause between them. */
+		/**
+		 * Refuses when the plan has no free phone, after `tries` looks with a pause between them. App
+		 * sessions and browser sessions share the plan's phones, and the service's own figure counts
+		 * the app sessions alone.
+		 */
 		async check(tries = 1) {
 			for (let attempt = 1; ; attempt++) {
-				const { most, running, queued } = await this.limit();
+				const [{ most, running, queued }, browsers] = await Promise.all([
+					appSessions(),
+					browsersOnPhones(),
+				]);
 				if (most === 0) throw new Error('the TestMu plan allows no app session on a real phone');
-				if (running + queued < most) return;
-				if (attempt >= tries) throw new Error('every session of the TestMu plan is in use');
+				if (running + queued + browsers < most) return;
+				if (attempt >= tries)
+					throw new Error(
+						`every phone of the TestMu plan is in use: ${running + queued} app and ${browsers} browser sessions, and the plan allows ${most} together`,
+					);
 				await sleep(ROOM_WAIT_MS);
 			}
 		},
@@ -227,8 +255,9 @@ export function testMuApi(credentials, options = {}) {
 		 */
 		async regionOf(phone) {
 			const { deviceName, platformVersion } = testMuPhone(phone);
+			const os = systemOf(phone);
 			const lists = await Promise.all(
-				REGIONS.map((region) => read('the phone list', `/list?region=${region}&os=android`)),
+				REGIONS.map((region) => read('the phone list', `/list?region=${region}&os=${os}`)),
 			);
 			const at = lists.findIndex((list) =>
 				list.some(
@@ -256,10 +285,6 @@ export function testMuApi(credentials, options = {}) {
 			if (typeof answer.app_url !== 'string')
 				throw new TestMuError('TestMu answered the upload without an app address');
 			return answer.app_url;
-		},
-		/** What the service recorded about a session, such as its length in seconds. */
-		async session(id) {
-			return (await read('the session', sessionPath(id))).data;
 		},
 		async mark(id, passed) {
 			await call('the verdict', `${API_BASE}${sessionPath(id)}`, {

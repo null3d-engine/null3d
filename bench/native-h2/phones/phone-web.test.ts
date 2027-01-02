@@ -49,14 +49,17 @@ async function windowOf({ failure, losesGpu, afterWindow }: Faults) {
 	const document = { visibilityState: 'visible', hidden: false, querySelector: () => null };
 	const gpu = { requestAdapter: async () => ({ info: { vendor: 'a vendor' } }) };
 	const phone = makePhonePage({
-		client: { navigate: async () => {}, context: async () => null },
-		execute: async (_session: string, script: string) =>
-			new Function('globalThis', 'document', 'navigator', 'performance', script)(
-				page,
-				document,
-				{ gpu, userAgent: 'a fake Chrome' },
-				{ getEntriesByType: () => [] },
-			),
+		client: {
+			navigate: async () => {},
+			context: async () => null,
+			execute: async (_session: string, script: string) =>
+				new Function('globalThis', 'document', 'navigator', 'performance', script)(
+					page,
+					document,
+					{ gpu, userAgent: 'a fake Chrome' },
+					{ getEntriesByType: () => [] },
+				),
+		},
 		log() {},
 	});
 	await phone.openPage('a session', { run: 1, base: 'http://localhost', waitSeconds: 10 });

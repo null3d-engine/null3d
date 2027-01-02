@@ -2,16 +2,13 @@
 // WebGPU in an app. It draws the same black and white levels and reads the pixels back.
 //
 //   node bench/native-h2/creek-frame/web/level-probe-webgl2.mjs                       this computer's Chrome
-//   node bench/native-h2/creek-frame/web/level-probe-webgl2.mjs --phone "Samsung Galaxy S24" --os-version 16.0
+//   node bench/native-h2/creek-frame/web/level-probe-webgl2.mjs --phone "Samsung Galaxy S24" --os-version 16
 //   ... --out <file.json>   keeps the figures
 //
 // The page needs nothing from the network: the script that the driver runs holds the whole probe.
 
 import { resolve } from 'node:path';
-import { HUB_URL } from '../../runner/lib/api.mjs';
-import { appiumClient } from '../../runner/lib/appium.mjs';
-import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
-import { browserCapabilities } from '../../runner/lib/devices.mjs';
+import { phoneService } from '../../runner/lib/phone-service.mjs';
 import { buildStamp, writeJson } from '../../runner/lib/util.mjs';
 import { describeRow, LEVELS_DRAWN, PER_LEVEL, rowOf, STEP } from './level-blend.mjs';
 import { launch, option } from './page.mjs';
@@ -154,17 +151,15 @@ async function onThisComputer() {
 }
 
 async function onPhone(device, osVersion) {
-	const credentials = readCredentials();
-	const redact = makeRedactor(credentials);
-	const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-	const phone = { os: 'android', browser: 'chrome', device, osVersion };
+	const service = phoneService();
+	service.closeOnStop();
 	const names = { build: `level probe ${buildStamp()}`, session: `${device} WebGL2 level probe` };
-	const session = await client.newSession(browserCapabilities(phone, names, credentials));
+	const { id } = await service.open(undefined, { device, osVersion }, names);
 	try {
-		const result = await client.execute(session, `return (${probe})(arguments[0])`, [SHAPE]);
-		return { session, device, osVersion, ...result };
+		const result = await service.client.execute(id, `return (${probe})(arguments[0])`, [SHAPE]);
+		return { session: id, device, osVersion, ...result };
 	} finally {
-		await client.deleteSession(session);
+		for (const fault of await service.closeAll()) service.log(`WARNING  ${fault}`);
 	}
 }
 

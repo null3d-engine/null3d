@@ -5,15 +5,15 @@ import { describe, expect, test } from 'bun:test';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deflateRawSync } from 'node:zlib';
 import { searchTerms, thisComputer } from '../../../tools/lib/private-data.ts';
-import { uploadApp } from '../runner/lib/api.mjs';
 import { deathIn, failureIn } from '../runner/lib/app-log.mjs';
+import { AppiumError } from '../runner/lib/appium.mjs';
+import { OPEN_TRIES, openSessions, phoneService } from '../runner/lib/phone-service.mjs';
 import { readTestMuCredentials, testMuCapabilities, testMuPhone } from '../runner/lib/testmu.mjs';
 import { takePhone } from './phone.mjs';
 import { wrongPhone } from './rules.mjs';
 import { takeRun } from './runs.mjs';
-import { openSessions, testMu } from './services.mjs';
+import { zipOf } from './zip-of.ts';
 
 const ACCOUNT = { user: 'a-fake-user', key: 'a-fake-key' };
 const PHONE = { key: 'moto', device: 'Motorola Moto G54 5G', osVersion: '15.0' };
@@ -40,34 +40,6 @@ type Answers = Record<string, (sent: Sent, times: number) => Answer>;
 
 const value = (body: unknown): Answer => ({ body: { value: body } });
 
-/** A zip archive of compressed files, with the header fields that a reader needs. */
-function zipOf(...texts: string[]) {
-	const files: Buffer[] = [];
-	const list: Buffer[] = [];
-	let offset = 0;
-	for (const [i, text] of texts.entries()) {
-		const name = Buffer.from(`device-${i}.log`);
-		const data = deflateRawSync(text);
-		const local = Buffer.alloc(30);
-		local.write('PK\x03\x04', 'latin1');
-		local.writeUInt16LE(name.length, 26);
-		const entry = Buffer.alloc(46);
-		entry.write('PK\x01\x02', 'latin1');
-		entry.writeUInt16LE(8, 10);
-		entry.writeUInt32LE(data.length, 20);
-		entry.writeUInt16LE(name.length, 28);
-		entry.writeUInt32LE(offset, 42);
-		files.push(local, name, data);
-		list.push(entry, name);
-		offset += local.length + name.length + data.length;
-	}
-	const end = Buffer.alloc(22);
-	end.write('PK\x05\x06', 'latin1');
-	end.writeUInt16LE(texts.length, 10);
-	end.writeUInt32LE(offset, 16);
-	return Buffer.concat([...files, ...list, end]);
-}
-
 /** A service that answers like the real one, with some answers changed. */
 function fakeService(changes: Answers = {}) {
 	const sent: Sent[] = [];
@@ -76,6 +48,7 @@ function fakeService(changes: Answers = {}) {
 		'GET /org/concurrency': () => ({
 			body: { data: { max_concurrency: 1, running: 0, queued: 0 } },
 		}),
+		'GET /automation/api/v1/sessions': () => ({ body: { data: null } }),
 		'GET /list': ({ url }) => ({
 			body: [
 				{ deviceName: 'Pixel 9', platformVersion: '16', platformName: 'android' },
@@ -125,7 +98,7 @@ function fakeService(changes: Answers = {}) {
 		return new Response(body, { status: answer.status ?? 200 });
 	};
 	const sleep = async (ms: number) => void waits.push(ms);
-	const service = testMu({
+	const service = phoneService({
 		credentials: ACCOUNT,
 		fetchFn: fetchFn as typeof fetch,
 		sleep,
@@ -141,7 +114,7 @@ const errorOf = (run: () => Promise<unknown>) =>
 describe('a whole run on the fake service', () => {
 	test('upload, open, log, picture, file and close', async () => {
 		const { service, sent, waits } = fakeService();
-		await service.check();
+		await service.check(PHONE);
 		const app = await service.upload(APP);
 		expect(app).toBe('lt://APP1');
 		const session = await service.open(app, PHONE, NAMES);
@@ -195,7 +168,6 @@ describe('a whole run on the fake service', () => {
 		});
 		const before = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
 		const refused = 'live-debug.apk holds private data of this computer';
-		let asked = 0;
 		Object.assign(process.env, settings);
 		try {
 			expect(thisComputer().mails).toEqual(expect.arrayContaining(mails));
@@ -204,15 +176,7 @@ describe('a whole run on the fake service', () => {
 				const { service, sent } = fakeService();
 				await expect(service.upload({ ...APP, bytes })).rejects.toThrow(refused);
 				expect(sent).toEqual([]);
-				const fetchFn = async () => {
-					asked++;
-					return Response.json({ app_url: 'bs://app' });
-				};
-				await expect(uploadApp(ACCOUNT, 'live-debug.apk', bytes, { fetchFn })).rejects.toThrow(
-					refused,
-				);
 			}
-			expect(asked).toBe(0);
 		} finally {
 			for (const [key, value] of Object.entries(before))
 				if (value === undefined) delete process.env[key];
@@ -226,16 +190,7 @@ describe('a whole run on the fake service', () => {
 		const { service, sent } = fakeService();
 		await expect(service.upload({ ...APP, bytes })).rejects.toThrow(refused);
 		expect(sent).toEqual([]);
-		let asked = 0;
-		const fetchFn = async () => {
-			asked++;
-			return Response.json({ app_url: 'bs://app' });
-		};
-		await expect(uploadApp(ACCOUNT, 'live-debug.apk', bytes, { fetchFn })).rejects.toThrow(refused);
-		expect(asked).toBe(0);
-		expect(await uploadApp(ACCOUNT, 'live-debug.apk', APP.bytes, { fetchFn })).toMatchObject({
-			appUrl: 'bs://app',
-		});
+		expect(await service.upload(APP)).toBe('lt://APP1');
 	});
 	test('the account travels in the sign-in header alone', async () => {
 		const { service, sent } = fakeService();
@@ -267,14 +222,30 @@ describe('what stops a run before it opens a phone', () => {
 		}),
 	});
 	test('a plan without app sessions, and a plan in use', async () => {
-		expect(await errorOf(() => fakeService(limit(0, 0)).service.check())).toContain(
+		expect(await errorOf(() => fakeService(limit(0, 0)).service.check(PHONE))).toContain(
 			'allows no app session',
 		);
-		expect(await errorOf(() => fakeService(limit(1, 1)).service.check())).toContain('in use');
+		expect(await errorOf(() => fakeService(limit(1, 1)).service.check(PHONE))).toContain('in use');
+	});
+	test('a browser on a phone takes the place of an app, and one on a desktop does not', async () => {
+		const running = (...platforms: string[]) =>
+			fakeService({
+				'GET /automation/api/v1/sessions': () => ({
+					body: { data: platforms.map((platform) => ({ platform })) },
+				}),
+			}).service.check(PHONE);
+		expect(await errorOf(() => running('win10', 'ios-26.0'))).toContain('0 app and 1 browser');
+		expect(await errorOf(() => running('android-16.0'))).toContain('in use');
+		expect(await errorOf(() => running('win10', 'macOS Tahoe'))).toBe('no error');
+	});
+	test('the check names the data center that lists the phone', async () => {
+		const { service } = fakeService();
+		expect(await service.check(PHONE)).toBe('eu');
+		expect(await service.check({ ...PHONE, osVersion: '14' })).toBeUndefined();
 	});
 	test('an answer without figures', async () => {
 		const { service } = fakeService({ 'GET /org/concurrency': () => ({ body: { data: {} } }) });
-		expect(await errorOf(() => service.check())).toContain('without figures');
+		expect(await errorOf(() => service.check(PHONE))).toContain('without figures');
 	});
 	test('each session waits for a free place, and opens none when the place stays taken', async () => {
 		const route = 'GET /org/concurrency';
@@ -291,7 +262,7 @@ describe('what stops a run before it opens a phone', () => {
 		const { service, count } = fakeService({
 			'GET /org/concurrency': () => ({ status: 401, body: 'no' }),
 		});
-		expect(await errorOf(() => service.check())).toContain('refused the credentials');
+		expect(await errorOf(() => service.check(PHONE))).toContain('refused the credentials');
 		expect(count('GET /org/concurrency')).toBe(1);
 	});
 	test('a file that the web firewall refuses is not sent again, and the error says so', async () => {
@@ -329,7 +300,7 @@ describe('the log of a session that ended', () => {
 			}),
 		});
 		const session = await service.open('lt://APP1', PHONE, NAMES);
-		expect((await service.close(session, PHONE, atEnd)).log).toContain('CONTROL_OK');
+		expect((await service.close(session, atEnd)).log).toContain('CONTROL_OK');
 		expect(waits.length).toBe(4);
 	});
 	test('a crash line that the service adds after the end of the run is still read', async () => {
@@ -342,12 +313,12 @@ describe('the log of a session that ended', () => {
 					: { body: zipOf(times < 2 ? END_LINE : `${END_LINE}\n${crash}`) },
 		});
 		const session = await service.open('lt://APP1', PHONE, NAMES);
-		expect((await service.close(session, PHONE, atEnd)).log).toContain('Fatal signal 11');
+		expect((await service.close(session, atEnd)).log).toContain('Fatal signal 11');
 	});
 	test('after three minutes the last text comes back, and it stays incomplete', async () => {
 		const { service, waits } = fakeService({ [archive]: () => ({ body: zipOf(APP_LINE) }) });
 		const session = await service.open('lt://APP1', PHONE, NAMES);
-		expect((await service.close(session, PHONE, atEnd)).log).toBe(APP_LINE);
+		expect((await service.close(session, atEnd)).log).toBe(APP_LINE);
 		expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(175_000);
 	});
 	test('a crash in the second file of the archive counts', async () => {
@@ -356,7 +327,7 @@ describe('the log of a session that ended', () => {
 			[archive]: () => ({ body: zipOf(`${APP_LINE}\n${END_LINE}`, crash) }),
 		});
 		const session = await service.open('lt://APP1', PHONE, NAMES);
-		const { log } = await service.close(session, PHONE, atEnd);
+		const { log } = await service.close(session, atEnd);
 		expect(failureIn(log)).toContain('Fatal signal 11');
 	});
 });
@@ -367,12 +338,12 @@ describe('a session that does not close', () => {
 	test('is closed again, and only a lasting fault is named', async () => {
 		const once = fakeService({ [close]: (_s, times) => (times === 1 ? fault : value(null)) });
 		const session = await once.service.open('lt://APP1', PHONE, NAMES);
-		expect((await once.service.close(session, PHONE)).notClosed).toBeUndefined();
+		expect((await once.service.close(session)).notClosed).toBeUndefined();
 		expect(once.count(close)).toBe(2);
 
 		const always = fakeService({ [close]: () => fault });
 		const open = await always.service.open('lt://APP1', PHONE, NAMES);
-		const { notClosed } = await always.service.close(open, PHONE);
+		const { notClosed } = await always.service.close(open);
 		expect(notClosed).toContain(`the session ${ID} may still be open`);
 		expect(notClosed).toContain('busy');
 		expect(always.count(close)).toBe(3);
@@ -385,12 +356,12 @@ describe('a session that does not close', () => {
 		const gone = { status: 404, body: { value: { error, message } } };
 		const { service, count } = fakeService({ [close]: () => gone });
 		const session = await service.open('lt://APP1', PHONE, NAMES);
-		expect((await service.close(session, PHONE)).notClosed).toBeUndefined();
+		expect((await service.close(session)).notClosed).toBeUndefined();
 		expect(count(close)).toBe(1);
 	});
 	test('a stopped run closes what is open, and nothing that closed before', async () => {
 		const { service, count } = fakeService();
-		await service.close(await service.open('lt://APP1', PHONE, NAMES), PHONE);
+		await service.close(await service.open('lt://APP1', PHONE, NAMES));
 		expect(await service.closeAll()).toEqual([]);
 		expect(count(close)).toBe(1);
 		await service.open('lt://APP1', PHONE, NAMES);
@@ -417,6 +388,50 @@ test('a run that is stopped while the phone opens closes it as soon as it is ope
 	expect(closed).toEqual([ID]);
 });
 
+describe('a request for a session that gets no answer', () => {
+	const cut = () => new AppiumError('no answer', 'the connection ended');
+	const sessionsOf = (newSession: () => Promise<string>, lines: string[] = []) =>
+		openSessions(
+			{ newSession, deleteSession: async () => {} },
+			{ log: (line: string) => void lines.push(line) },
+		);
+	test('is sent again until the phone opens, and each cut is named', async () => {
+		const lines: string[] = [];
+		let asked = 0;
+		const sessions = sessionsOf(async () => {
+			if (++asked < 3) throw cut();
+			return ID;
+		}, lines);
+		expect(await sessions.open({})).toBe(ID);
+		expect(lines.length).toBe(2);
+		expect(lines[1]).toContain(`2 of ${OPEN_TRIES}`);
+	});
+	test('is not sent without end, and not after a stop', async () => {
+		let asked = 0;
+		const never = sessionsOf(async () => {
+			asked++;
+			throw cut();
+		});
+		expect(await errorOf(() => never.open({}))).toContain('the connection ended');
+		expect(asked).toBe(OPEN_TRIES);
+		asked = 0;
+		const stopped = sessionsOf(async () => {
+			asked++;
+			void stopped.closeAll();
+			throw cut();
+		});
+		expect(await errorOf(() => stopped.open({}))).toContain('the connection ended');
+		expect(asked).toBe(1);
+	});
+	test('is not sent again after a refusal', async () => {
+		const route = 'POST /session';
+		const refusal = { value: { error: 'session not created', message: 'no such phone' } };
+		const { service, count } = fakeService({ [route]: () => ({ status: 500, body: refusal }) });
+		expect(await errorOf(() => service.open('lt://APP1', PHONE, NAMES))).toContain('no such phone');
+		expect(count(route)).toBe(1);
+	});
+});
+
 describe('two runs in one round', () => {
 	const runs = ['picture', 'long'];
 	const bytes = Buffer.from('app');
@@ -424,7 +439,7 @@ describe('two runs in one round', () => {
 		picture: { record: { path: 'a/picture.apk', sha256: 'a'.repeat(64), commit: 'c' }, bytes },
 		creek: { record: { path: 'a/creek.apk', sha256: 'b'.repeat(64), commit: 'c' }, bytes },
 	};
-	const take = (service: ReturnType<typeof testMu>, list: string[], lines: string[] = []) => {
+	const take = (service: ReturnType<typeof phoneService>, list: string[], lines: string[] = []) => {
 		let now = 0;
 		const sleep = async (ms: number) => {
 			now += ms;
@@ -486,7 +501,7 @@ describe('two runs in one round', () => {
 		const row = await take(service, runs, lines);
 		expect(row.runs.picture.notClosed).toContain('may still be open');
 		expect(lines.some((line) => line.startsWith('WARNING') && line.includes(ID))).toBe(true);
-		expect(row.runs.long.fault).toContain('every session of the TestMu plan is in use');
+		expect(row.runs.long.fault).toContain('every phone of the TestMu plan is in use');
 		expect(count('POST /session')).toBe(1);
 	});
 });
@@ -517,7 +532,7 @@ test('the GPU that the phone names must fit the table and the engine in each run
 	expect(wrongPhone(phone, facts('PowerVR B-Series BXM-8-256'))).toEqual([]);
 	expect(wrongPhone(phone, { ...DEVICE, gpu: null })).toEqual([]);
 	expect(wrongPhone(phone, facts('Mali-G57 MC2')).join()).toContain('Mali-G57 MC2');
-	const open = { ...phone, modelOpen: true };
+	const open = { ...phone, gpu: null };
 	const two = (gpu: string) => wrongPhone(open, facts('Adreno (TM) 710'), { gpu }).join();
 	expect(two('Adreno (TM) 710')).toBe('');
 	expect(two('Mali-G57')).toContain("the phone's system names Adreno (TM) 710");
@@ -532,7 +547,7 @@ describe('a text that the runner cuts', () => {
 		});
 		const hub = fakeService({ 'POST /session': () => ({ status: 500, body: around(400) }) });
 		for (const text of [
-			await errorOf(() => own.service.check()),
+			await errorOf(() => own.service.check(PHONE)),
 			await errorOf(() => hub.service.open('lt://APP1', PHONE, NAMES)),
 		]) {
 			expect(text).toContain('xxx');
@@ -562,6 +577,36 @@ test('Chrome opens without an app, and reaches this computer through the named t
 	expect(options['LT:Options']).toMatchObject({ tunnel: true, tunnelName: 'own-tunnel' });
 	expect(options['LT:Options']).not.toHaveProperty('app');
 	expect(testMuCapabilities(PHONE, 'lt://APP1', NAMES)['LT:Options']).not.toHaveProperty('tunnel');
+});
+
+test('a phone opens in the data center that the run names', async () => {
+	const { service, sent } = fakeService();
+	await service.open('lt://APP1', { ...PHONE, region: 'us' }, NAMES);
+	const body = JSON.stringify(sent.find((one) => one.route === 'POST /session')?.body);
+	expect(body).toContain('"region":"US"');
+});
+
+test('an iPhone gets the iOS driver and Safari, and the app starts with its arguments', () => {
+	const phone = { device: 'iPhone 17', osVersion: '26.0', platform: 'ios' };
+	const launch = { processArguments: { args: ['-run'] } };
+	const app = testMuCapabilities(phone, 'lt://APP1', NAMES, { launch });
+	expect(app).toMatchObject({ platformName: 'ios' });
+	expect(app['LT:Options']).toMatchObject({
+		platformName: 'ios',
+		deviceName: 'iPhone 17',
+		platformVersion: '26',
+		automationName: 'XCUITest',
+		autoLaunch: true,
+		...launch,
+	});
+	expect(app['LT:Options']).not.toHaveProperty('logcatFilterSpecs');
+	expect(testMuCapabilities(phone, undefined, NAMES)).toMatchObject({ browserName: 'safari' });
+});
+
+test('the phone log leaves out the lines that some phones write without end', () => {
+	const specs = testMuCapabilities(PHONE, 'lt://APP1', NAMES)['LT:Options'].logcatFilterSpecs;
+	expect(specs).toContain('StNfcHal:S');
+	expect(specs.at(-1)).toBe('*:V');
 });
 
 test('a phone name loses only the makers that the service leaves out', () => {

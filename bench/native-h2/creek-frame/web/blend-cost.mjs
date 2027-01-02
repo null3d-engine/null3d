@@ -9,7 +9,7 @@
 //
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --pack <live.apk> --app <out.apk>
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --upload
-//   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --app-url <bs://...>
+//   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --app-url <lt://...>
 //       --device <name> --os-version <v> --form <name> [--preset low|high] --out <file.json>
 //       [--logs <folder>]
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --serial <adb serial>

@@ -1,42 +1,32 @@
-// The BrowserStack account as this runner uses it: the username and access key from the
-// environment or the home files, the Authorization header that carries them, and the redactor
-// that keeps them out of every line this runner prints or saves.
+// The account of a phone service as this runner uses it: a secret from a home file, the
+// Authorization header that carries the account, and the redactor that keeps the account out of
+// every line this runner prints or saves.
 
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const USER_FILE = '.browserstack-user';
-export const KEY_FILE = '.browserstack';
-
-/** Reads a secret from a home file that its owner alone may read. */
+/** Reads a secret from a home file that its owner alone may read. `what` names it in an error. */
 function readHomeSecret(home, name, what) {
 	const path = join(home, name);
 	let mode;
 	try {
 		mode = statSync(path).mode;
 	} catch {
-		throw new Error(
-			`no BrowserStack ${what}: set it in the environment, or put it in ~/${name} and run chmod 600 ~/${name}`,
-		);
+		throw new Error(`no ${what}: put it in ~/${name} and run chmod 600 ~/${name}`);
 	}
 	if ((mode & 0o077) !== 0)
 		throw new Error(`~/${name} can be read by other users: run chmod 600 ~/${name}`);
 	const value = readFileSync(path, 'utf8').trim();
-	if (!value) throw new Error(`~/${name} is empty: put the BrowserStack ${what} in it`);
+	if (!value) throw new Error(`~/${name} is empty: put the ${what} in it`);
 	return value;
 }
 
-/**
- * Reads the account from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`, and from the
- * home files when a variable is unset.
- */
-export function readCredentials(env = process.env, home = homedir()) {
-	const user = env.BROWSERSTACK_USERNAME?.trim();
-	const key = env.BROWSERSTACK_ACCESS_KEY?.trim();
+/** Reads the account of a service from its two home files: one for the username, one for the key. */
+export function readAccount(service, { userFile, keyFile }, home = homedir()) {
 	return {
-		user: user || readHomeSecret(home, USER_FILE, 'username'),
-		key: key || readHomeSecret(home, KEY_FILE, 'access key'),
+		user: readHomeSecret(home, userFile, `${service} username`),
+		key: readHomeSecret(home, keyFile, `${service} access key`),
 	};
 }
 

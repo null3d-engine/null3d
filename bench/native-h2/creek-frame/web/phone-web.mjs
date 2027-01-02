@@ -11,6 +11,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { LATE_ERROR_MS } from '../../runner/lib/app-log.mjs';
 import { sleep } from '../../runner/lib/util.mjs';
 import { engineBuild, repo } from './page.mjs';
+import { phoneChrome } from './phone-chrome.mjs';
 
 export const PAGE = '/bench/native-h2/creek-frame/web/reference-phone.html';
 export const QUERY =
@@ -184,15 +185,6 @@ export function ratioStatistics(ratios) {
 		standardErrorDefinition: '1.2533 * sample SD / sqrt(n), the median standard error',
 	};
 }
-
-/** The Chrome version named in a user agent string. */
-export function chromeVersion(userAgent) {
-	return /Chrome\/([0-9.]+)/.exec(String(userAgent ?? ''))?.[1] ?? null;
-}
-
-const ALLOW_TEXT =
-	/wants to access other apps and services|access devices on your local network|local network/i;
-const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf';
 
 /**
  * Checks the page facts of a phone steady run against the pinned conditions. Returns one line
@@ -377,56 +369,20 @@ export async function phoneUnit(client, session) {
 	};
 }
 
-/**
- * The WebDriver calls of the Chrome phone steady page, shared by the baseline and paired
- * harnesses. `execute` runs a page script with the account's secrets removed from errors.
- */
-export function makePhonePage({ client, execute, log }) {
-	/** Taps Allow on the device's local network permission prompt, when one is up. */
-	async function answerPrompt(session) {
-		let previous;
-		try {
-			previous = await client.context(session);
-		} catch {
-			return false;
-		}
-		if (!previous) return false;
-		try {
-			if (previous !== 'NATIVE_APP') await client.setContext(session, 'NATIVE_APP');
-			const source = await client.source(session);
-			if (!ALLOW_TEXT.test(source)) return false;
-			const found = await client.findElements(session, 'xpath', '//*[@text="Allow"]');
-			for (const element of found) {
-				const id =
-					typeof element === 'string' ? element : (element?.ELEMENT ?? element?.[ELEMENT_KEY]);
-				if (!id) continue;
-				await client.clickElement(session, id);
-				log('tapped Allow on the local network prompt');
-				return true;
-			}
-			return false;
-		} catch {
-			return false;
-		} finally {
-			if (previous && previous !== 'NATIVE_APP') {
-				try {
-					await client.setContext(session, previous);
-				} catch {}
-			}
-		}
-	}
+/** The Appium calls of the Chrome phone steady page, shared by the baseline and paired harnesses. */
+export function makePhonePage({ client, log }) {
+	const chrome = phoneChrome({ client, log });
 
 	/** Loads the phone page fresh, waits for the scene to settle and reads its conditions. */
 	async function openPage(session, { run, base, waitSeconds }) {
 		const url = `${base}${PAGE}?${QUERY}`;
 		log(`run ${run}: opening ${url}`);
 		await client.navigate(session, 'about:blank');
-		await client.navigate(session, url);
-		await answerPrompt(session);
+		await chrome.openUrl(session, url);
 		const deadline = Date.now() + waitSeconds * 1000;
 		for (;;) {
 			const probe = JSON.parse(
-				await execute(
+				await client.execute(
 					session,
 					`const engine = globalThis.__null3dEngine;
 					if (engine && !globalThis.__steadyWatch) {
@@ -467,12 +423,12 @@ export function makePhonePage({ client, execute, log }) {
 				throw new Error(
 					`run ${run}: the page did not settle within ${waitSeconds} s: ${JSON.stringify(probe).slice(0, 300)}`,
 				);
-			await answerPrompt(session);
+			await chrome.answerPrompt(session);
 			await sleep(1000);
 		}
 		await sleep(600);
 		const facts = JSON.parse(
-			await execute(
+			await client.execute(
 				session,
 				`const canvas = document.querySelector('canvas');
 				const engine = globalThis.__null3dEngine;
@@ -525,7 +481,7 @@ export function makePhonePage({ client, execute, log }) {
 
 	/** Runs one fixed measurement window in the page and polls its result global until done. */
 	async function measureOnce(session, { run, seconds }) {
-		const started = await execute(
+		const started = await client.execute(
 			session,
 			`return (() => {
 				if (globalThis.__steadyRun) return 'busy';
@@ -611,7 +567,7 @@ export function makePhonePage({ client, execute, log }) {
 		for (;;) {
 			await sleep(2000);
 			const poll = JSON.parse(
-				await execute(
+				await client.execute(
 					session,
 					`return JSON.stringify({
 						state: globalThis.__steadyRun ?? null,
@@ -678,8 +634,5 @@ export function makePhonePage({ client, execute, log }) {
 		}
 	}
 
-	return { answerPrompt, openPage, measureOnce };
+	return { openPage, measureOnce };
 }
-
-/** The default output folder of the phone frame-time records. */
-export const RESULTS_DIR = resolve(repo, 'bench/native-h2/creek-frame/results');

@@ -1,24 +1,24 @@
-// Runs the section 8 native-against-Chrome steady frame-time pass on a BrowserStack phone.
+// Runs the section 8 native-against-Chrome steady frame-time pass on a cloud phone.
 // Each pair runs the native live app's steady probe and the Chrome phone steady page in turn on
 // the same phone model; odd pairs run native first and even pairs web first. Every run gets a fresh
-// app process or fresh page load and its own BrowserStack session (App Automate for the native app,
-// Automate Mobile for Chrome), one session at a time. The conditions are pinned to Low preset,
+// app process or fresh page load and its own session, one session at a time. The conditions are pinned to Low preset,
 // 960 x 540 canvas at pixel ratio 1, WebGPU, indirect draws, the whole adapter, governor off and
 // render scale 1, camera pinned at the route's opening pose, and the single build on the main
 // thread with no job workers. A run fails when any condition or the native/web comparison differs.
 //
 //   node bench/native-h2/creek-frame/web/phone-paired.mjs \
-//     --device "Google Pixel 9" --base https://bs-local.com:7431 --local-id creek-paired \
+//     --device "Google Pixel 9" --base https://localhost.lambdatest.com:7431 --tunnel creek-paired \
 //     --app platforms/android/live/build/outputs/apk/debug/live-debug.apk \
 //     --baseline bench/native-h2/creek-frame/results/frame-time-web-web-pixel9.json \
 //     --out bench/native-h2/creek-frame/results/frame-time-native-web-pixel9.json
 //
 // Options:
 //   --device <name>        the phone; default "Google Pixel 9"
-//   --os-version <v>       the phone's Android version; default 17.0
-//   --app <file|bs://url>  the live APK, or an already uploaded app URL
+//   --os-version <v>       the phone's Android version; default 16
+//   --region <name>        the data center that must give the phone
+//   --app <file>           the live APK
 //   --base <url>           the HTTPS dev server address the Chrome run opens through the tunnel
-//   --local-id <id>        the BrowserStack Local tunnel identifier, when one names it
+//   --tunnel <name>        the name of the tunnel; default the TUNNEL_NAME of the environment
 //   --out <file>           where the JSON record goes; default
 //                          bench/native-h2/creek-frame/results/frame-time-native-web-<device>.json
 //   --baseline <file>      the phone's web-against-web record; sets the number of pairs from its
@@ -34,29 +34,23 @@
 //   --commit <sha>         the frozen export's commit; needs --core-sha256
 //   --core-sha256 <hex>    the frozen export's core hash; needs --commit
 //   --resume               continue a record that has fewer complete pairs than --pairs
-//   --dry-run              check plans, devices, APK, export and baseline, and start no session
+//   --dry-run              check the account, phone, APK, export and baseline, and start no session
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-	fetchBrowsers,
-	fetchDevices,
-	fetchPlan,
-	HUB_URL,
-	uploadApp,
-} from '../../runner/lib/api.mjs';
-import { appiumClient } from '../../runner/lib/appium.mjs';
 import { parseOptions } from '../../runner/lib/cli.mjs';
-import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
-import { buildStamp, formatBytes, sha256, shortHash, sleep } from '../../runner/lib/util.mjs';
+import { isGone, phoneService } from '../../runner/lib/phone-service.mjs';
+import { phoneTag } from '../../runner/lib/testmu.mjs';
+import { buildStamp, formatBytes, sha256, sleep } from '../../runner/lib/util.mjs';
+import { CI_PACKAGE } from './ci-shared.mjs';
 import { repo } from './page.mjs';
+import { checkPhone, chromeVersion, phoneOptions } from './phone-chrome.mjs';
 import { watchSteadyLog } from './phone-log.mjs';
 import {
 	CAMERA_TOLERANCE,
-	chromeVersion,
 	createServerLog,
 	frameFigure,
 	HEIGHT,
@@ -76,7 +70,7 @@ import {
 	writeRecord,
 } from './phone-web.mjs';
 
-const AUTOMATE_API = 'https://api.browserstack.com/automate';
+const ACTIVITY = `${CI_PACKAGE}/.CreekActivity`;
 const DEFAULT_APK = resolve(repo, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
 const APK_ASSETS = [
 	['assets/boot.js', 'boot.js'],
@@ -97,10 +91,11 @@ const USAGE = `usage: node bench/native-h2/creek-frame/web/phone-paired.mjs [opt
 
 Options:
   --device <name>        the phone; default "Google Pixel 9"
-  --os-version <v>       the phone's Android version; default 17.0
-  --app <file|bs://url>  the live APK, or an already uploaded app URL
+  --os-version <v>       the phone's Android version; default 16
+  --region <name>        the data center that must give the phone
+  --app <file>           the live APK
   --base <url>           the HTTPS dev server address
-  --local-id <id>        the BrowserStack Local tunnel identifier
+  --tunnel <name>        the name of the tunnel
   --out <file>           where the JSON record goes
   --baseline <file>      the phone's web-against-web record
   --seconds <n>          each measurement window in seconds; default 60
@@ -121,9 +116,10 @@ const parsed = parseOptions(process.argv.slice(2), {
 	values: [
 		'--device',
 		'--os-version',
+		'--region',
 		'--app',
 		'--base',
-		'--local-id',
+		'--tunnel',
 		'--out',
 		'--baseline',
 		'--seconds',
@@ -145,10 +141,9 @@ if (parsed.options.help) {
 }
 if (parsed.rest.length > 0) throw new Error(`unknown argument ${parsed.rest[0]}\n${USAGE}`);
 const options = parsed.options;
-const device = options.device ?? 'Google Pixel 9';
-const osVersion = options.osVersion ?? '17.0';
-const base = options.base?.replace(/\/+$/, '');
-const localIdentifier = options.localId;
+const dryRun = options.dryRun === true;
+const { phone, base, tunnel } = phoneOptions({ ...options, needsPage: !dryRun });
+const { device, osVersion } = phone;
 const seconds = Number(options.seconds ?? '60');
 const pairs = Number(options.pairs ?? '7');
 const stopAfter = options.stopAfter === undefined ? null : Number(options.stopAfter);
@@ -160,10 +155,8 @@ const logDir = options.logDir ? resolve(options.logDir) : null;
 const appSource = options.app ?? DEFAULT_APK;
 const commitOption = options.commit;
 const coreOption = options.coreSha256;
-const resume = parsed.options.resume === true;
-const dryRun = parsed.options.dryRun === true;
-const deviceTag =
-	device === 'Google Pixel 9' ? 'pixel9' : device.toLowerCase().replace(/[^a-z0-9]+/g, '');
+const resume = options.resume === true;
+const deviceTag = phoneTag(device);
 const out = resolve(
 	options.out ??
 		resolve(repo, `bench/native-h2/creek-frame/results/frame-time-native-web-${deviceTag}.json`),
@@ -180,10 +173,6 @@ if (!(startWaitSeconds > 0) || !Number.isFinite(startWaitSeconds))
 	throw new Error('--start-wait takes a positive number of seconds');
 if (stopAfter !== null && (!Number.isInteger(stopAfter) || stopAfter <= 0))
 	throw new Error('--stop-after takes a positive whole number');
-if (!dryRun && !base)
-	throw new Error(
-		'--base names the HTTPS address of the dev server, such as https://bs-local.com:7431',
-	);
 if (serverLogPath && !existsSync(serverLogPath))
 	throw new Error(`--server-log names no file at ${serverLogPath}`);
 if (baselinePath && !existsSync(baselinePath))
@@ -212,65 +201,54 @@ function apkEntrySha(apkPath, entry) {
 	return sha256(bytes);
 }
 
+const appPath = resolve(appSource);
+if (!existsSync(appPath) || !statSync(appPath).isFile())
+	throw new Error(`no app file at ${appPath}`);
+const appBytes = readFileSync(appPath);
 const apk = {
-	path: null,
-	fileName: null,
-	sizeBytes: null,
-	sha256: null,
-	appUrl: null,
+	path: relative(repo, appPath),
+	fileName: basename(appPath),
+	sizeBytes: appBytes.length,
+	sha256: sha256(appBytes),
 	assets: {},
 };
-if (/^bs:\/\//.test(appSource)) {
-	apk.appUrl = appSource;
-	apk.source = 'uploaded';
-} else {
-	const appPath = resolve(appSource);
-	if (!existsSync(appPath) || !statSync(appPath).isFile())
-		throw new Error(`no app file at ${appPath}`);
-	const bytes = readFileSync(appPath);
-	apk.path = relative(repo, appPath);
-	apk.fileName = basename(appPath);
-	apk.sizeBytes = bytes.length;
-	apk.sha256 = sha256(bytes);
-	apk.source = 'file';
-	const assetsDir = resolve(serveDir, 'platforms/android/live/src/main/assets');
-	for (const [entry, relativePath] of APK_ASSETS) {
-		const expectedPath = resolve(assetsDir, relativePath);
-		if (!existsSync(expectedPath))
+const assetsDir = resolve(serveDir, 'platforms/android/live/src/main/assets');
+for (const [entry, relativePath] of APK_ASSETS) {
+	const expectedPath = resolve(assetsDir, relativePath);
+	if (!existsSync(expectedPath))
+		throw new Error(
+			`the served export has no ${relative(repo, expectedPath)}; copy the staged live assets into the frozen export`,
+		);
+	const entrySha = apkEntrySha(appPath, entry);
+	const expectedSha = sha256(readFileSync(expectedPath));
+	if (entrySha !== expectedSha)
+		throw new Error(
+			`the APK's ${entry} (${entrySha}) does not match the frozen export's ${relative(repo, expectedPath)} (${expectedSha})`,
+		);
+	apk.assets[entry] = {
+		sha256: entrySha,
+		exportPath: relative(repo, expectedPath),
+		matches: true,
+	};
+}
+if (commitOption) {
+	try {
+		const committed = execFileSync(
+			'git',
+			['show', `${commitOption}:platforms/android/live/src/main/assets/boot.js`],
+			{ cwd: repo, encoding: 'utf8' },
+		);
+		const committedSha = sha256(Buffer.from(committed, 'utf8'));
+		if (committedSha !== apk.assets['assets/boot.js']?.sha256)
 			throw new Error(
-				`the served export has no ${relative(repo, expectedPath)}; copy the staged live assets into the frozen export`,
+				`the APK's boot.js (${apk.assets['assets/boot.js']?.sha256}) differs from commit ${commitOption}'s (${committedSha})`,
 			);
-		const entrySha = apkEntrySha(appPath, entry);
-		const expectedSha = sha256(readFileSync(expectedPath));
-		if (entrySha !== expectedSha)
-			throw new Error(
-				`the APK's ${entry} (${entrySha}) does not match the frozen export's ${relative(repo, expectedPath)} (${expectedSha})`,
-			);
-		apk.assets[entry] = {
-			sha256: entrySha,
-			exportPath: relative(repo, expectedPath),
-			matches: true,
-		};
-	}
-	if (commitOption) {
-		try {
-			const committed = execFileSync(
-				'git',
-				['show', `${commitOption}:platforms/android/live/src/main/assets/boot.js`],
-				{ cwd: repo, encoding: 'utf8' },
-			);
-			const committedSha = sha256(Buffer.from(committed, 'utf8'));
-			if (committedSha !== apk.assets['assets/boot.js']?.sha256)
-				throw new Error(
-					`the APK's boot.js (${apk.assets['assets/boot.js']?.sha256}) differs from commit ${commitOption}'s (${committedSha})`,
-				);
-			apk.assets['assets/boot.js'].matchesCommit = true;
-		} catch (error) {
-			if (/differs from commit/.test(error.message)) throw error;
-			throw new Error(
-				`cannot check the APK boot.js against commit ${commitOption}: ${error.message}`,
-			);
-		}
+		apk.assets['assets/boot.js'].matchesCommit = true;
+	} catch (error) {
+		if (/differs from commit/.test(error.message)) throw error;
+		throw new Error(
+			`cannot check the APK boot.js against commit ${commitOption}: ${error.message}`,
+		);
 	}
 }
 
@@ -338,168 +316,31 @@ if (baseline && pairs !== baseline.requiredPairs)
 		`the phone baseline's sample SD ${baseline.sampleStandardDeviation.toFixed(4)} sets ${baseline.requiredPairs} pairs, not ${pairs}`,
 	);
 
-const credentials = readCredentials();
-const redact = makeRedactor(credentials);
-const log = (line) => console.log(redact(line));
+const service = phoneService();
+const { client, log } = service;
 const serverLogState = createServerLog(serverLogPath);
 
-/** An error response for an Automate REST call, with its text redacted. */
-async function automatePlan() {
-	let response;
-	let text;
-	try {
-		response = await fetch(`${AUTOMATE_API}/plan.json`, {
-			headers: authHeaders(credentials),
-			signal: AbortSignal.timeout(60_000),
-		});
-		text = await response.text();
-	} catch (error) {
-		throw new Error(redact(`BrowserStack's API did not answer /plan.json: ${error.message}`));
-	}
-	if (response.status === 401)
-		throw new Error('BrowserStack refused the credentials for /plan.json');
-	if (!response.ok)
-		throw new Error(
-			redact(
-				`BrowserStack's API answered /plan.json with ${response.status}: ${text.slice(0, 300)}`,
-			),
-		);
-	return JSON.parse(text);
-}
-
-const [appPlan, appDevices, browsers, webPlan] = await Promise.all([
-	fetchPlan(credentials, { redact }),
-	fetchDevices(credentials, { redact }),
-	fetchBrowsers(credentials, { redact }),
-	automatePlan(),
-]);
-const appDevicesList = Array.isArray(appDevices) ? appDevices : (appDevices?.devices ?? []);
-const appListed = appDevicesList.some(
-	(entry) =>
-		String(entry?.os).toLowerCase() === 'android' &&
-		entry?.device === device &&
-		String(entry?.os_version) === osVersion &&
-		(entry?.realMobile === true || entry?.real_mobile === true),
-);
-const webListed = (browsers ?? []).some(
-	(entry) =>
-		String(entry?.os).toLowerCase() === 'android' &&
-		entry?.device === device &&
-		String(entry?.os_version) === osVersion &&
-		entry?.real_mobile === true,
-);
-const appRunning = Number(appPlan.parallel_sessions_running);
-const appAllowed = Number(appPlan.parallel_sessions_max_allowed);
-const appFree =
-	Number.isFinite(appRunning) && Number.isFinite(appAllowed) && appRunning < appAllowed;
-const webRunning = Number(webPlan.parallel_sessions_running);
-const webAllowed = Number(webPlan.parallel_sessions_max_allowed);
-const webFree =
-	Number.isFinite(webRunning) && Number.isFinite(webAllowed) && webRunning < webAllowed;
-
-log(`device: ${device}, Android ${osVersion}; out: ${relative(repo, out)}`);
-log(
-	`app plan: ${appPlan.automate_plan}, ${appRunning} of ${appAllowed} parallel sessions in use (${appFree ? 'a session is free' : 'no session is free'})`,
-);
-log(
-	`web plan: ${webPlan.automate_plan}, ${webRunning} of ${webAllowed} parallel sessions in use (${webFree ? 'a session is free' : 'no session is free'})`,
-);
-log(`App Automate device: ${appListed ? 'listed' : 'NOT listed'}`);
-log(`Automate Mobile browser: ${webListed ? 'listed' : 'NOT listed'}`);
+log(`out: ${relative(repo, out)}`);
+await checkPhone(service, phone);
 log(`engine: commit ${build.commit}, core sha256 ${build.coreSha256}, source ${build.source}`);
-if (apk.sha256)
-	log(
-		`app: ${apk.fileName} (${formatBytes(apk.sizeBytes)}, sha256 ${apk.sha256}); native lib ${apk.assets['assets/native/libnull3d_native.so']?.sha256 ?? 'unknown'}`,
-	);
-else log(`app: ${apk.appUrl}`);
+log(
+	`app: ${apk.fileName} (${formatBytes(apk.sizeBytes)}, sha256 ${apk.sha256}); native lib ${apk.assets['assets/native/libnull3d_native.so']?.sha256 ?? 'unknown'}`,
+);
 if (baseline)
 	log(
 		`baseline: ${baseline.path} (sha256 ${baseline.sha256}), sample SD ${baseline.sampleStandardDeviation.toFixed(4)}, needs ${baseline.requiredPairs} pairs; baseline commit ${baseline.commit}, this run's commit ${build.commit}`,
 	);
-if (!appListed) throw new Error(`App Automate lists no real ${device} on Android ${osVersion}`);
-if (!webListed) throw new Error(`Automate lists no real ${device} on Android ${osVersion}`);
-if (!/automate/i.test(String(appPlan.automate_plan ?? '')))
-	throw new Error(`the app plan '${appPlan.automate_plan}' does not name App Automate`);
-if (!/automate/i.test(String(webPlan.automate_plan ?? '')))
-	throw new Error(`the browser plan '${webPlan.automate_plan}' does not name Automate`);
-if (!appFree) throw new Error('no BrowserStack App Automate parallel session is free');
-if (!webFree) throw new Error('no BrowserStack Automate Mobile parallel session is free');
 if (dryRun) {
 	log('dry run: no app was uploaded and no session was started');
 	process.exit(0);
 }
 
-const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-
-/** Reads the phone's page through a script, with the account's secrets removed from errors. */
-async function execute(session, script, args = []) {
-	try {
-		return await client.execute(session, script, args);
-	} catch (error) {
-		throw new Error(redact(error.message));
-	}
-}
-
-const phonePage = makePhonePage({ client, execute, log });
-
-const nativeCaps = (sessionName) => ({
-	platformName: 'android',
-	'appium:deviceName': device,
-	'appium:platformVersion': osVersion,
-	'appium:automationName': 'UiAutomator2',
-	'appium:app': apk.appUrl,
-	'appium:autoLaunch': true,
-	'appium:newCommandTimeout': 300,
-	'appium:optionalIntentArguments': `--ez steady_probe true --ei steady_seconds ${seconds} --es preset low`,
-	'bstack:options': {
-		userName: credentials.user,
-		accessKey: credentials.key,
-		projectName: 'null3D creek trial',
-		buildName: `creek-${deviceTag}-paired-native`,
-		sessionName,
-		deviceLogs: true,
-		networkLogs: false,
-		video: false,
-		debug: true,
-		idleTimeout: 300,
-	},
-});
-
-const webCaps = (sessionName) => ({
-	browserName: 'chrome',
-	acceptInsecureCerts: true,
-	'bstack:options': {
-		userName: credentials.user,
-		accessKey: credentials.key,
-		deviceName: device,
-		osVersion,
-		realMobile: 'true',
-		acceptInsecureCerts: 'true',
-		local: 'true',
-		...(localIdentifier && { localIdentifier }),
-		projectName: 'null3D creek trial',
-		buildName: `creek-${deviceTag}-paired-web`,
-		sessionName,
-		idleTimeout: 300,
-		video: 'false',
-		consoleLogs: 'info',
-	},
-});
-
-const isGone = (error) =>
-	error?.name === 'AppiumError' &&
-	(['invalid session id', 'no such session', 'session not found', 'unknown session'].includes(
-		error.code,
-	) ||
-		/session.*(ended|not found|not exist)/i.test(error.message));
+const phonePage = makePhonePage(service);
+service.closeOnStop();
 
 async function endSession(sessionId) {
-	if (!sessionId) return;
-	try {
-		await client.deleteSession(sessionId);
-	} catch (error) {
-		if (!isGone(error)) log(`ending the session failed: ${redact(error.message)}`);
-	}
+	const fault = await service.end(sessionId);
+	if (fault) log(`WARNING  ${fault}`);
 }
 
 /** The problem of a window whose measured length is not the length asked for, if it has one. */
@@ -530,7 +371,7 @@ function nativePhone(userAgent) {
 /** The model and Android version that Chrome reports; its user agent string hides both. */
 async function webPhone(session) {
 	return JSON.parse(
-		await execute(
+		await client.execute(
 			session,
 			`return navigator.userAgentData
 				? navigator.userAgentData
@@ -642,19 +483,21 @@ function saveNativeLog({ pair, run, attempt }, text) {
 		`native-pair${pair}-run${run}-attempt${attempt}-${buildStamp()}.log`,
 	);
 	mkdirSync(dirname(file), { recursive: true });
-	writeFileSync(file, redact(text));
+	writeFileSync(file, service.redact(text));
 	return relative(repo, file);
 }
 
-/** Opens one App Automate session, waits for the steady probe marker and reads its result. */
+/** Opens the app in one session, waits for the steady probe marker and reads its result. */
 async function runNativeAttempt({ pair, run, slot, attempt }) {
-	const sessionName = `creek ${deviceTag} paired native p${pair} r${run} a${attempt} ${buildStamp()}`;
-	const sessionId = await client.newSession(nativeCaps(sessionName));
+	const session = await service.open(appUrl, phone, {
+		build: `creek-${deviceTag}-paired-native`,
+		session: `creek ${deviceTag} paired native p${pair} r${run} a${attempt} ${buildStamp()}`,
+	});
+	const sessionId = session.id;
 	record.sessions.push(sessionId);
 	const detail = {
 		id: sessionId,
 		kind: 'native',
-		product: 'app-automate',
 		pair,
 		run,
 		slot,
@@ -662,7 +505,7 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 		startedAt: new Date().toISOString(),
 		commit: build.commit,
 		coreSha256: build.coreSha256,
-		apkSha256: apk.sha256 ?? null,
+		apkSha256: apk.sha256,
 		harnessSha256,
 		acceptedRuns: 0,
 	};
@@ -671,13 +514,18 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 	log(`session native (pair ${pair} run ${run}): ${sessionId}`);
 	let deviceText = '';
 	try {
+		await session.open(ACTIVITY, [
+			['z', 'steady_probe', 'true'],
+			['i', 'steady_seconds', `${seconds}`],
+			['s', 'preset', 'low'],
+		]);
 		const marks = await watchSteadyLog({
-			readLog: () => client.getLog(sessionId, 'logcat'),
+			readLog: session.readLog,
 			onText: (text) => {
 				deviceText += text;
 			},
 			isGone,
-			log: (line) => log(redact(line)),
+			log,
 			waitSeconds,
 			startWaitSeconds,
 		});
@@ -711,7 +559,7 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 			attempt,
 			commit: build.commit,
 			coreSha256: build.coreSha256,
-			apkSha256: apk.sha256 ?? null,
+			apkSha256: apk.sha256,
 			harnessSha256,
 			seconds: measuredSeconds,
 			secondsLogged: steady.seconds,
@@ -752,7 +600,7 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 		};
 	} catch (error) {
 		error.sessionId ??= sessionId;
-		detail.error = redact(error.message);
+		detail.error = error.message;
 		detail.log = saveNativeLog({ pair, run, attempt }, deviceText);
 		throw error;
 	} finally {
@@ -761,15 +609,17 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 	}
 }
 
-/** Opens one Automate Mobile session and runs the Chrome phone steady page. */
+/** Opens one Chrome session and runs the Chrome phone steady page. */
 async function runWebAttempt({ pair, run, slot, attempt }) {
-	const sessionName = `creek ${deviceTag} paired web p${pair} r${run} a${attempt} ${buildStamp()}`;
-	const sessionId = await client.newSession(webCaps(sessionName));
+	const { id: sessionId } = await service.open(undefined, phone, {
+		build: `creek-${deviceTag}-paired-web`,
+		session: `creek ${deviceTag} paired web p${pair} r${run} a${attempt} ${buildStamp()}`,
+		tunnel,
+	});
 	record.sessions.push(sessionId);
 	const detail = {
 		id: sessionId,
 		kind: 'web',
-		product: 'automate-mobile',
 		pair,
 		run,
 		slot,
@@ -789,8 +639,8 @@ async function runWebAttempt({ pair, run, slot, attempt }) {
 			base,
 			waitSeconds,
 		});
-		const phone = await webPhone(sessionId);
-		problems.push(...phoneProblems('web', phone));
+		const reported = await webPhone(sessionId);
+		problems.push(...phoneProblems('web', reported));
 		if (!record.browser) {
 			record.browser = facts.userAgent;
 			record.chromeVersion = chromeVersion(facts.userAgent);
@@ -799,7 +649,7 @@ async function runWebAttempt({ pair, run, slot, attempt }) {
 		if (problems.length > 0) {
 			const error = new Error(`run ${run} is not comparable: ${problems.join('; ')}`);
 			error.fatal = true;
-			error.diagnostics = { facts, phone };
+			error.diagnostics = { facts, phone: reported };
 			throw error;
 		}
 		log(`run ${run} web${attempt > 1 ? ` (attempt ${attempt})` : ''}: measuring ${seconds} s`);
@@ -830,7 +680,7 @@ async function runWebAttempt({ pair, run, slot, attempt }) {
 			harnessSha256,
 			...result,
 			frameTimeMs,
-			phone,
+			phone: reported,
 			facts,
 			visibility: measured.visibility,
 			serverLog: attemptLog,
@@ -838,7 +688,7 @@ async function runWebAttempt({ pair, run, slot, attempt }) {
 		};
 	} catch (error) {
 		error.sessionId ??= sessionId;
-		detail.error = redact(error.message);
+		detail.error = error.message;
 		throw error;
 	} finally {
 		detail.unit = await phoneUnit(client, sessionId);
@@ -929,6 +779,7 @@ function compareRuns(nativeRun, webRun) {
 let record = {
 	tool: 'bench/native-h2/creek-frame/web/phone-paired.mjs',
 	generatedAt: new Date().toISOString(),
+	service: service.name,
 	device,
 	osVersion,
 	...build,
@@ -972,6 +823,7 @@ let record = {
 if (resume && existsSync(out)) {
 	const prior = JSON.parse(readFileSync(out, 'utf8'));
 	const changed = [];
+	if (prior.service !== service.name) changed.push(`service ${prior.service} vs ${service.name}`);
 	if (prior.device !== device) changed.push(`device ${prior.device} vs ${device}`);
 	if (prior.osVersion !== osVersion) changed.push(`osVersion ${prior.osVersion} vs ${osVersion}`);
 	if (prior.commit !== build.commit) changed.push(`commit ${prior.commit} vs ${build.commit}`);
@@ -996,7 +848,7 @@ if (resume && existsSync(out)) {
 	if (prior.servedCoreVerified !== true) changed.push('served core check');
 	if (prior.harness?.sha256 !== harnessSha256) changed.push('harness script hash');
 	if (prior.harness?.helper?.sha256 !== sharedHelperSha256) changed.push('helper script hash');
-	if ((prior.apk?.sha256 ?? null) !== (apk.sha256 ?? null)) changed.push('APK hash');
+	if (prior.apk?.sha256 !== apk.sha256) changed.push('APK hash');
 	if ((prior.serverLog?.path ?? null) !== (serverLogPath ? relative(repo, serverLogPath) : null))
 		changed.push('server log check');
 	if ((prior.baseline?.sha256 ?? null) !== (baseline?.sha256 ?? null)) changed.push('baseline');
@@ -1035,7 +887,7 @@ if (resume && existsSync(out)) {
 		baseline: baseline ?? prior.baseline ?? null,
 		status: 'running',
 	};
-	record.apk = { ...prior.apk, ...apk, appUrl: prior.apk?.appUrl ?? null };
+	record.apk = { ...prior.apk, ...apk };
 	record.conditions = { ...prior.conditions, pairs };
 	delete record.error;
 	delete record.partialRun;
@@ -1046,26 +898,11 @@ if (resume && existsSync(out)) {
 	log(`resume: ${record.pairs.length} of ${pairs} pairs already complete`);
 }
 
-record.apk = { ...record.apk, ...apk, appUrl: record.apk?.appUrl ?? null };
-
-let appUrl = record.apk?.appUrl;
-if (!appUrl) {
-	if (!apk.path) throw new Error('the APK is not a local file and no uploaded URL is recorded');
-	const bytes = readFileSync(resolve(repo, apk.path));
-	const uploaded = await uploadApp(credentials, apk.fileName, bytes, {
-		customId: `creek-live-${shortHash(apk.sha256)}`,
-		redact,
-	});
-	appUrl = uploaded.appUrl;
-	record.apk = {
-		...record.apk,
-		appUrl,
-		customId: uploaded.customId ?? null,
-		uploadedAt: new Date().toISOString(),
-	};
-	log(`uploaded: ${appUrl}`);
-}
-apk.appUrl = appUrl;
+const appUrl =
+	record.apk.appUrl ??
+	(await service.upload({ record: { ...apk, path: appPath }, bytes: appBytes }));
+record.apk = { ...record.apk, appUrl };
+log(`app address: ${appUrl}`);
 
 let currentRun = null;
 
@@ -1145,7 +982,7 @@ try {
 							: await runWebAttempt({ pair, run, slot, attempt });
 					break;
 				} catch (error) {
-					const message = redact(error.message);
+					const message = error.message;
 					const ends = error.fatal || attempt >= MAX_ATTEMPTS;
 					const logCheck = serverLogState?.read() ?? null;
 					const logFatal = Boolean(logCheck && (logCheck.events.length > 0 || logCheck.truncated));
@@ -1224,7 +1061,7 @@ try {
 			: `paused: ${record.pairs.length} of ${pairs} pairs on ${device}; continue with --resume`,
 	);
 } catch (error) {
-	const failure = redact(error.message);
+	const failure = error.message;
 	record.status = 'failed';
 	record.error = failure;
 	persist();

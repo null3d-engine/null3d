@@ -552,7 +552,8 @@ export function engineGpuFallback({ gpu, vendor, architecture } = {}) {
  * What shows that this is another phone than the one of the table, or nothing. `facts` is what the
  * phone says of itself, `model` is the model that earlier runs of the row had, and `gpu` is the name
  * that the engine read, which only the small sketch logs. Some services read the name of the GPU
- * from the phone's system too, and then it must fit in every run. When the engine reports a fallback
+ * from the phone's system too, and then it must fit in every run. A phone whose GPU the table does
+ * not know yet may have any. When the engine reports a fallback
  * adapter, only the phone's own system GPU is compared with the table, because the fallback names
  * no hardware.
  * @param {any} phone
@@ -574,7 +575,7 @@ export function wrongPhone(phone, facts, { model, gpu, fallback = false } = {}) 
 		problems.push(`the phone is a ${facts.model}, and earlier runs had a ${model}`);
 	const system = facts?.gpu?.renderer;
 	const engineFallback = fallback || engineGpuFallback({ gpu });
-	if (!phone.modelOpen) {
+	if (phone.gpu) {
 		const known = phone.gpu.split(' or ').map(gpuModel);
 		for (const name of engineFallback ? [system] : [gpu, system])
 			if (name !== undefined && !known.includes(gpuModel(name)))

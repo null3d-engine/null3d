@@ -1,4 +1,4 @@
-// Runs the section 8 web-against-web steady frame-time check on a BrowserStack Automate phone.
+// Runs the section 8 web-against-web steady frame-time check on a cloud phone.
 // Each phone runs seven pairs of 60-second engine.measure(60, {slowMs: 50}) windows of the Creek
 // demo, with a fresh page load before each run, on the whole adapter (no adapter narrowing), at
 // Low preset, 960 x 540 CSS canvas, pixel ratio 1 and the indirect draw path. The query pins the
@@ -16,39 +16,39 @@
 // has up to 3 total attempts (the first try and two retries) with a fresh page load and session.
 //
 //   node bench/native-h2/creek-frame/web/phone-steady.mjs \
-//     --device "Samsung Galaxy S25" --base https://bs-local.com:7431 --local-id creek-steady \
+//     --device "Samsung Galaxy S25" --base https://localhost.lambdatest.com:7431 --tunnel creek-steady \
 //     --out bench/native-h2/creek-frame/results/frame-time-web-web-galaxys25.json
 //
 // Options:
-//   --device <name>     the Automate phone; default "Google Pixel 9"
-//   --os-version <v>    the phone's Android version; default 17.0
+//   --device <name>     the phone; default "Google Pixel 9"
+//   --os-version <v>    the phone's Android version; default 16
+//   --region <name>     the data center that must give the phone
 //   --base <url>        the HTTPS dev server address the phone opens through the tunnel
-//   --local-id <id>     the BrowserStack Local tunnel identifier, when one names it
+//   --tunnel <name>     the name of the tunnel; default the TUNNEL_NAME of the environment
 //   --out <file>        where the JSON record goes; default
 //                       bench/native-h2/creek-frame/results/frame-time-web-web-<device>.json
 //   --seconds <n>       each measurement window in seconds; default 60
 //   --pairs <n>         the number of pairs; default 7
 //   --wait <seconds>    how long to wait for a page load and its settled scene; default 900
-//   --session-runs <n>  accepted runs per Automate session before a new one starts; default 7
+//   --session-runs <n>  accepted runs per session before a new one starts; default 7
 //   --server-log <file> the dev server's log; a reload or import error fails the run and is saved
 //   --serve-dir <dir>   the dev server's root; default the folder this script runs from
 //   --commit <sha>      the frozen export's commit; needs --core-sha256; refused with a checkout
 //   --core-sha256 <hex> the frozen export's core hash; needs --commit; matched to the served wasm
 //   --resume            continue a record that has fewer complete pairs than --pairs; it must
 //                       match this build, device, query and conditions
-//   --dry-run           check the account, plan and device list, and start no session
+//   --dry-run           check the account and the phone, and start no session
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetchBrowsers, HUB_URL } from '../../runner/lib/api.mjs';
-import { appiumClient } from '../../runner/lib/appium.mjs';
-import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
+import { phoneService } from '../../runner/lib/phone-service.mjs';
+import { phoneTag } from '../../runner/lib/testmu.mjs';
 import { buildStamp, sleep } from '../../runner/lib/util.mjs';
 import { option, repo } from './page.mjs';
+import { checkPhone, chromeVersion, phoneOptions } from './phone-chrome.mjs';
 import {
-	chromeVersion,
 	createServerLog,
 	HEIGHT,
 	MAX_ATTEMPTS,
@@ -62,32 +62,33 @@ import {
 	writeRecord,
 } from './phone-web.mjs';
 
-const AUTOMATE_API = 'https://api.browserstack.com/automate';
-
-const optionValue = (name, fallback) => option(name, fallback);
-const device = optionValue('--device', 'Google Pixel 9');
-const osVersion = optionValue('--os-version', '17.0');
-const base = optionValue('--base')?.replace(/\/+$/, '');
-const localIdentifier = optionValue('--local-id');
-const seconds = Number(optionValue('--seconds', '60'));
-const pairs = Number(optionValue('--pairs', '7'));
-const waitSeconds = Number(optionValue('--wait', '900'));
-const sessionRunsLimit = Number(optionValue('--session-runs', '7'));
-const serverLogOption = optionValue('--server-log');
+const dryRun = process.argv.includes('--dry-run');
+const { phone, base, tunnel } = phoneOptions({
+	device: option('--device'),
+	osVersion: option('--os-version'),
+	region: option('--region'),
+	base: option('--base'),
+	tunnel: option('--tunnel'),
+	needsPage: !dryRun,
+});
+const { device, osVersion } = phone;
+const seconds = Number(option('--seconds', '60'));
+const pairs = Number(option('--pairs', '7'));
+const waitSeconds = Number(option('--wait', '900'));
+const sessionRunsLimit = Number(option('--session-runs', '7'));
+const serverLogOption = option('--server-log');
 const serverLogPath = serverLogOption ? resolve(serverLogOption) : null;
-const commitOption = optionValue('--commit');
-const coreOption = optionValue('--core-sha256');
-const serveDir = resolve(optionValue('--serve-dir', repo));
+const commitOption = option('--commit');
+const coreOption = option('--core-sha256');
+const serveDir = resolve(option('--serve-dir', repo));
 const resume = process.argv.includes('--resume');
-const deviceTag =
-	device === 'Google Pixel 9' ? 'pixel9' : device.toLowerCase().replace(/[^a-z0-9]+/g, '');
+const deviceTag = phoneTag(device);
 const out = resolve(
-	optionValue(
+	option(
 		'--out',
 		resolve(repo, `bench/native-h2/creek-frame/results/frame-time-web-web-${deviceTag}.json`),
 	),
 );
-const dryRun = process.argv.includes('--dry-run');
 
 if (!(seconds > 0) || !Number.isFinite(seconds))
 	throw new Error('--seconds takes a positive number');
@@ -97,10 +98,6 @@ if (!(waitSeconds > 0) || !Number.isFinite(waitSeconds))
 	throw new Error('--wait takes a positive number of seconds');
 if (!Number.isInteger(sessionRunsLimit) || sessionRunsLimit <= 0)
 	throw new Error('--session-runs takes a positive whole number');
-if (!dryRun && !base)
-	throw new Error(
-		'--base names the HTTPS address of the dev server, such as https://bs-local.com:7431',
-	);
 if (serverLogPath && !existsSync(serverLogPath))
 	throw new Error(`--server-log names no file at ${serverLogPath}`);
 
@@ -117,93 +114,22 @@ const harness = {
 };
 const serverLogState = createServerLog(serverLogPath);
 
-const credentials = readCredentials();
-const redact = makeRedactor(credentials);
-const log = (line) => console.log(redact(line));
-
-/** An error response for an Automate REST call, with its text redacted. */
-async function apiCall(path) {
-	let response;
-	let text;
-	try {
-		response = await fetch(`${AUTOMATE_API}${path}`, {
-			headers: authHeaders(credentials),
-			signal: AbortSignal.timeout(60_000),
-		});
-		text = await response.text();
-	} catch (error) {
-		throw new Error(redact(`BrowserStack's API did not answer ${path}: ${error.message}`));
-	}
-	if (response.status === 401) throw new Error(`BrowserStack refused the credentials for ${path}`);
-	if (!response.ok)
-		throw new Error(
-			redact(`BrowserStack's API answered ${path} with ${response.status}: ${text.slice(0, 300)}`),
-		);
-	return JSON.parse(text);
-}
-
-const plan = await apiCall('/plan.json');
-const browsers = await fetchBrowsers(credentials, { redact });
-const listed = (browsers ?? []).some(
-	(entry) =>
-		String(entry?.os).toLowerCase() === 'android' &&
-		entry?.device === device &&
-		String(entry?.os_version) === osVersion &&
-		entry?.real_mobile === true,
-);
-const running = Number(plan.parallel_sessions_running);
-const allowed = Number(plan.parallel_sessions_max_allowed);
-const sessionFree = Number.isFinite(running) && Number.isFinite(allowed) && running < allowed;
-log(`device: ${device}; out: ${relative(repo, out)}`);
-log(
-	`plan: ${plan.automate_plan}, ${plan.parallel_sessions_running} of ${plan.parallel_sessions_max_allowed} parallel sessions in use (${sessionFree ? 'a session is free' : 'no session is free'})`,
-);
-log(`device: ${device}, Android ${osVersion}: ${listed ? 'listed for real mobile' : 'NOT listed'}`);
-if (!listed) throw new Error(`Automate lists no real ${device} on Android ${osVersion}`);
-if (!/automate/i.test(String(plan.automate_plan ?? '')))
-	throw new Error(`the account's plan '${plan.automate_plan}' does not name Automate`);
-if (!sessionFree) throw new Error('no BrowserStack parallel session is free');
+const service = phoneService();
+const { log } = service;
+log(`out: ${relative(repo, out)}`);
+await checkPhone(service, phone);
 if (dryRun) {
 	log('dry run: no session was started');
 	process.exit(0);
 }
 
-const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-const capabilities = {
-	browserName: 'chrome',
-	acceptInsecureCerts: true,
-	'bstack:options': {
-		userName: credentials.user,
-		accessKey: credentials.key,
-		deviceName: device,
-		osVersion,
-		realMobile: 'true',
-		acceptInsecureCerts: 'true',
-		local: 'true',
-		...(localIdentifier && { localIdentifier }),
-		projectName: 'null3D creek trial',
-		buildName: `creek-${deviceTag}-steady`,
-		sessionName: `creek ${deviceTag} steady web-web ${buildStamp()}`,
-		idleTimeout: 300,
-		video: 'false',
-		consoleLogs: 'info',
-	},
-};
-
-/** Reads the phone's page through a script, with the account's secrets removed from errors. */
-async function execute(session, script, args = []) {
-	try {
-		return await client.execute(session, script, args);
-	} catch (error) {
-		throw new Error(redact(error.message));
-	}
-}
-
-const phonePage = makePhonePage({ client, execute, log });
+const phonePage = makePhonePage(service);
+service.closeOnStop();
 
 let record = {
 	tool: 'bench/native-h2/creek-frame/web/phone-steady.mjs',
 	generatedAt: new Date().toISOString(),
+	service: service.name,
 	device,
 	osVersion,
 	...build,
@@ -241,6 +167,7 @@ let record = {
 if (resume && existsSync(out)) {
 	const prior = JSON.parse(readFileSync(out, 'utf8'));
 	const changed = [];
+	if (prior.service !== service.name) changed.push(`service ${prior.service} vs ${service.name}`);
 	if (prior.device !== device) changed.push(`device ${prior.device} vs ${device}`);
 	if (prior.osVersion !== osVersion) changed.push(`osVersion ${prior.osVersion} vs ${osVersion}`);
 	if (prior.commit !== build.commit) changed.push(`commit ${prior.commit} vs ${build.commit}`);
@@ -359,24 +286,25 @@ function persist() {
 	writeRecord(out, done);
 }
 
-/** Ends the current Automate session, quietly ignoring one that has already gone. */
+/** Ends the current session, when one is open. */
 async function closeSession() {
 	if (!session) return;
 	const ending = session;
 	session = null;
 	sessionRuns = 0;
-	try {
-		await client.deleteSession(ending);
-	} catch (error) {
-		if (!/invalid session|no such session|session.*not found/i.test(error.message))
-			log(`ending the session failed: ${redact(error.message)}`);
-	}
+	const fault = await service.end(ending);
+	if (fault) log(`WARNING  ${fault}`);
 }
 
-/** Starts a fresh Automate session, ending the previous one first. */
+/** Starts a fresh session, ending the previous one first. */
 async function openSession({ pair, run, slot, attempt }) {
 	await closeSession();
-	session = await client.newSession(capabilities);
+	const names = {
+		build: `creek-${deviceTag}-steady`,
+		session: `creek ${deviceTag} steady web-web ${buildStamp()}`,
+		tunnel,
+	};
+	session = (await service.open(undefined, phone, names)).id;
 	record.sessions.push(session);
 	record.sessionDetails.push({
 		id: session,
@@ -461,7 +389,7 @@ try {
 					);
 					break;
 				} catch (error) {
-					const message = redact(error.message);
+					const message = error.message;
 					const logCheck = attemptLog ?? serverLogState?.read() ?? null;
 					const logFatal = Boolean(logCheck && (logCheck.events.length > 0 || logCheck.truncated));
 					const failed = {
@@ -515,7 +443,7 @@ try {
 	persist();
 	log(`complete: ${record.pairs.length} pairs on ${device}`);
 } catch (error) {
-	const failure = redact(error.message);
+	const failure = error.message;
 	record.status = 'failed';
 	record.error = failure;
 	persist();

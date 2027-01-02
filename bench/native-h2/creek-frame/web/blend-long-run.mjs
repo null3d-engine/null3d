@@ -5,7 +5,7 @@
 //
 //   node bench/native-h2/creek-frame/web/blend-long-run.mjs --pack <live.apk> --app <out.apk>
 //   node bench/native-h2/creek-frame/web/blend-long-run.mjs --app <out.apk> --upload
-//   node bench/native-h2/creek-frame/web/blend-long-run.mjs --app <out.apk> --app-url <bs://...>
+//   node bench/native-h2/creek-frame/web/blend-long-run.mjs --app <out.apk> --app-url <lt://...>
 //       --device <name> --os-version <v> --out <file.json> --logs <folder>
 //
 // Each finished run is saved at once. The output file grows with each session.

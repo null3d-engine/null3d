@@ -132,7 +132,7 @@ export function appiumClient(hub, headers, options = {}) {
 				}
 			}
 		},
-		/** Runs one device shell command where a driver allows it. App Automate keeps adb_shell disabled. */
+		/** Runs one device shell command where a driver allows it. */
 		async shell(session, command, args = [], timeoutMs = 120_000) {
 			const value = await call(
 				'POST',

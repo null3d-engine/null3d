@@ -8,7 +8,7 @@
 //
 //   node bench/native-h2/creek-frame/web/start-check.mjs --pack <live.apk> --app <out.apk>
 //   node bench/native-h2/creek-frame/web/start-check.mjs --app <out.apk> --upload
-//   node bench/native-h2/creek-frame/web/start-check.mjs --app <out.apk> --app-url <bs://...>
+//   node bench/native-h2/creek-frame/web/start-check.mjs --app <out.apk> --app-url <lt://...>
 //       --device <name> --os-version <v> --out <file.json> [--starts <n>] [--logs <folder>]
 //   node bench/native-h2/creek-frame/web/start-check.mjs --app <out.apk> --serial <adb serial>
 //       --out <file.json> [--starts <n>] [--logs <folder>]

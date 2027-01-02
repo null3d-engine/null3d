@@ -1,22 +1,21 @@
 // Captures a demo's reference picture from Chrome on a cloud phone, through the tunnel of its
-// service (BrowserStack Local, or TestMu AI's tunnel), with the same limited GPU profile, page
-// address and engine build as the desktop reference. Before it loads the demo page it opens a
+// service, with the same limited GPU profile, page address and engine build as the desktop reference. Before it loads the demo page it opens a
 // one-page preflight that asks the phone's Chrome for a WebGPU adapter and checks the features and
 // limits the record needs; a phone that fails the check stops the run before the page loads.
 //
-//   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --base https://bs-local.com:5173 \
-//     --demo terrain --out target/native-h2/creek-frame/pixel9/reference-terrain.png
+//   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --base https://localhost.lambdatest.com:5173 \
+//     --tunnel own-tunnel --demo terrain --out target/native-h2/creek-frame/pixel9/reference-terrain.png
 //   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --dry-run --demo terrain
 //   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --demo creek \
-//     --device "Samsung Galaxy S25" --os-version 17.0 \
+//     --device "Samsung Galaxy S25" --os-version 15 \
 //     --out bench/native-h2/creek-frame/results/reference-chrome-galaxys25-creek.png
 //
 // Options:
 //   --demo <name>      the demo that the page draws; default creek
-//   --service <name>   browserstack or testmu; default browserstack. TestMu's phones reach this
-//                      computer as https://localhost.lambdatest.com, and need --local-id
 //   --device <name>    the phone; default "Google Pixel 9"
-//   --base <url>       the HTTPS dev server address the phone opens through the tunnel
+//   --base <url>       the HTTPS dev server address the phone opens through the tunnel. TestMu's
+//                      phones reach this computer as https://localhost.lambdatest.com
+//   --tunnel <name>    the name of the tunnel; default the TUNNEL_NAME of the environment
 //   --out <file>       where the reference picture goes; default
 //                      target/native-h2/creek-frame/pixel9/reference-<demo>.png, or
 //                      target/native-h2/creek-frame/pixel9/reference.png for creek
@@ -25,25 +24,17 @@
 //                      for creek
 //   --hold <seconds>   the time that the page holds; default 1
 //   --gpu <path>       the GPU path that the page draws on, webgpu or compat; default webgpu
-//   --os-version <v>   the phone's Android version; default 17.0
-//   --local-id <id>    the name of the tunnel, when it has one
+//   --os-version <v>   the phone's Android version; default 16
+//   --region <name>    the data center that must give the phone
 //   --wait <seconds>   how long to wait for the preflight and the held frame; default 900
-//   --dry-run          check the account, plan, device list and engine build, and start no session
+//   --dry-run          check the account, the phone and the engine build, and start no session
 //   --preflight-only   start a session, run only the preflight check, and end the session
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
-import { openSessions } from '../../phones/services.mjs';
-import { fetchBrowsers, HUB_URL } from '../../runner/lib/api.mjs';
-import { appiumClient } from '../../runner/lib/appium.mjs';
-import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
-import {
-	readTestMuCredentials,
-	HUB_URL as TESTMU_HUB,
-	testMuApi,
-	testMuCapabilities,
-} from '../../runner/lib/testmu.mjs';
-import { buildStamp, sha256, sleep, writeJson } from '../../runner/lib/util.mjs';
+import { phoneService } from '../../runner/lib/phone-service.mjs';
+import { phoneTag } from '../../runner/lib/testmu.mjs';
+import { buildStamp, sha256, writeJson } from '../../runner/lib/util.mjs';
 import {
 	canvasReadBackClass,
 	compare,
@@ -53,13 +44,19 @@ import {
 	SCREEN_CLASS_GAP,
 } from './compare.mjs';
 import { engineBuild, loadPng, option, repo } from './page.mjs';
+import {
+	checkPhone,
+	chromeVersion,
+	pagePicture,
+	phoneChrome,
+	phoneOptions,
+	preflightOf,
+	screenOf,
+} from './phone-chrome.mjs';
 
-const AUTOMATE_API = 'https://api.browserstack.com/automate';
 const PAGE = '/bench/native-h2/creek-frame/web/reference-phone.html';
 
-const optionValue = (name, fallback) => option(name, fallback);
-const base = optionValue('--base')?.replace(/\/+$/, '');
-const demo = optionValue('--demo', 'creek');
+const demo = option('--demo', 'creek');
 if (!/^[a-z0-9-]+$/i.test(demo)) throw new Error(`--demo takes a demo name, not '${demo}'`);
 const recordDefault =
 	demo === 'creek'
@@ -69,33 +66,29 @@ const outDefault =
 	demo === 'creek'
 		? resolve(repo, 'target/native-h2/creek-frame/pixel9/reference.png')
 		: resolve(repo, `target/native-h2/creek-frame/pixel9/reference-${demo}.png`);
-const record = resolve(optionValue('--record', recordDefault));
-const out = resolve(optionValue('--out', outDefault));
-const hold = Number(optionValue('--hold', '1'));
-const gpu = optionValue('--gpu', 'webgpu');
+const record = resolve(option('--record', recordDefault));
+const out = resolve(option('--out', outDefault));
+const hold = Number(option('--hold', '1'));
+const gpu = option('--gpu', 'webgpu');
 if (!['webgpu', 'compat'].includes(gpu)) throw new Error('--gpu takes webgpu or compat');
 const QUERY = `demo=${demo}&ui=off&preset=low&hold=${hold}&gpu=${gpu}&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`;
-const osVersion = optionValue('--os-version', '17.0');
-const device = optionValue('--device', 'Google Pixel 9');
-const deviceTag =
-	device === 'Google Pixel 9' ? 'pixel9' : device.toLowerCase().replace(/[^a-z0-9]+/g, '');
-const localIdentifier = optionValue('--local-id');
-const waitSeconds = Number(optionValue('--wait', '900'));
+const waitSeconds = Number(option('--wait', '900'));
 const dryRun = process.argv.includes('--dry-run');
 const preflightOnly = process.argv.includes('--preflight-only');
 
-const serviceName = optionValue('--service', 'browserstack');
-if (!['browserstack', 'testmu'].includes(serviceName))
-	throw new Error('--service takes browserstack or testmu');
-if (serviceName === 'testmu' && !localIdentifier)
-	throw new Error('--service testmu needs --local-id, the name of the tunnel');
-
 if (!Number.isFinite(hold) || hold <= 0) throw new Error('--hold takes a positive time in seconds');
 if (!Number.isFinite(waitSeconds) || waitSeconds <= 0) throw new Error('--wait takes seconds');
-if (!dryRun && !base)
-	throw new Error(
-		'--base names the HTTPS address of the dev server, such as https://bs-local.com:5173',
-	);
+const { phone, base, tunnel } = phoneOptions({
+	device: option('--device'),
+	osVersion: option('--os-version'),
+	region: option('--region'),
+	base: option('--base'),
+	tunnel: option('--tunnel'),
+	needsPage: !dryRun,
+});
+const { device, osVersion } = phone;
+const deviceTag = phoneTag(device);
+const size = { width: 960, height: 540 };
 
 const meta = JSON.parse(readFileSync(resolve(record, 'meta.json'), 'utf8'));
 const needs = meta.needs;
@@ -110,184 +103,16 @@ if (meta.engine.coreSha256 !== build.coreSha256)
 		`this checkout's engine core ${build.coreSha256} is not the record's ${meta.engine.coreSha256}; build the record's engine first`,
 	);
 
-const credentials = serviceName === 'testmu' ? readTestMuCredentials() : readCredentials();
-const redact = makeRedactor(credentials);
-const log = (line) => console.log(redact(line));
-
-/** An error response for an Automate REST call, with its text redacted. */
-async function apiCall(path) {
-	let response;
-	let text;
-	try {
-		response = await fetch(`${AUTOMATE_API}${path}`, {
-			headers: authHeaders(credentials),
-			signal: AbortSignal.timeout(60_000),
-		});
-		text = await response.text();
-	} catch (error) {
-		throw new Error(redact(`BrowserStack's API did not answer ${path}: ${error.message}`));
-	}
-	if (response.status === 401) throw new Error(`BrowserStack refused the credentials for ${path}`);
-	if (!response.ok)
-		throw new Error(
-			redact(`BrowserStack's API answered ${path} with ${response.status}: ${text.slice(0, 300)}`),
-		);
-	return JSON.parse(text);
-}
-
-/** Checks the BrowserStack plan and phone, and returns how to open Chrome there. */
-async function browserStackChrome() {
-	const plan = await apiCall('/plan.json');
-	const browsers = await fetchBrowsers(credentials, { redact });
-	const listed = (browsers ?? []).some(
-		(entry) =>
-			String(entry?.os).toLowerCase() === 'android' &&
-			entry?.device === device &&
-			String(entry?.os_version) === osVersion &&
-			entry?.real_mobile === true,
-	);
-	const running = Number(plan.parallel_sessions_running);
-	const allowed = Number(plan.parallel_sessions_max_allowed);
-	const sessionFree = Number.isFinite(running) && Number.isFinite(allowed) && running < allowed;
-	log(
-		`plan: ${plan.automate_plan}, ${plan.parallel_sessions_running} of ${plan.parallel_sessions_max_allowed} parallel sessions in use (${sessionFree ? 'a session is free' : 'no session is free'})`,
-	);
-	log(
-		`device: ${device}, Android ${osVersion}: ${listed ? 'listed for real mobile' : 'NOT listed'}`,
-	);
-	if (!listed) throw new Error(`Automate lists no real ${device} on Android ${osVersion}`);
-	const planOk = /automate/i.test(String(plan.automate_plan ?? ''));
-	if (!planOk) throw new Error(`the account's plan '${plan.automate_plan}' does not name Automate`);
-	if (!sessionFree) throw new Error('no BrowserStack parallel session is free');
-	return {
-		hub: HUB_URL,
-		capabilities: {
-			browserName: 'chrome',
-			acceptInsecureCerts: true,
-			'bstack:options': {
-				userName: credentials.user,
-				accessKey: credentials.key,
-				deviceName: device,
-				osVersion,
-				realMobile: 'true',
-				acceptInsecureCerts: 'true',
-				local: 'true',
-				...(localIdentifier && { localIdentifier }),
-				projectName: `null3D ${demo} trial`,
-				buildName: `${demo}-${deviceTag}-reference`,
-				sessionName,
-				idleTimeout: 300,
-				video: 'false',
-				consoleLogs: 'info',
-			},
-		},
-	};
-}
-
-/** Checks the TestMu plan, and returns how to open Chrome there. Its phone list is not complete. */
-async function testMuChrome() {
-	const api = testMuApi(credentials, { redact });
-	await api.check();
-	const phone = { device, osVersion };
-	const region = await api.regionOf(phone);
-	log(
-		`device: ${device}, Android ${osVersion}: ${region ? `listed in ${region}` : 'not listed now'}`,
-	);
-	const names = {
-		build: `${demo}-${deviceTag}-reference`,
-		session: sessionName,
-		tunnel: localIdentifier,
-	};
-	return { hub: TESTMU_HUB, capabilities: testMuCapabilities(phone, undefined, names, region) };
-}
-
+const service = phoneService();
+const { client, log } = service;
+const chrome = phoneChrome(service);
 log(`demo: ${demo}; record: ${relative(repo, record)}`);
-const sessionName = `${demo} ${deviceTag} preflight ${buildStamp()}`;
-const { hub, capabilities } = await (serviceName === 'testmu'
-	? testMuChrome()
-	: browserStackChrome());
+await checkPhone(service, phone);
 if (dryRun) {
 	log('dry run: no session was started');
 	process.exit(0);
 }
-
-const client = appiumClient(hub, authHeaders(credentials), { redact });
-const sessions = openSessions(client);
-
-/** Closes the phone, also one that is still opening, and says when it may still be open. */
-async function closePhone() {
-	for (const fault of await sessions.closeAll()) log(`ending the session failed: ${fault}`);
-}
-
-for (const [signal, code] of [
-	['SIGINT', 130],
-	['SIGTERM', 143],
-])
-	process.once(signal, async () => {
-		log('closing the phone; stop again to leave it open');
-		await closePhone();
-		process.exit(code);
-	});
-
-/** Reads the phone's page through a script, with the account's secrets removed from errors. */
-async function execute(session, script, args = []) {
-	try {
-		return await client.execute(session, script, args);
-	} catch (error) {
-		throw new Error(redact(error.message));
-	}
-}
-
-const ALLOW_TEXT =
-	/wants to access other apps and services|access devices on your local network|local network/i;
-const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf';
-
-/** Taps Allow on the device's local network permission prompt, when one is up. */
-async function answerPrompt(session) {
-	let previous;
-	try {
-		previous = await client.context(session);
-	} catch {
-		return false;
-	}
-	if (!previous) return false;
-	try {
-		if (previous !== 'NATIVE_APP') await client.setContext(session, 'NATIVE_APP');
-		const source = await client.source(session);
-		if (!ALLOW_TEXT.test(source)) return false;
-		const found = await client.findElements(session, 'xpath', '//*[@text="Allow"]');
-		for (const element of found) {
-			const id =
-				typeof element === 'string' ? element : (element?.ELEMENT ?? element?.[ELEMENT_KEY]);
-			if (!id) continue;
-			await client.clickElement(session, id);
-			log('tapped Allow on the local network prompt');
-			return true;
-		}
-		return false;
-	} catch {
-		return false;
-	} finally {
-		if (previous && previous !== 'NATIVE_APP') {
-			try {
-				await client.setContext(session, previous);
-			} catch {}
-		}
-	}
-}
-
-/** Waits for a page global, and returns what it holds. */
-async function waitFor(session, read, done, { label, timeoutMs, prompt = false }) {
-	const deadline = Date.now() + timeoutMs;
-	for (;;) {
-		const value = await execute(session, read);
-		if (done(value)) return value;
-		if (prompt) await answerPrompt(session);
-		if (Date.now() >= deadline)
-			throw new Error(`${label} timed out: ${JSON.stringify(value).slice(0, 400)}`);
-		await sleep(1000);
-	}
-}
+service.closeOnStop();
 
 /** The features and limit caps that the narrowed reference page exposes. */
 const NARROW_FEATURES = new Set([
@@ -337,9 +162,8 @@ async function openHeldPage(session, load) {
 	for (let attempt = 1; ; attempt++) {
 		log(`opening ${url} (load ${load}, try ${attempt})`);
 		if (load > 1 || attempt > 1) await client.navigate(session, 'about:blank');
-		await client.navigate(session, url);
-		await answerPrompt(session);
-		const held = await waitFor(
+		await chrome.openUrl(session, url);
+		const state = await chrome.waitForJson(
 			session,
 			`const value = globalThis.__null3dHold;
 			return value ? JSON.stringify({
@@ -353,13 +177,12 @@ async function openHeldPage(session, load) {
 				width: value.width ?? null,
 				height: value.height ?? null,
 			}) : "";`,
-			(value) =>
-				typeof value === 'string' &&
-				value.startsWith('{') &&
-				(JSON.parse(value).ready || JSON.parse(value).error),
-			{ label: `the held frame of load ${load}`, timeoutMs: waitSeconds * 1000, prompt: true },
+			{
+				label: `the held frame of load ${load}`,
+				timeoutMs: waitSeconds * 1000,
+				done: ({ ready, error }) => ready || error,
+			},
 		);
-		const state = JSON.parse(held);
 		if (attempt === PAGE_TRIES || !LOST_FILE.test(state.error ?? '')) return state;
 		log(`a file of the page did not arrive: ${state.error.slice(0, 200)}`);
 	}
@@ -381,7 +204,7 @@ async function loadAndCapture(session, load) {
 	if (typeof state.time !== 'number' || Math.abs(state.time - hold) > 1e-9)
 		throw new Error(`the held frame time is ${String(state.time)}, not the requested hold ${hold}`);
 	const facts = JSON.parse(
-		await execute(
+		await client.execute(
 			session,
 			`const canvas = document.querySelector('canvas');
 			if (!canvas) throw new Error('the page has no canvas');
@@ -408,133 +231,22 @@ async function loadAndCapture(session, load) {
 		);
 	if (facts.devicePixelRatio !== 1)
 		throw new Error(`the page sees a pixel ratio of ${facts.devicePixelRatio}, not 1`);
-	await execute(
-		session,
-		`(() => {
-			globalThis.__creekCapture = null;
-			(async () => {
-				try {
-					const canvas = document.querySelector('canvas');
-					if (!canvas) throw new Error('the page has no canvas');
-					const blob = await new Promise((resolve, reject) =>
-						canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('the canvas gave no image'))), 'image/png'),
-					);
-					const reader = new FileReader();
-					reader.onload = () => { globalThis.__creekCapture = { width: canvas.width, height: canvas.height, data: reader.result }; };
-					reader.onerror = () => { globalThis.__creekCapture = { error: 'the image could not be read' }; };
-					reader.readAsDataURL(blob);
-				} catch (error) {
-					globalThis.__creekCapture = { error: String(error?.message ?? error) };
-				}
-			})();
-			return true;
-		})();`,
-	);
-	const captured = await waitFor(
-		session,
-		'return globalThis.__creekCapture ? JSON.stringify(globalThis.__creekCapture) : "";',
-		(value) => typeof value === 'string' && value.startsWith('{'),
-		{ label: `the canvas picture of load ${load}`, timeoutMs: 120_000, prompt: true },
-	);
-	const picture = JSON.parse(captured);
-	if (picture.error) throw new Error(`the canvas picture failed: ${picture.error}`);
-	if (picture.width !== 960 || picture.height !== 540)
-		throw new Error(`the canvas picture is ${picture.width} by ${picture.height}, not 960 by 540`);
-	if (typeof picture.data !== 'string' || !picture.data.startsWith('data:image/png;base64,'))
-		throw new Error('the canvas answered no PNG data');
-	const png = Buffer.from(picture.data.slice('data:image/png;base64,'.length), 'base64');
-	let readBackPng;
-	if (load === 1) {
-		await execute(
-			session,
-			`(() => {
-				globalThis.__creekReadBack = null;
-				(async () => {
-					try {
-						const hold = globalThis.__null3dHold;
-						if (!hold?.pixels) throw new Error('the page holds no read-back picture');
-						const pixels = Uint8ClampedArray.from(hold.pixels);
-						if (pixels.length !== 960 * 540 * 4)
-							throw new Error('the read-back picture has ' + pixels.length + ' bytes');
-						for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
-						const board = document.createElement('canvas');
-						board.width = 960;
-						board.height = 540;
-						const context = board.getContext('2d');
-						if (!context) throw new Error('the page has no 2D context');
-						context.putImageData(new ImageData(pixels, 960, 540), 0, 0);
-						const blob = await new Promise((resolve, reject) =>
-							board.toBlob((value) => (value ? resolve(value) : reject(new Error('the read-back canvas gave no image'))), 'image/png'),
-						);
-						const reader = new FileReader();
-						reader.onload = () => { globalThis.__creekReadBack = { width: board.width, height: board.height, data: reader.result }; };
-						reader.onerror = () => { globalThis.__creekReadBack = { error: 'the read-back image could not be read' }; };
-						reader.readAsDataURL(blob);
-					} catch (error) {
-						globalThis.__creekReadBack = { error: String(error?.message ?? error) };
-					}
-				})();
-				return true;
-			})();`,
-		);
-		const readBack = JSON.parse(
-			await waitFor(
-				session,
-				'return globalThis.__creekReadBack ? JSON.stringify(globalThis.__creekReadBack) : "";',
-				(value) => typeof value === 'string' && value.startsWith('{'),
-				{ label: 'the read-back picture of load 1', timeoutMs: 120_000, prompt: true },
-			),
-		);
-		if (readBack.error) throw new Error(`the read-back picture failed: ${readBack.error}`);
-		if (readBack.width !== 960 || readBack.height !== 540)
-			throw new Error(
-				`the read-back picture is ${readBack.width} by ${readBack.height}, not 960 by 540`,
-			);
-		if (typeof readBack.data !== 'string' || !readBack.data.startsWith('data:image/png;base64,'))
-			throw new Error('the read-back picture answered no PNG data');
-		readBackPng = Buffer.from(readBack.data.slice('data:image/png;base64,'.length), 'base64');
-	}
+	const png = await pagePicture({ client, chrome }, session, { size });
+	const readBackPng =
+		load === 1
+			? await pagePicture({ client, chrome }, session, { size, readBack: true })
+			: undefined;
 	return { png, facts, readBackPng, held: state };
 }
 
-/** The Chrome version named in a user agent string. */
-function chromeVersion(userAgent) {
-	return /Chrome\/([0-9.]+)/.exec(String(userAgent ?? ''))?.[1] ?? null;
-}
-
-/** The width and height of a PNG file. */
-function pngSize(bytes) {
-	if (bytes.length < 24 || bytes.toString('latin1', 1, 4) !== 'PNG') return {};
-	return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-}
-
-/**
- * Chrome on TestMu's phones stops at this computer's development certificate, whatever the session's
- * options say. This goes on from Chrome's warning to the page, and the choice holds for the session.
- */
-const PASS_WARNING = `const link = location.protocol === 'chrome-error:' && document.getElementById('proceed-link');
-if (link) link.click();
-return Boolean(link);`;
-
-let session;
-let preflight;
 try {
-	session = await sessions.open(capabilities);
+	const { id: session } = await service.open(undefined, phone, {
+		build: `${demo}-${deviceTag}-reference`,
+		session: `${demo} ${deviceTag} reference ${buildStamp()}`,
+		tunnel,
+	});
 	log(`session: ${session}`);
-	const preflightUrl = `${base}${PAGE}?preflight`;
-	await client.navigate(session, preflightUrl);
-	if (await client.execute(session, PASS_WARNING)) log('went on past the certificate warning');
-	preflight = await waitFor(
-		session,
-		'return globalThis.__preflight ? JSON.stringify(globalThis.__preflight) : "";',
-		(value) => typeof value === 'string' && value.startsWith('{'),
-		{
-			label: 'the WebGPU preflight',
-			timeoutMs: Math.min(waitSeconds, 180) * 1000,
-			prompt: true,
-		},
-	);
-	preflight = JSON.parse(preflight);
+	const preflight = await preflightOf(chrome, session, `${base}${PAGE}?preflight`, waitSeconds);
 	log(`preflight: ${JSON.stringify(preflight)}`);
 	const full = preflight.features?.includes('core-features-and-limits') ?? false;
 	const lacks = preflight.adapter ? gpu === 'webgpu' && !full : preflight.secure;
@@ -544,7 +256,7 @@ try {
 			demo,
 			webgpu: false,
 			offered: preflight.adapter ? 'only the compatibility mode' : 'no WebGPU',
-			service: serviceName,
+			service: service.name,
 			device,
 			osVersion,
 			userAgent: preflight.userAgent ?? null,
@@ -562,16 +274,7 @@ try {
 	} else {
 		const first = await loadAndCapture(session, 1);
 		const second = await loadAndCapture(session, 2);
-		let deviceScreenshot = null;
-		try {
-			const shot = await client.screenshot(session);
-			if (shot) {
-				const bytes = Buffer.from(shot, 'base64');
-				deviceScreenshot = { bytes, ...pngSize(bytes) };
-			}
-		} catch (error) {
-			log(`the device screenshot failed: ${redact(error.message)}`);
-		}
+		const deviceScreenshot = await screenOf(service, session);
 		mkdirSync(dirname(out), { recursive: true });
 		const firstPath = `${out}.load-1.png`;
 		const secondPath = `${out}.load-2.png`;
@@ -702,7 +405,7 @@ try {
 			hold,
 			method: 'WebGPU canvas.toBlob after the held frame, two loads',
 			held: first.held,
-			service: serviceName,
+			service: service.name,
 			device,
 			osVersion,
 			userAgent: preflight.userAgent ?? null,
@@ -713,13 +416,7 @@ try {
 			preferredCanvasFormat: preflight.preferredCanvasFormat ?? null,
 			...build,
 			preflight,
-			deviceScreenshot: deviceScreenshot
-				? {
-						width: deviceScreenshot.width ?? null,
-						height: deviceScreenshot.height ?? null,
-						bytes: deviceScreenshot.bytes.length,
-					}
-				: null,
+			deviceScreenshot: deviceScreenshot?.facts ?? null,
 			loads: [first.facts, second.facts],
 			classCheck,
 			variation: {
@@ -753,8 +450,8 @@ try {
 		);
 	}
 } catch (error) {
-	log(`FAILED: ${redact(error.message)}`);
+	log(`FAILED: ${error.message}`);
 	process.exitCode = 1;
 } finally {
-	await closePhone();
+	for (const fault of await service.closeAll()) log(`WARNING  ${fault}`);
 }

@@ -2,7 +2,7 @@ import XCTest
 
 /// Drives the benchmark app on a device and returns the JSON result. The app
 /// also writes the result to the system log with the H2RESULT prefix, which
-/// BrowserStack captures in device logs. The attachment keeps a copy inside
+/// the device log holds. The attachment keeps a copy inside
 /// the test report.
 final class H2BenchUITests: XCTestCase {
     func testBenchmarkCompletes() throws {
