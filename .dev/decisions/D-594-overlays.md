@@ -1,6 +1,6 @@
 # D-594: Overlays draw over the finished picture
 
-Status: decided and built. The GPU and CPU times are measured on a Mac. The device plan's phones and tablet are not measured.
+Status: decided and built. The GPU and CPU times are measured on a Mac with an Apple GPU, a Galaxy S25 and an iPad. The times on the phone are over the proposed budget, and the newest shaders are not timed yet.
 
 Summary: `scene.createOverlay({ layers })` draws the objects on its layers after the tone curve and the upscale, in the render pass that writes the canvas. The colors and the texels come out as the sketch gave them, at every render scale. A page without an overlay records the same draw list as before and downloads no extra shader.
 
@@ -67,11 +67,13 @@ Two functions hold one copy for all their callers, to make this room. They are t
 | MacBook Pro, M5 Max, 2880 by 1800 | compatibility | 0.69 to 0.71 ms | 0.66 to 0.68 ms | 0.76 to 0.78 ms |
 | MacBook Pro, M5 Max, 2880 by 1800 | WebGL2 | 0.73 ms, one run | 0.68 to 0.69 ms | 1.02 ms |
 
-On the Mac the menu adds 0.05 to 0.22 ms of CPU time on the busiest thread, for the write and the upload of 1,000 rows. The frames held 60 Hz, a light load for that GPU, so its clock can be low and its times long. The run is in [the record](../tested-devices/macbook-pro-chrome/20270102-152717-overlay-cost.md).
+On the M5 Max the menu adds 0.05 to 0.22 ms of CPU time on the busiest thread, for the write and the upload of 1,000 rows. The frames held 60 Hz, a light load for that GPU, so its clock can be low and its times long. The run is in [the record](../tested-devices/macbook-pro-chrome/20270102-152717-overlay-cost.md). Its canvas has about 2.6 times the pixels of a Galaxy S25's.
 
-The phones and the tablet are not measured yet, so the budget in the rule stays open. The Mac's figures do not decide it: its canvas has about twice the pixels of a Galaxy S25's, and its GPU is another design.
+On a Galaxy S25 with WebGPU, at 1080 by 1864 pixels, the menu added 1.25 ms of GPU time at a render scale of 1 and 2.23 ms at 0.5 ([record](../tested-devices/galaxy-s25-sm-s931b-chrome/20270102-154857-overlay.md)). That is over the proposed budget. The full-size canvas with no menu added 1.20 ms. On an iPad of the 10th generation, the pass that holds the menu took 2.53 and 2.14 ms longer ([record](../tested-devices/ipad-10th-generation-safari/20270102-155436-overlay.md)). WebGL2 has no GPU timer on either.
 
-S1 with a menu of 600 letters (`?overlay`) cannot give this cost. Its runs with and without the menu are separate, and on the same Mac the GPU time of a run without it went from 2.51 to 3.89 ms.
+All of these times are from before a change to the shaders. An unlit custom material on an overlay computed the scene's fog, tone curve and vignette for every pixel, and then wrote the overlay's color in place of the result. It now takes one branch or the other.
+
+S1 with a menu of 600 letters (`?overlay`) cannot give this cost. Its runs with and without the menu are separate, and on the same computer the GPU time of a run without it went from 2.51 to 3.89 ms.
 
 ## Look
 
