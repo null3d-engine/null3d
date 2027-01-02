@@ -784,7 +784,8 @@ export interface RingRecords {
 	counters: number[][];
 	/**
 	 * Each GPU record's time of the copies before its first pass (slot 0) and of each pass that it
-	 * timed one by one (slot 1 onward, in the pass's order).
+	 * timed one by one (slot 1 onward, in the pass's order). A ring other than the GPU's leaves
+	 * these empty, as its records hold no pass slots.
 	 */
 	gpuTimes: number[][];
 	/** Each GPU record's label of each pass that it timed one by one, in the same order. */
@@ -985,13 +986,16 @@ export class MetricsReader {
 					out.phases[p]?.push(floats[at + PHASES + p] as number);
 				for (let c = 0; c < COUNTER_NAMES.length; c++)
 					out.counters[c]?.push(words[at + COUNTERS + c] as number);
-				for (let p = 0; p <= GPU_TIMED_PASSES; p++)
-					out.gpuTimes[p]?.push(floats[at + SLOT_TIMES + p] as number);
-				for (let p = 0; p < GPU_TIMED_PASSES; p++) {
-					out.passRoles[p]?.push(words[at + PASS_ROLES + p] as number);
-					out.scopes[p]?.push(words[at + SCOPES + p] as number);
+				// Only the GPU ring's record holds the pass slots; the other rings leave them empty.
+				if (ring === Role.Gpu) {
+					for (let p = 0; p <= GPU_TIMED_PASSES; p++)
+						out.gpuTimes[p]?.push(floats[at + SLOT_TIMES + p] as number);
+					for (let p = 0; p < GPU_TIMED_PASSES; p++) {
+						out.passRoles[p]?.push(words[at + PASS_ROLES + p] as number);
+						out.scopes[p]?.push(words[at + SCOPES + p] as number);
+					}
+					out.later.push(floats[at + LATER] as number);
 				}
-				out.later.push(floats[at + LATER] as number);
 				if (!this.views.holds(at, sequence)) {
 					dropLast(out);
 					this.lost++;

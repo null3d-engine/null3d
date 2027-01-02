@@ -98,6 +98,48 @@ describe('frame records', () => {
 		expect(reader.lost).toBe(0);
 	});
 
+	it('reads no pass slots from a ring other than the GPU ring, even at the end of the buffer', () => {
+		const buffer = createMetricsBuffer(false, 2, 4);
+		const reader = new MetricsReader(buffer);
+		reader.begin();
+		const rings = [Role.Sketch, Role.Render, Role.Gpu, Role.Completion, Role.Job, Role.Job + 1];
+		for (const ring of rings) {
+			const recorder = new FrameRecorder(buffer, ring);
+			for (let frame = 1; frame <= 4; frame++) {
+				recorder.begin(frame);
+				recorder.commit(1);
+			}
+		}
+		reader.end();
+		for (const [ring, records] of reader.records.entries()) {
+			expect(records.frames.length, `ring ${ring}`).toBe(4);
+			const numbers = [
+				records.busy,
+				records.intervals,
+				records.later,
+				...records.phases,
+				...records.counters,
+				...records.gpuTimes,
+				...records.passRoles,
+				...records.scopes,
+			];
+			for (const values of numbers)
+				expect(
+					values.every((value) => Number.isFinite(value)),
+					`ring ${ring}`,
+				).toBe(true);
+		}
+		const sketch = reader.records[Role.Sketch] as RingRecords;
+		expect(sketch.gpuTimes.every((values) => values.length === 0)).toBe(true);
+		expect(sketch.passRoles.every((values) => values.length === 0)).toBe(true);
+		expect(sketch.scopes.every((values) => values.length === 0)).toBe(true);
+		expect(sketch.later).toEqual([]);
+		const gpu = reader.records[Role.Gpu] as RingRecords;
+		expect(gpu.gpuTimes.every((values) => values.length === 4)).toBe(true);
+		expect(gpu.later).toHaveLength(4);
+		expect(gpu.gpuTimes[0]?.every((value) => value === 0)).toBe(true);
+	});
+
 	it('skip records written before the measurement began', () => {
 		const buffer = createMetricsBuffer(false, 0);
 		const sketch = new FrameRecorder(buffer, Role.Sketch);
