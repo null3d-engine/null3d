@@ -3,14 +3,14 @@
 Status: decided by task M3-F12. The owner amended the Done-when's third clause
 to the picture tolerance that the technique can meet, and the test holds that clause. The feature
 draws on High and Ultra on WebGPU and WebGL2. It takes one bounce of the indirect light that the camera's
-view showed in the frame before. It draws at half the render size, and a spatial filter denoises
+view showed in the frame before. It draws at half the render size on the preset's grid, a quarter at High in the Creek showcase, and a spatial filter denoises
 it.
 It feeds the opaque pass's indirect light, in place of the environment's diffuse light, before the
 tone mapping. The accumulation that M3-A11 built does not denoise it, because that accumulation
 does not ship ([D-206](D-206-temporal-resolve.md)). The measured cost is in "Figures".
 
 Summary: The camera's opaque pass lights each surface from what the screen showed in the frame
-before. A trace at ambient occlusion's half-size grid samples a disk of screen texels around each
+before. A trace at ambient occlusion's grid, half size on the presets and a quarter at High in Creek and Island, samples a disk of screen texels around each
 surface. It keeps those in the surface's hemisphere, weighted by the cosine of their direction.
 Each takes the color that the frame before showed there. A denoise keeps the light on each surface. The light adds to the ambient
 light and replaces the environment's diffuse light where the screen has an answer. It fades to the
@@ -31,7 +31,7 @@ An add-on pass could only tint the final color. Only the core can feed what surf
 - The light is one bounce of the light that the camera saw. It comes from the copy of the opaque
   color that screen-space reflections and transmission read too. A disk of screen texels around
   each surface samples it, rather than a ray marched through the depth.
-- It draws at half the render size on ambient occlusion's grid, so it follows the render scale.
+- It draws on ambient occlusion's grid at the share of the render size that the grid takes, so it follows the render scale. Creek and Island at High set `aoScale` to a quarter for issue #942 and draw no screen-space reflections, so Creek's bounce light draws on a quarter-size grid there; Island sets the same share but draws no bounce light (`bounceRays: 0`). The preset and Ultra stay at half. On 2027-01-02 the owner looked at the High occlusion pairs for the two scenes: the Island at 225 s (`942-island-ao-crop-pair.png`) and the Creek at 90 s (`942-creek-ao-crop-pair.png`), each at half size beside a quarter, and said, "The after images so far all look great." <!-- outside date -->
 - It is off on Low and Medium, because the cost is not worth the look there. High draws 4 rays a
   texel, and Ultra draws 8, on every GPU path.
 - It adds to the ambient and hemisphere lights. It replaces the environment's diffuse light by
@@ -312,8 +312,9 @@ as soft blobs.
   lie 3 texels apart, which is where the first pass's weights reach zero. The two leave no gap, reach
   5 texels each way and read 34 texels.
 
-The second pass needs a target of its own, 16-bit float at half the render size: 4.1 MB at 1920 x
-1080. The render graph frees it for later passes, as it frees the traced light's.
+The second pass needs a target of its own, 16-bit float at the grid's share of the render size:
+4.1 MB at 1920 x 1080 at half size. The render graph frees it for later passes, as it frees the
+traced light's.
 
 ### What was compared
 
