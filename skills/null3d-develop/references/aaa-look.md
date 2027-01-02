@@ -106,6 +106,7 @@ The same standard applies to every device: there is no lighter phone look. A pre
 | Moss, dirt, rust and worn edges | One mask texture puts moss, dirt and rust where they collect, and wears the edges | Old stone, timber, plaster, metal and painted wood | `bunx @null3d/cli assets masks <model.glb> <folder>`, then `surfaceMasks: { texture, moss, dirt, rust, wear }` on `materials.standard` (`api/materials#surface-masks`). `material.setSurfaceMasks(false)` turns it off during play |
 | Wetness on every material | Wet surfaces turn darker, deeper in color and smoother, and keep their texture | Stone, wood, metal and paint in the rain and after it | `wetness: { amount }` on `materials.standard` (`api/materials#wetness-and-waterlines`) |
 | A waterline band | A surface is soaked at the water and dries above it | Walls, rocks, hulls, posts and steps at the water's edge | `wetness: { waterLevel, band }` on `materials.standard` (`api/materials#wetness-and-waterlines`) |
+| Snow, sand, ash or dust on upper faces | A surface function covers the faces that look up, first in the cracks, and lays snow, sand, ash or dust on them | Winter, deserts, ruins and rooms left alone | `cover_share` from `null3d::cover` in your own WGSL (`shaders/surface-functions#snow-or-sand-on-upper-faces`) |
 | Anisotropic filtering | Slanted ground, walls and roofs stay sharp into the distance | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model (`api/textures#options`) |
 | Bump maps | Bends the normals by the change of the height map, so fine grain catches light on a flat shape | Fine grain on stone and wood whose shape need not change | `bumpMap` (`api/materials#relief`) |
 | Relief | Parallax occlusion moves the surface's detail with the view, so stone, bark and paving show depth | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` (`api/materials#relief`) |
@@ -116,6 +117,7 @@ The same standard applies to every device: there is no lighter phone look. A pre
 | Decals | Stains, cracks, leaves and signs project onto walls and floors and take the scene's light | Stains, cracks, leaves and signs on walls and floors | `materials.decal` (`api/materials#decals`) |
 | Stains and gloss films | A mark tints, wets or polishes the surface under it, and the surface keeps its texture | Oil and water stains, damp patches, wet smears and polished sheens | `materials.decal` with `mode: 'stain'`, `'multiply'` or `'gloss'` (`api/materials#decals-that-change-the-surface`) |
 | Mesh decals | A blended mesh with a depth offset marks the surface under it | Marks that a projected decal cannot hold | A blended material on a mesh just over the surface |
+| Marks of feet and wheels | The soles and tires press into snow, sand or mud and stay until they heal | Snow, sand and mud that something crosses | Copy `examples/addons/ground-marks` |
 | Clear coat | A thin glossy layer adds lacquer highlights over the base material | Car paint, lacquer and glazed tiles | `clearcoat` (`api/material-layers#clear-coat-and-sheen`) |
 | Sheen | Soft fibers catch light at the edges, as on velvet, wool and moss | Velvet, wool and moss | `sheenColor` (`api/material-layers#clear-coat-and-sheen`) |
 | Iridescence | A thin film shifts color with the view, as on shells, soap and oil | Shells, soap and oil | `iridescence` (`api/material-layers#iridescence-and-anisotropy`) |
@@ -159,6 +161,7 @@ The same standard applies to every device: there is no lighter phone look. A pre
 | The water's own reflection | The surface mirrors the scene above it at the preset's resolution and cadence | Every river, lake and sea that gives `camera` | It comes with `createWater` and `createOcean`. `reflectionEvery`, `reflectionFollowsBudget`, `reflectionScale` and `layers` set it (`api/water#the-waters-options`) |
 | Caustics | Sunlight focuses on the bed in bright lines that follow the ripples | Clear water over a bed that the sun reaches | `water.setCaustics([0.6, 0.55, 0.4])`. They start at 0, which draws none |
 | Open sea | A sea of spectral wave bands, transformed on the GPU, with breaking crests and a soft shore | Coasts and ships | `createOcean` (`api/water#the-ocean`) |
+| Light through the tops of waves | A low sun behind a wave lights its thin crest green, and the light fades as the sun climbs | Seas with a low sun ahead of the camera | `glow: 0.4` in `createOcean` (`api/water#light-through-the-waves`) |
 | Shore waves and wash | The swell slows, stands up and breaks on the beach. The wash runs up the sand and leaves it wet | Beaches and shallow coasts | `shore` in `createOcean`, with the water's depth from `depthAt` (`api/water#shore-waves-and-the-wash`) |
 | The color of deep water | Deep water takes a color of its own that hides the bed, and absorbs light with depth | Every sea, and lakes seen from under the surface | `body` in `createOcean`, and `absorption` in `createUnderwater` (`api/water#the-color-of-deep-water`) |
 | Waterfalls | Falling water that thickens, spreads, turns white and dissolves into mist at its foot | Cliffs and weirs | `createWaterfall` (`api/water#waterfalls`) |
@@ -302,8 +305,7 @@ These techniques are not in the engine. Each row says what works today instead. 
 | Clouds in front of hills | Marched clouds draw in the sky behind the scene. A cloud sea in front needs a sky layer or a custom effect |
 | Rainbow | `scene.setSkyLayer` can draw an arc in the sky |
 | Lightning that lights clouds, fog and land together | A drawn bolt stands in for lightning. No flash lights the scene |
-| Dry ground under roofs, and snow with tracks | Keep emitters and wet ground out of covered places by hand |
-| Snow, and snow or sand that covers upper faces | A surface function covers the upper faces by normal |
+| Dry ground under roofs | The weather add-on's `roofs` keeps rain off covered ground. A scene leaves the wet ground and the splashes under them out itself (`examples/addons/weather`) |
 
 ### Surfaces, materials and weather
 
@@ -320,7 +322,6 @@ These techniques are not in the engine. Each row says what works today instead. 
 | Decals that change the normal alone, or the surface's own roughness | A `'gloss'` decal lays a film with a normal map of its own over the surface |
 | Puddles that fill from the lowest point | The weather add-on places puddles by noise |
 | Running water down surfaces | The weather add-on rings wet ground, and `rain` rings water. Running water is not there |
-| Footprints and ground that takes marks | Decals can mark a few prints |
 | Shadows inside deep relief beyond parallax | `parallax: true` draws relief shadows. A second march for deep relief is not there |
 | Retroreflection, shiny road signs, and glints on signs | A bright `roughness` and light color come nearest. The car paint add-on draws glints in paint |
 | A toon material | Custom `lobe` functions can draw a stylized light |
@@ -333,7 +334,6 @@ These techniques are not in the engine. Each row says what works today instead. 
 | --- | --- |
 | Flow maps for the waves of a surface | The current of the shapes carries the waves. The foam of `state` drifts along any `flow` that gives `currentAt` |
 | River rapids and their standing waves | `createWater` with `current` or `speed`, `foamMap` and waterfalls |
-| Light scattered inside waves (glowing wave crests) | Nothing |
 | Things that float and rock | Read `surfaceHeight` at a few hull points and move the boat in the sketch |
 | Plants that move when a body passes | `wind.push` moves the air, and only the three newest pushes last |
 | Six-way lit smoke | `flipbook` plays smoke in one light |

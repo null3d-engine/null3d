@@ -1,170 +1,162 @@
-// The light shafts demo's scenery: a pine wood on gently rolling ground, with an earthen path down
-// the middle. The pines stand tall on bare trunks, with their crowns high up, so a low sun shines
-// between the trunks. The forest floor, the bark and the rocks wear maps made in code from seeded
-// noise, and the floor's vertex colors lay the needles, the moss and the path's bare earth. The
-// pines are made in code, and sway in the wind add-on's field.
-import { type Camera, type MeshGeometry, math, type SketchContext } from '@null3d/engine';
+// The light shafts demo's scenery: an old beech wood on gently rolling ground, with a path down the
+// middle. The beeches stand tall on bare trunks with their crowns high up, so a low sun shines between
+// them. Roots spread at their feet over scanned leaf litter and moss, ferns grow in drifts, and
+// boulders and fallen trunks wear moss on their upper sides.
+import { math, type PerspectiveCamera, type SketchContext, type Vec3Like } from '@null3d/engine';
+import { createTerrain } from '@null3d/terrain';
 import { createWind } from '@null3d/wind';
-import { Noise, rock, type TexelSample, terrain, textureSet } from '../lib/procedural';
+import { loadFlora } from '../lib/flora';
+import { Noise } from '../lib/procedural';
+import { loadGardenScans } from '../lib/scans';
 import { createSway } from '../lib/sway';
-import { type Fir, lean, meshOf, type Part, partsOf, TURN, woodTexture } from '../lib/trees';
-
-const [TREES, ROCKS] = [150, 24];
-/** Linear colors of the forest floor: fallen needles, moss and the path's bare earth. */
-const NEEDLES = [0.13, 0.07, 0.035];
-const MOSS = [0.045, 0.085, 0.02];
-const EARTH = [0.17, 0.11, 0.06];
-
-/**
- * The wood's pines, 1 high: tall and sparse, a bare trunk to nearly three quarters of their
- * height and a narrow crown above it, so the low sun's beams fall between the trunks and the
- * crowns onto the path.
- */
-const PINE: Fir = { tiers: 5, low: 0.72, width: 0.1, branches: 8, droop: 0.2 };
-/** The trunk's radius at its foot, as a share of the tree's height, and its linear color. */
-const FOOT = 0.022;
-const BARK = [0.26, 0.18, 0.13];
-/** How many times the bark's tile repeats up the trunk. */
-const BARK_TILES = 8;
-
-/**
- * The trunk of a pine 1 high, from its foot to the top of the crown, on the bark's tiling maps
- * rather than the shared texture's band, since the near trunks fill the frame's edges.
- */
-const trunk: Part = {
-	at: (u, v) => {
-		const [a, r] = [u * TURN, FOOT * (1 - 0.8 * v)];
-		return [
-			Math.cos(a) * r,
-			v * 0.97,
-			Math.sin(a) * r,
-			...lean(a, 0.1),
-			u,
-			v * BARK_TILES,
-			...BARK,
-		];
-	},
-	grids: [
-		[14, 1],
-		[10, 1],
-		[6, 1],
-		[4, 1],
-	],
-};
+import { GROUND_LAYERS, groundMaps, mossyStone, scatter, standRocks, standWood } from '../lib/wild';
 
 const noise = new Noise(7);
-const { smoothstep, lerp, randFloat } = math;
+const { smoothstep } = math;
 
 /** The x of the path's middle at z. */
-export const pathX = (z: number) => Math.sin(z * 0.15) * 0.6;
+export const pathX = (z: number) => Math.sin(z * 0.12) * 1.1;
+/** How far a place lies from the path's middle, in meters. */
+const offPath = (x: number, z: number) => Math.abs(x - pathX(z));
 
-/** The ground's height at a point: gentle rolls that flatten toward the path. */
+/** The ground's height at a point: gentle rolls that flatten toward the path, which lies a little worn in. */
 export const height = (x: number, z: number) =>
-	1.2 * noise.fbm2(x * 0.06, z * 0.06, 3) * smoothstep(Math.abs(x - pathX(z)), 1.2, 6);
+	2.6 * noise.fbm2(x * 0.045, z * 0.045, 4) * smoothstep(offPath(x, z), 1.2, 9) +
+	16 * smoothstep(Math.hypot(x, z + 30), 90, 300) -
+	0.09 * (1 - smoothstep(offPath(x, z), 0.5, 1.3));
 
-/** The floor's color at a point: needles and moss in patches, and bare earth along the path. */
-function floorColor(x: number, z: number, _y: number, _slope: number, out: number[]) {
-	const path = 1 - smoothstep(Math.abs(x - pathX(z)), 0.6, 1.4);
-	const moss = smoothstep(noise.fbm2(x * 0.15, z * 0.15, 3), -0.2, 0.35);
-	for (let c = 0; c < 3; c++)
-		out[c] = lerp(lerp(NEEDLES[c] as number, MOSS[c] as number, moss), EARTH[c] as number, path);
+/** How much of the wood stands at a place: it ends ahead at a meadow, with a far row of trees behind. */
+const wooded = (x: number, z: number) => {
+	const edge = -30 + 5 * noise.fbm2(x * 0.06, 3, 2);
+	return Math.max(smoothstep(z, edge - 2, edge + 3), 1 - smoothstep(z, -152, -140));
+};
+
+/** The moss, the leaf litter, the bare stone and the path's gravel at a place. */
+function layers(x: number, z: number, out: number[]): void {
+	const patch = noise.fbm2(x * 0.17, z * 0.17, 4);
+	const path = (1 - smoothstep(offPath(x, z) + 0.7 * patch, 0.35, 1.05)) * 0.8;
+	const moss = smoothstep(patch, 0.02, 0.2) * (1 - path);
+	out[0] = moss;
+	out[1] = Math.max(1 - moss - path, 0);
+	out[2] = 0;
+	out[3] = path;
 }
 
-/** The floor's texel: clods and fallen twigs in a near-white tone, which the vertex colors tint. */
-function floorTexel(u: number, v: number, out: TexelSample) {
-	const clods = noise.fbm2(u * 16, v * 16, 5, 16);
-	const twigs = 0.8 * (1 - smoothstep(Math.abs(noise.fbm2(u * 32 + 5, v * 32, 3, 32)), 0, 0.06));
-	out.height = clods * 5 + twigs * 2;
-	out.r = out.g = out.b = 0.8 + 0.25 * clods + 0.2 * twigs;
-	out.roughness = 0.95;
-	out.occlusion = 0.75 + 0.25 * smoothstep(clods, -0.3, 0.2);
+/** The wood in a demo's frame: the ground that the camera's place feeds, and the wind's step. */
+export interface Wood {
+	readonly ready: Promise<void>;
+	update(eye: Vec3Like): void;
 }
 
-/** Pine bark: deep furrows up the trunk that wander a little, between plates of scaly bark. */
-function barkTexel(u: number, v: number, out: TexelSample) {
-	const wander = noise.fbm2(u * 8, v * 8, 3, 8);
-	const plates = Math.abs(Math.sin((u * 6 + 0.25 * wander) * Math.PI * 2));
-	const scales = noise.fbm2(u * 32, v * 32, 3, 32);
-	out.height = plates * 8 + scales * 2;
-	out.r = out.g = out.b = 0.45 + 0.55 * plates + 0.1 * scales;
-	out.roughness = 0.9;
-	out.occlusion = 0.4 + 0.6 * plates;
-}
-
-/**
- * Makes the wood: the floor, the pines and the rocks. Gives the bark's maps for wooden parts, and an
- * update that steps the scene's wind field.
- */
-export async function createWood(
-	ctx: SketchContext,
-	camera: Camera,
-): Promise<{ bark: Record<string, unknown>; update(): void }> {
-	const { scene, geometry, materials, textures } = ctx;
-	const solid = { castShadows: true, receiveShadows: true };
-	const floorMaps = textureSet(textures, 256, floorTexel);
-	const bark = {
-		...textureSet(textures, 128, barkTexel),
-		uvTransform: { repeat: [1, 6] },
-	} as const;
-	const land = terrain({ size: 160, quads: 180, tile: 2, middle: 0.3, height, color: floorColor });
-	scene.createMesh({
-		mesh: geometry.fromArrays(land),
-		material: materials.standard({ vertexColors: true, roughness: 1, ...floorMaps }),
-		...solid,
+/** Builds the wood. */
+export async function createWood(ctx: SketchContext, camera: PerspectiveCamera): Promise<Wood> {
+	const wind = createWind(ctx, { camera, box: 96, air: { speed: 1.4, heading: 0.7 } });
+	const sway = createSway(ctx, { wind, swayDistance: 45 });
+	const [scans, flora] = await Promise.all([
+		loadGardenScans(ctx),
+		loadFlora(ctx, sway, ['beech', 'fern', 'shrub'], { closeBark: true }),
+	]);
+	const terrain = createTerrain(ctx, {
+		size: 640,
+		height,
+		resolution: 768,
+		splat: layers,
+		splatResolution: 512,
+		maps: groundMaps(scans),
+		layers: [...GROUND_LAYERS],
+		variation: { scale: 14, brightness: 0.25 },
+		maxLevel: 6,
+		camera,
 	});
 
-	// Each pine is a bare trunk and a crown above it, its own height and turn. Both bend from the
-	// foot in the scene's one wind field, as a share of the tree's height.
-	const wind = createWind(ctx, { camera, box: 32, grid: 64 });
-	const sway = createSway(ctx, { wind });
-	const look = { colorSpace: 'srgb', mipmaps: true, anisotropy: 8 } as const;
-	const wood = textures.fromData({ ...woodTexture(), ...look, wrap: ['repeat', 'clamp'] });
-	const bend = { sway: 0.004, perSize: true } as const;
-	const trunks = scene.createInstances(meshOf(geometry, [trunk]), TREES, {
-		material: sway.material({
-			...bend,
-			map: bark.map,
-			normalMap: bark.normalMap,
-			ormMap: bark.metalnessRoughnessMap,
-			roughness: 1,
+	const land = { from: [-60, -170], to: [60, 26], ground: height } as const;
+	const trees = scatter({
+		...land,
+		seed: 13,
+		tries: 5200,
+		// The meadow lets the low sun shine in under the crowns, between the trunks.
+		chance: (x, z) => 0.62 * smoothstep(offPath(x, z), 2.3, 3) * wooded(x, z),
+		size: [1.55, 2.25],
+		sink: 0.12,
+		room: 6.4,
+	});
+	flora.stand('beech', trees);
+	const stone = mossyStone(ctx, scans);
+	const old = mossyStone(ctx, scans, {
+		color: [0.085, 0.066, 0.05],
+		relief: 1.2,
+		hue: 0.2,
+		tile: 1.1,
+		top: { scan: 'moss', color: [0.06, 0.09, 0.018], amount: 0.8 },
+	});
+	const near = ({ x, z }: { x: number; z: number }) => offPath(x, z) < 26 && z > -40;
+	standWood(
+		ctx,
+		'roots',
+		old,
+		trees.filter(near).map((stand) => ({ ...stand, y: stand.y + 0.1 })),
+	);
+	standWood(
+		ctx,
+		'logs',
+		old,
+		scatter({
+			...land,
+			seed: 31,
+			tries: 260,
+			chance: (x, z) => 0.16 * smoothstep(offPath(x, z), 3.4, 4.4),
+			size: [4, 9],
+			sink: -0.032,
+			room: 9,
+			lean: 0.05,
 		}),
-		...solid,
-	});
-	// The crown draws the fir's tiers alone, over the trunk above.
-	const crowns = scene.createInstances(meshOf(geometry, partsOf(PINE).slice(1)), TREES, {
-		material: sway.material({ ...bend, map: wood, rustle: 0.0006 }),
-		...solid,
-	});
-	math.seed(11);
-	for (let k = 0; k < TREES; k++) {
-		const [x, z] = [randFloat(2.6, 26) * (k % 2 ? 1 : -1), randFloat(-60, 14)];
-		const [tall, y, turn] = [randFloat(11, 17), height(x, z) - 0.1, randFloat(0, Math.PI)];
-		for (const batch of [trunks, crowns]) {
-			batch.positions.set([x, y, z], k * 3);
-			batch.scales.set([tall, tall, tall], k * 3);
-			batch.rotations.set([0, Math.sin(turn), 0, Math.cos(turn)], k * 4);
-		}
-	}
-	trunks.markDirty(0, TREES);
-	crowns.markDirty(0, TREES);
-
-	// Mossy rocks beside the path, in three shapes.
-	const shapes = [0, 1, 2].map((s) => geometry.fromArrays(rock(20 + s, 2, [1, 0.55, 0.8])));
-	const stone = materials.standard({ color: '#7d786c', roughness: 0.9, ...floorMaps });
-	for (let k = 0; k < ROCKS; k++) {
-		const z = randFloat(-45, 12);
-		const [x, size] = [pathX(z) + randFloat(2, 7) * (k % 2 ? 1 : -1), randFloat(0.3, 1)];
-		scene.createMesh({
-			mesh: shapes[k % 3] as MeshGeometry,
-			material: stone,
-			position: [x, height(x, z) - 0.15 * size, z],
-			scale: [size, size, size],
-			...solid,
-		});
-	}
+	);
+	standRocks(
+		ctx,
+		stone,
+		scatter({
+			...land,
+			seed: 5,
+			tries: 900,
+			chance: (x, z) => 0.25 * smoothstep(offPath(x, z), 1.5, 2.2),
+			size: [0.18, 0.95],
+			sink: 0.3,
+			room: 2.2,
+			lean: 0.4,
+		}),
+		{ reach: 80 },
+	);
+	const drifts = (x: number, z: number) =>
+		smoothstep(noise.fbm2(x * 0.08 + 20, z * 0.08, 3), -0.1, 0.1);
+	flora.stand(
+		'fern',
+		scatter({
+			...land,
+			seed: 8,
+			tries: 9000,
+			chance: (x, z) => 0.85 * drifts(x, z) * smoothstep(offPath(x, z), 1.1, 1.8),
+			size: [0.35, 0.72],
+			room: 0.6,
+		}),
+		{ reach: 60 },
+	);
+	flora.stand(
+		'shrub',
+		scatter({
+			...land,
+			seed: 10,
+			tries: 900,
+			chance: (x, z) => 0.4 * smoothstep(offPath(x, z), 5, 9),
+			size: [0.8, 1.7],
+			sink: 0.16,
+			room: 3,
+		}),
+		{ reach: 90 },
+	);
 	return {
-		bark,
-		update() {
+		ready: terrain.ready,
+		update(eye) {
+			terrain.update(eye);
 			// The field's box follows the camera, and a gust and a push fade, so it steps every frame.
 			wind.update();
 			sway.update();

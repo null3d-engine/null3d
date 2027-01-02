@@ -6,7 +6,7 @@ summary: "createTerrain: a height field drawn as a camera-centered quadtree of b
 
 # Terrain (@null3d/terrain)
 
-![A pebble beach beside a still mountain lake, wet and shining at the water's edge, with rocky hills behind it.](../images/api/terrain/terrain-demo.webp)
+![The shore of a still mountain lake with grass, birches and boulders, wet at the water's edge, with rocky hills behind it.](../images/api/terrain/terrain-demo.webp)
 
 The terrain demo.
 
@@ -90,7 +90,7 @@ The ground is a quadtree. The root block covers the whole ground with a coarse g
 
 The error is the size of that cell projected through the camera's field of view. A narrow view therefore keeps detail farther out. A camera high above the ground draws the ground under it coarser. The camera's distance to each block's own height box sets that projection too.
 
-The `error` option sets the allowed error in pixels. The default follows the quality preset's `lodThreshold`, so Low draws coarser blocks and Ultra draws finer ones. `maxLevel` sets the finest level. The default of 6 puts the camera's own block at about a meter of detail over a 1,200 meter ground.
+The `error` option sets the allowed error in pixels. Its default is 35 times the quality setting's `lodThreshold`, so Low draws coarser blocks than the other presets. A `lodThreshold` of 0 keeps the last positive threshold the ground saw. A ground created while it is 0 uses a threshold of 1 pixel until one appears. An error of 0 keeps the finest level everywhere. `maxLevel` sets the finest level, whose default of 6 puts the camera's own block at about a meter of detail over a 1,200 meter ground.
 
 Each block is one mesh whose vertices carry the heights. The height field never changes shape after `createTerrain`. Once a block is made, the engine reuses it. The terrain picks its blocks again when the camera crosses a cell of the finest level, rises by one such cell, or draws through a different lens or buffer size. A still camera therefore costs no work at all.
 

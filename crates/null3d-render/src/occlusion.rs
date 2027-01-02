@@ -5,8 +5,8 @@
 //! shown, on the view's layers, inside its frustum and not too small to matter, whose mesh holds
 //! few enough triangles, and whose material draws a solid surface. A material that blends, cuts
 //! holes with an alpha mask, skips the depth buffer, or runs custom shader code may leave gaps or
-//! move vertices, so its objects never block. Neither do skinned objects, whose drawn shape is not
-//! their mesh's. The picked objects' parts draw nearest first, up to a budget of triangles, and
+//! move vertices, so its objects never block. Neither do skinned and morphed objects, whose drawn
+//! shape is not their mesh's. The picked objects' parts draw nearest first, up to a budget of triangles, and
 //! the camera's culling then hides each source whose bounding sphere lies behind them.
 //!
 //! A mesh's blocker, its welded corners and its edges, is built the first time an object with
@@ -232,6 +232,7 @@ impl Occluders {
             }
             if scene.meshes()[s] == 0
                 || scene.skins()[s] != 0
+                || scene.morphs()[s] != 0
                 || scene.layers()[s] & frame.layers == 0
                 || !solid(
                     materials,

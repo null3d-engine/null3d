@@ -373,8 +373,11 @@ impl CloudSource {
     /// less at its floor and its ceiling. A layered sky's clouds move with the wind, so the drift
     /// follows the layer that hides most of the sky, at the height that the camera sees of it: near
     /// the base from below, the middle from above. A camera that flies one way moves the clouds the
-    /// other way, and one that climbs moves them down. `None` for clouds that did not move, for a
-    /// camera at the very height that the drift follows, and for a sky of another kind.
+    /// other way, and one that climbs moves them down. A layered sky's own clock also bores and grows
+    /// its clouds, which no shift of the history follows: a tick of that clock without wind or a
+    /// camera's move is no movement, and the frame that sees it marches every pixel instead of
+    /// holding its blocks. `None` for clouds that did not move, for a camera at the very height that
+    /// the drift follows, and for a sky of another kind.
     fn way_to(&self, next: &Self) -> Option<[f32; 3]> {
         let from = self.background.cloud_clock()?;
         let to = next.background.cloud_clock()?;
@@ -400,11 +403,12 @@ impl CloudSource {
             let heading = f64::from(atmosphere.clouds.wind_direction).to_radians();
             let shift = -travel * 1e-3 * faster / height;
             let flight = |k: usize| f64::from(next.place[k] - self.place[k]) / height;
-            return Some([
+            let drift = [
                 (heading.sin() * shift + flight(0)) as f32,
                 flight(1) as f32,
                 (-heading.cos() * shift + flight(2)) as f32,
-            ]);
+            ];
+            return (drift != [0.0; 3]).then_some(drift);
         }
         let elevation = 1.0 + (0.1 - 1.0) * to.elevation;
         let drift = (to.time - from.time) * to.speed * DRIFT_TEXELS;
@@ -708,6 +712,8 @@ pub(crate) struct CloudFrame {
     /// True when the frame marches the reference march, whose rays sweep each pixel's area at the
     /// noise's full detail.
     reference: bool,
+    /// The size of the history targets that the frame's passes draw into and the sky reads.
+    history: Size,
 }
 
 impl CloudFrame {
@@ -764,6 +770,7 @@ impl CloudFrame {
             parity,
             marches,
             reference: false,
+            history: Size::Full,
         }
     }
 }
@@ -1018,6 +1025,7 @@ impl CloudHistoryState {
             parity: self.parity,
             marches,
             reference: false,
+            history: Size::Full,
         })
     }
 
@@ -1131,10 +1139,11 @@ impl CloudPasses {
     /// Gives the frame the camera's step, or none with `None`. Returns true when the step starts or
     /// stops, so the passes must be declared again.
     pub(crate) fn set_camera(&mut self, clouds: Option<CloudFrame>) -> bool {
-        let was = self.on();
+        let was = self.camera.is_some();
+        let had = self.history(0);
         self.camera = clouds;
         self.restarted = false;
-        self.on() != was
+        was != self.camera.is_some() || had != self.history(0)
     }
 
     /// Gives the frame the mirrors that keep a history of their clouds, with their steps. Returns
@@ -1180,8 +1189,19 @@ impl CloudPasses {
     /// The view and the size of the history at `place`, or `None` while no view keeps it.
     fn kept(&self, place: usize) -> Option<(ViewId, Size)> {
         match place.checked_sub(1) {
-            None => Some((ViewId::CAMERA, Size::Full)),
+            None => Some((ViewId::CAMERA, self.history(0))),
             Some(mirror) => self.mirrors[mirror].map(|mirror| (mirror.view, mirror.size)),
+        }
+    }
+
+    /// The size of the history at `place`: the camera's clouds' size, or the mirror's picture.
+    fn history(&self, place: usize) -> Size {
+        match place.checked_sub(1) {
+            None => self
+                .camera
+                .as_ref()
+                .map_or(Size::Full, |camera| camera.history),
+            Some(mirror) => self.mirrors[mirror].map_or(Size::Full, |mirror| mirror.size),
         }
     }
 
@@ -1275,7 +1295,10 @@ impl CloudPasses {
             CloudSteps {
                 frame: self.frame(place).copied().filter(|_| kept),
                 histories: textures[place].last().filter(|_| kept),
-                canvas: mirror.map_or(canvas, |(_, size)| size.made(canvas, scale)),
+                canvas: match place {
+                    0 => self.history(0).made(canvas, scale),
+                    _ => mirror.map_or(canvas, |(_, size)| size.made(canvas, scale)),
+                },
                 textures_made,
             }
         })
@@ -1556,6 +1579,8 @@ pub(crate) struct CloudSettings {
     mirrors: [MirrorHistory; MIRRORS],
     /// True while the clouds draw with the reference march.
     reference: bool,
+    /// The share of the render size that the history targets take, in thousandths.
+    resolution: u32,
 }
 
 impl SceneSettings {
@@ -1571,6 +1596,21 @@ impl SceneSettings {
             REFERENCE_STEPS
         } else {
             self.clouds.steps
+        }
+    }
+
+    /// Sets the share of the render size that the volumetric clouds' histories and passes take,
+    /// in thousandths: 1000 draws them at the render size, and 500 at half each way.
+    pub fn set_cloud_resolution(&mut self, share: u32) {
+        self.clouds.resolution = share;
+    }
+
+    /// The history size of the volumetric clouds: the render size, or half of it each way.
+    pub(crate) fn cloud_history_size(&self) -> Size {
+        if self.clouds.resolution == 500 {
+            Size::Scaled(1)
+        } else {
+            Size::Full
         }
     }
 
@@ -1614,11 +1654,12 @@ impl SceneSettings {
         let view = self.views.first()?;
         let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
         let camera = view.transform(scene, parity, aspect)?;
+        let history = self.cloud_history_size();
         let seen = CloudView {
             view_proj: camera.view_proj,
             orthographic: camera.eye[3] == 0.0,
-            size: view.draw_size(canvas, scale),
-            canvas,
+            size: history.viewport(canvas, scale),
+            canvas: history.made(canvas, scale),
         };
         // The physical sky's tables light the clouds. The step runs before this frame records
         // them, so it reads the height that the last frame drew them for: a camera that rises
@@ -1646,6 +1687,7 @@ impl SceneSettings {
                 .advance_without_drawing(seen, source, settled)?
         };
         frame.reference = self.clouds.reference;
+        frame.history = history;
         self.clouds.source = Some((source, settled));
         Some(frame)
     }
@@ -2306,6 +2348,23 @@ mod tests {
         assert_eq!(
             frame.turns, TURNS,
             "a drifting layered sky marches in turns"
+        );
+    }
+
+    #[test]
+    fn a_tick_of_standing_layered_clouds_marches_every_pixel() {
+        // The sky's clock bores and grows the clouds, which no shift of the history follows. A tick
+        // that neither wind nor the camera carries is therefore no drift: the frame marches every
+        // pixel instead of holding blocks of the shapes before the tick.
+        let from = layered_with([0.0, 0.0, 0.0], 0.0, 0.0, 0.0);
+        let to = layered_with([0.0, 0.0, 0.0], 1.0 / 60.0, 0.0, 0.0);
+        assert_eq!(from.way_to(&to), None, "a clock tick alone is no drift");
+        let mut state = settled(from);
+        let frame = state.advance(view(0.0), to, SETTLED_FRAMES).unwrap();
+        assert_eq!(
+            (frame.turns, frame.share),
+            (1, 1.0),
+            "the shapes changed, so every pixel marches"
         );
     }
 
@@ -3819,6 +3878,14 @@ mod tests {
         };
         assert!(clouds.set_camera(Some(CloudFrame::still(0, true))));
         assert!(!clouds.set_camera(Some(CloudFrame::still(1, false))));
+        // A camera's history of another size declares its passes again, and keeps them while it stands.
+        let half_history = CloudFrame {
+            history: Size::Scaled(1),
+            ..CloudFrame::still(1, false)
+        };
+        assert!(clouds.set_camera(Some(half_history)));
+        assert!(!clouds.set_camera(Some(half_history)));
+        assert!(clouds.set_camera(Some(CloudFrame::still(1, false))));
         let half = Size::Scaled(1);
         assert!(clouds.set_mirrors(mirror(half, None)));
         // A mirror whose turn comes keeps its passes, and one of another size does not.
@@ -3955,6 +4022,58 @@ mod scene_tests {
         };
         settings.set_camera(camera, flat);
         assert_eq!(frame(settings), None);
+    }
+
+    /// The camera's cloud step draws the corner that the frame draws at any render scale below one,
+    /// whatever size its history takes.
+    #[test]
+    fn the_cameras_cloud_step_sees_the_drawn_corner_at_every_history_size() {
+        let mut scene = SceneStorage::with_capacity(1);
+        let camera = scene.reserve().unwrap();
+        scene.set_position(camera, [0.0, 5.0, 0.0]).unwrap();
+        let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
+        scene.apply_commands(&[made], 1).unwrap();
+        scene.update_transforms(&JobSystem::new(0));
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_camera(camera, LENS);
+        settings.set_background_source(Some(Background {
+            source: BackgroundSource::Sky(crate::background::Sky::default()),
+            intensity: 1.0,
+            blur: 0.0,
+            rotation: [0.0; 3],
+            sun_visibility: 1.0,
+        }));
+        settings.set_cloud_steps(32);
+        let parity = scene.parity();
+        let step = |settings: &mut SceneSettings, scale: RenderScale| {
+            settings.pace_views(&scene, parity, CANVAS, scale, true);
+            settings.mark_shown_views();
+            let frame = settings
+                .cloud_frame(&scene, parity, CANVAS, scale, true)
+                .expect("the camera keeps a history");
+            let seen = settings.clouds.camera.last.expect("the frame's view").view;
+            (frame.size, seen.canvas, frame.history)
+        };
+        // At resolution 1 the history holds the whole canvas while the step draws the render-scaled
+        // corner of it, so a render scale below one never stretches the clouds from the canvas size.
+        assert_eq!(settings.cloud_history_size(), Size::Full);
+        assert_eq!(
+            step(settings, RenderScale::from_thousandths(500)),
+            ((400, 200), (800, 400), Size::Full)
+        );
+        settings.set_cloud_resolution(500);
+        assert_eq!(settings.cloud_history_size(), Size::Scaled(1));
+        assert_eq!(
+            step(settings, RenderScale::from_thousandths(500)),
+            ((200, 100), (200, 100), Size::Scaled(1))
+        );
+        settings.set_cloud_resolution(1000);
+        assert_eq!(settings.cloud_history_size(), Size::Full);
+        assert_eq!(
+            step(settings, RenderScale::FULL),
+            ((800, 400), (800, 400), Size::Full)
+        );
     }
 
     /// A sea that mirrors a sky of layered clouds once in some frames, under a camera that a test

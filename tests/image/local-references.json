@@ -17,12 +17,6 @@
 		"date": "2026-10-31",
 		"reason": "the branch has no CI run; the prototype S3 page draws its fixed scene with plain GPU calls, and its bitmask pictures moved with the look fixes, so the software set is drawn here until a CI run replaces it"
 	},
-	"chromium-swiftshader/webgl2/water-edge-sea.png": {
-		"test": "water-edge-sea",
-		"tier": "webgl2",
-		"date": "2026-12-23",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
-	},
 	"chromium-swiftshader/webgpu/asset-bent-grid.png": {
 		"test": "asset-bent-grid",
 		"tier": "webgpu",

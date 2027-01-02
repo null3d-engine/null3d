@@ -1,17 +1,24 @@
-// The garden of the translucency demo, made in code: a leaf mesh that cups across and droops along
-// its length, a leaf texture with a midrib and side veins, and the places of the plants. The sketch
-// gives them their materials and lights.
+// The garden of the translucency demo. Its broad leaves are made in code: a leaf mesh that cups across
+// and droops along its length, a leaf texture with a midrib and side veins, and the places of the
+// plants. The sketch gives them their materials and lights. The floor under them wears scans, with
+// mossy stones, ferns and shrubs, and a birch wood stands behind.
 //
 // The plants are the demo's own. The leaf grid is fourteen along by eight across, so one leaf is 224
-// triangles, and the twelve clumps hold ninety-six leaves: the whole garden is 21,504 triangles.
+// triangles, and the twelve clumps hold ninety-six leaves: 21,504 triangles in all.
 import {
 	type Geometry,
 	type Material,
 	type MeshGeometry,
 	math,
+	type PerspectiveCamera,
 	type SketchContext,
 	type Textures,
 } from '@null3d/engine';
+import { createWind } from '@null3d/wind';
+import { loadFlora } from '../lib/flora';
+import { loadGardenScans, scanSurface } from '../lib/scans';
+import { createSway } from '../lib/sway';
+import { mossyStone, scatter, standRocks } from '../lib/wild';
 
 /** Steps along a leaf, and across it. */
 const ALONG = 14;
@@ -48,18 +55,18 @@ export function leafMesh(geometry: Geometry, cup: number, droop: number) {
  * light each texel lets through, less along the veins, which are thicker.
  */
 export function leafTexture(textures: Textures) {
-	const size = 128;
+	const size = 512;
 	const data = new Uint8Array(size * size * 4);
 	for (let y = 0; y < size; y++)
 		for (let x = 0; x < size; x++) {
 			const [u, v] = [(x + 0.5) / size, (y + 0.5) / size];
 			const across = Math.abs(u - 0.5);
-			const rib = Math.max(0, 1 - across / 0.02);
+			const rib = Math.max(0, 1 - across / 0.014);
 			// Side veins run from the midrib toward the tip, eight to a side.
 			const wave = Math.abs((((v - across * 1.4) * 8) % 1) - 0.5);
 			const vein = across > 0.03 ? Math.max(0, 1 - wave / 0.08) : 0;
 			const line = Math.max(rib, vein * 0.7);
-			const grain = 0.92 + 0.08 * Math.sin(x * 1.7 + y * 0.9) * Math.sin(y * 2.3);
+			const grain = 0.92 + 0.08 * Math.sin(u * 420 + v * 230) * Math.sin(v * 590);
 			const at = (y * size + x) * 4;
 			data[at] = (70 + 90 * line) * grain;
 			data[at + 1] = (150 + 70 * line) * grain;
@@ -127,27 +134,68 @@ export function plant(
 		});
 }
 
-/** The ground: moss and soil in small patches, from a seeded texture, to the horizon. */
-export function ground({ scene, geometry, materials, textures }: SketchContext) {
-	math.seed(7);
-	const soil = new Uint8Array(64 * 64 * 4).fill(255);
-	for (let i = 0; i < 64 * 64; i++) {
-		const moss = Math.sin(i * 0.37) * Math.sin(i * 0.011) > 0 ? 1 : 0.6;
-		const shade = math.randFloat(0.75, 1) * moss;
-		soil.set([96 * shade, 110 * shade, 58 * shade], i * 4);
-	}
-	const look = { colorSpace: 'srgb', wrap: 'repeat', mipmaps: true, anisotropy: 8 } as const;
-	scene.createMesh({
-		mesh: geometry.plane({ width: 1e4, height: 1e4 }),
-		material: materials.standard({
-			map: textures.fromData({ width: 64, height: 64, data: soil, ...look }),
-			roughness: 0.95,
-			doubleSided: true,
-			uvTransform: { repeat: [4000, 4000] },
+/** The garden's floor: scanned moss and litter, mossy stones, ferns and low shrubs, with trees behind. */
+export async function ground(ctx: SketchContext, camera: PerspectiveCamera) {
+	const wind = createWind(ctx, { camera, box: 40, air: { speed: 1.2 } });
+	const sway = createSway(ctx, { wind, swayDistance: 40 });
+	const [scans, flora] = await Promise.all([
+		loadGardenScans(ctx),
+		loadFlora(ctx, sway, ['birch', 'fern', 'azalea', 'moss-cushion', 'shrub']),
+	]);
+	const lie = { ground: () => 0 } as const;
+	ctx.scene.createMesh({
+		mesh: ctx.geometry.plane({ width: 600, height: 600 }),
+		material: scanSurface(ctx, scans, 'litter', {
+			color: [0.13, 0.095, 0.06],
+			top: { scan: 'moss', color: [0.075, 0.12, 0.022], amount: 0.7 },
+			relief: 1.4,
+			vertexColors: false,
 		}),
 		rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
 		receiveShadows: true,
 	});
+	const free = (x: number, z: number) =>
+		CLUMPS.every(([cx, cz, , size]) => Math.hypot(cx - x, cz - z) > 0.25 * size) ? 1 : 0;
+	const near = { ...lie, from: [-7, -11], to: [7, 2.4] } as const;
+	standRocks(
+		ctx,
+		mossyStone(ctx, scans),
+		scatter({
+			...near,
+			seed: 4,
+			tries: 130,
+			chance: (x, z) => 0.4 * free(x, z),
+			size: [0.1, 0.42],
+			sink: 0.3,
+			room: 0.9,
+		}),
+	);
+	const low = (seed: number, tries: number, size: readonly [number, number], room: number) =>
+		scatter({ ...near, seed, tries, chance: (x, z) => 0.6 * free(x, z), size, room });
+	flora.stand('fern', low(6, 170, [0.25, 0.55], 0.6));
+	flora.stand('moss-cushion', low(9, 260, [0.1, 0.32], 0.4));
+	flora.stand('azalea', low(12, 60, [0.3, 0.55], 1.3));
+	// A birch wood stands past the garden.
+	const wood = scatter({
+		...lie,
+		from: [-60, -90],
+		to: [60, -22],
+		seed: 3,
+		tries: 420,
+		chance: () => 0.4,
+		size: [0.9, 1.5],
+		sink: 0.1,
+		room: 4,
+	});
+	// The wood casts no shadow, so the low sun reaches the backs of the leaves.
+	flora.stand('birch', wood, { shadows: false });
+	return {
+		/** Moves the wind on. Call once a frame. */
+		update() {
+			wind.update();
+			sway.update();
+		},
+	};
 }
 
 /**

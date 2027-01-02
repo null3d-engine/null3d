@@ -4,7 +4,7 @@
 // boxes whose bricks get their depth from parallax, and cap stones of sandstone, whose grain is a
 // bump map, cover their tops.
 import type { Material, MeshGeometry, SketchContext, Texture } from '@null3d/engine';
-import { brickColor, bricks, grain, grainColor, maps } from './heights';
+import { brickColor, brickMasks, bricks, grain, grainColor, maps, stoneMasks } from './heights';
 
 /** A brick's length and a course's height, in meters. The brick map holds 4 bricks by 8 courses. */
 const [BRICK, COURSE] = [0.36, 0.15];
@@ -12,6 +12,15 @@ const [BRICK, COURSE] = [0.36, 0.15];
 const WALL = { x: -6.4, z: -0.6, turn: 0.45, bays: 4, bay: BRICK * 6, pier: BRICK * 1.5 };
 /** The heights of the bays' and the piers' boxes, in whole courses, which reach below the ground. */
 const [BAY_TALL, PIER_TALL] = [COURSE * 20, COURSE * 24];
+
+/** How far a place lies from the wall's line, in meters. */
+export function offWall(x: number, z: number): number {
+	const { x: x0, z: z0, turn, bays, bay, pier } = WALL;
+	const [dx, dz] = [x - x0, z - z0];
+	const long = bays * (bay + pier) + pier;
+	const at = Math.min(Math.max(dx * Math.cos(turn) - dz * Math.sin(turn), 0), long);
+	return Math.hypot(dx - Math.cos(turn) * at, dz + Math.sin(turn) * at);
+}
 
 /**
  * Builds the wall on the ground that `ground` gives at x and z. `texture` makes a texture of a
@@ -27,6 +36,15 @@ export function buildWall(
 		map: texture(brickColors, 'srgb'),
 		displacementMap: texture(brickHeights, 'linear'),
 	};
+	// The masks weather the brick and the stone: dirt gathers in the mortar's cavities, wear pales
+	// the bricks' convex edges, and moss settles on the cap stones' top faces.
+	const brickSurfaceMasks = {
+		texture: texture(brickMasks(), 'linear'),
+		moss: 0.45,
+		dirt: 0.55,
+		rust: 0,
+		wear: 0.6,
+	};
 	// Each material repeats the bricks so that they keep their size on its boxes.
 	const brickwork = (width: number, tall: number) =>
 		materials.standard({
@@ -34,6 +52,7 @@ export function buildWall(
 			roughness: 0.85,
 			displacementScale: 0.04,
 			parallax: true,
+			surfaceMasks: brickSurfaceMasks,
 			uvTransform: { repeat: [width / (BRICK * 4), tall / (COURSE * 8)] },
 		});
 	const [grainHeights, grainColors] = maps(grain, grainColor);
@@ -42,6 +61,13 @@ export function buildWall(
 		roughness: 0.9,
 		bumpMap: texture(grainHeights, 'linear'),
 		bumpScale: 3,
+		surfaceMasks: {
+			texture: texture(stoneMasks(), 'linear'),
+			moss: 0.65,
+			dirt: 0.5,
+			rust: 0,
+			wear: 0.55,
+		},
 	});
 
 	const { x: x0, z: z0, turn, bays, bay, pier } = WALL;

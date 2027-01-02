@@ -25,9 +25,9 @@ flowchart LR
 
 </details>
 
-![A grove of oaks, birches and firs at the edge of a grassy meadow, all swaying in one wind field.](../images/api/grass/grass-grove.webp)
+![A grove of oaks, birches and beeches at the edge of a grassy meadow, all swaying in one wind field.](../images/api/grass/grass-grove.webp)
 
-The plants in wind demo: oaks, birches, firs and grass in one wind field.
+The plants in wind demo: oaks, birches, beeches and grass in one wind field.
 
 The package is built on the engine's public API. Its source is [`packages/grass`](https://github.com/null3d-engine/null3d/tree/main/packages/grass). Its two shaders ship compiled, so your build does not compile them. It reads the field of `@null3d/wind`, which it lists as a peer dependency.
 

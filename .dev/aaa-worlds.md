@@ -35,7 +35,7 @@ The order weighs what a viewer sees in a natural scene against the size of the w
 | 2 | One picture of what touches the ground | Grass, sand, leaves and water share one answer |
 | 3 | Leaf cover kept in small mips | Far leaves stay thick |
 
-Four more sit just outside this list: a shared mapping from three sides, a glow in wave crests, foot placement and baked poses for crowds.
+Three more sit just outside this list: a shared mapping from three sides, foot placement and baked poses for crowds.
 
 Rules for placement, composition and small life need no engine work. They decide more of the picture than a new effect does.
 
@@ -66,7 +66,7 @@ Rules for placement, composition and small life need no engine work. They decide
 | Hex tiling | The repeats of a texture vanish | [hex tiling](https://jcgt.org/published/0011/03/05/), a published method | Yes: `hexTiling` on standard materials ([D-537](decisions/D-537-hex-tiling.md)) | All paths | Medium: about 3 reads per map | Sand and slopes | Built for standard materials: `hexTiling` ([D-537](decisions/D-537-hex-tiling.md)). `hideRepeat` hides the repeat in terrain layers; Island's golf turf and fallback road and town surfaces use `hexTiling` |
 | Cliffs as meshes on the height field | Coasts have real undercuts | [Ghost of Tsushima](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/): its cliffs are rock models | Yes, by hand in Creek (`examples/showcase/creek/cliff.ts`) | All paths | Low | Coasts and gorges | Built: meshes with the ground blend |
 | Erosion in the height field | Gullies and fans look cut by water | Common in terrain tools | None found | Offline, or once at load | None per frame | Hills | Not in the engine. Take the height map from a terrain tool |
-| Ground that takes marks | Feet and wheels leave a trace in sand or snow | [Ghost of Yōtei](https://blog.playstation.com/?p=411201) draws particles and shapes into a displacement buffer; [SIGGRAPH Advances 2020](https://advances.realtimerendering.com/s2020/index.html), The Last of Us Part II's snow | No | A pass with saved state, on WebGPU and WebGL2 | Low to medium | Beaches, snow and mud | Not in the engine. Decals can mark a few prints |
+| Ground that takes marks | Feet and wheels leave a trace in sand or snow | [Ghost of Yōtei](https://blog.playstation.com/?p=411201) draws particles and shapes into a displacement buffer; [SIGGRAPH Advances 2020](https://advances.realtimerendering.com/s2020/index.html), The Last of Us Part II's snow | No | A pass with saved state, on WebGPU and WebGL2 | Low to medium | Beaches, snow and mud | The [ground marks add-on](../examples/addons/ground-marks/README.md) |
 
 ## Plants
 
@@ -102,7 +102,7 @@ Rules for placement, composition and small life need no engine work. They decide
 | River rapids | Standing waves, drops and white water | [SIGGRAPH Advances 2016](https://advances.realtimerendering.com/s2016/index.html): Uncharted 4 shaped rivers from offline simulation | Partly. Creek has `currents`, foam round its stones from a `foamMap`, and falls. No standing waves were found | All paths, baked | Medium | Fast rivers | Partly: `currents`, `foamMap` and falls. There are no standing waves |
 | Foam with a memory | Streaks drift and thin out | [Crest](https://crest.readthedocs.io/en/4.14/user/ocean-simulation.html) fades foam over time | Yes, in the state grid | A pass with saved state | Low | Seas and falls | Built: the state grid keeps foam, carries it with the current and fades it |
 | Bending and color loss with depth | Clear shallows and deep blue | [Unreal's water](https://dev.epicgames.com/documentation/en-us/unreal-engine/water-system-in-unreal-engine) | Yes | All paths. It copies the scene's color | Medium | All water | Built: the water's refraction and depth color need no setting |
-| Light scattered inside waves | Thin crests glow green | [SIGGRAPH Advances 2019](https://advances.realtimerendering.com/s2019/index.htm): Crest has a simple form | None found in the water shader | All paths | Very low | Seas at a low sun | Not in the engine |
+| Light scattered inside waves | Thin crests glow green | [SIGGRAPH Advances 2019](https://advances.realtimerendering.com/s2019/index.htm): Crest has a simple form | `wave_glow` in the ocean's shader | All paths | Very low | Seas at a low sun | Built: `glow` in `createOcean`. Rivers and lakes have none |
 | Caustics | Light moves on the bed | [WebGL Water](https://madebyevan.com/webgl-water/); [Unreal's water](https://dev.epicgames.com/documentation/en-us/unreal-engine/water-system-in-unreal-engine) | Yes, as a pattern that does not follow the real waves | All paths | Low | Clear shallow water | Built: `water.setCaustics([r, g, b])`. They start at 0, which draws none |
 | View from under water | Haze, a waterline and a bright window overhead | Common | Yes (`createUnderwater`) | All paths | Low | A camera that can dive | Built: `createUnderwater` |
 | Waterfalls | Ropes of white water, spray and mist | Common | Yes (`createWaterfall`). Its foot does not stir the water below | All paths | Low to medium | Cliffs and weirs | Built: `createWaterfall` |
@@ -218,7 +218,7 @@ Check that each cultural item is used correctly before it goes in.
 - Grass clumps in Ghost of Tsushima rest on public copies of its grass. Sucker Punch's own article does not mention them.
 - The WebGPU cloth paper tested one desktop card. Its text gives two figures for collision that do not agree, so treat them as rough.
 - `r32float` state on WebGL2 needs a browser extension for float targets. No phone test covers it here.
-- The weakest "None found" entries are the glow in wave crests and leaf cover in small mips.
+- The weakest "None found" entry is leaf cover in small mips.
 
 ## Sources
 

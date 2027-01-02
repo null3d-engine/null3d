@@ -192,7 +192,7 @@ return {
 
 `createFirstPersonControls(ctx, camera, options)` makes first-person controls. Without a pointer lock, keys walk and a drag looks around. While the canvas holds the [pointer lock](#pointer-lock), the mouse turns the view. First-person controls are in [first-person-controls.ts](https://github.com/null3d-engine/null3d/blob/main/packages/controls/src/first-person-controls.ts).
 
-![A ruined temple at golden hour, seen from eye height between columns.](../images/api/controls/walk-and-fly.webp)
+![A ruined temple with fluted columns and burning braziers, seen from eye height.](../images/api/controls/walk-and-fly.webp)
 
 First-person and fly controls.
 

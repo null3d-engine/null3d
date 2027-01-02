@@ -1,8 +1,9 @@
 // The rooftop demo's scenery: the terrace with its walls, stair house, pots and posts, and the town
 // that falls away behind it into the evening haze.
 import type { SketchContext } from '@null3d/engine';
+import { Builder } from '../lib/builder';
 import { Noise, random } from '../lib/procedural';
-import { Builder, CLAY_REPEAT, PLASTER_REPEAT, ROOF_REPEAT, surfaces, TILE_REPEAT } from './build';
+import { CLAY_REPEAT, PLASTER_REPEAT, ROOF_REPEAT, surfaces, TILE_REPEAT } from './build';
 
 type Surfaces = ReturnType<typeof surfaces>;
 type Color = readonly [number, number, number];

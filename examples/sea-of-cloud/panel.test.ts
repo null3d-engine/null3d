@@ -37,6 +37,8 @@ describe('the sea of cloud panel', () => {
 		expect(applyCloudControl(START, 'size', '0').size).toBe(0.4);
 		expect(applyCloudControl(START, 'variety', '2').variety).toBe(1);
 		expect(applyCloudControl(START, 'haze', '2.5').haze).toBe(2.5);
+		expect(applyCloudControl(START, 'timelapse', '0').timelapse).toBe(1);
+		expect(applyCloudControl(START, 'timelapse', '900').timelapse).toBe(300);
 	});
 
 	it('makes larger clouds with a larger pattern', () => {
@@ -89,6 +91,8 @@ describe('the sea of cloud panel', () => {
 		expect(groups[1]?.title).toBe('Timelapse');
 		expect(groups[1]?.buttons[0]?.label).toBe('Play');
 		expect(groups[1]?.slider?.value).toBe(START.timelapse);
+		expect(groups[1]?.slider?.min).toBe(1);
+		expect(groups[1]?.slider?.max).toBe(300);
 	});
 });
 
@@ -140,10 +144,11 @@ describe('the timelapse clock', () => {
 	it('carries the cloud clock by the timelapse, and the wind by the movement', () => {
 		const clock: CloudClock = { hour: 17, cloud: 0, drift: 0 };
 		tick(clock, { ...START, movement: 0 }, 1);
-		expect(clock.cloud).toBeGreaterThan(0);
+		expect(clock.cloud).toBe(0);
 		expect(clock.drift).toBe(0);
 		const moving = { ...START, movement: 1 };
 		tick(clock, moving, 1);
+		expect(clock.cloud).toBeGreaterThan(0);
 		expect(clock.drift).toBeGreaterThan(0);
 		const out = skyOut();
 		cloudSettings(clock, moving, out);
@@ -154,6 +159,24 @@ describe('the timelapse clock', () => {
 		cloudSettings(clock, { ...START, moving: false }, out);
 		expect(out.clouds.windOffset).toBe(clock.drift);
 		expect(out.time).toBe(time);
+	});
+
+	it('holds the clouds as they are when the movement is still, while the hour still runs', () => {
+		const clock: CloudClock = { hour: 18.5, cloud: 40, drift: 12 };
+		tick(clock, { ...START, movement: 0, auto: true }, 1);
+		expect(clock.cloud).toBe(40);
+		expect(clock.drift).toBe(12);
+		expect(clock.hour).toBeGreaterThan(18.5);
+	});
+
+	it('reshapes the clouds at the timelapse speed from a gentle wind up', () => {
+		const gentle: CloudClock = { hour: 17, cloud: 0, drift: 0 };
+		tick(gentle, { ...START, movement: 0.5, timelapse: 60 }, 1);
+		expect(gentle.cloud).toBe(60);
+		const faint: CloudClock = { hour: 17, cloud: 0, drift: 0 };
+		tick(faint, { ...START, movement: 0.05, timelapse: 60 }, 1);
+		expect(faint.cloud).toBeGreaterThan(0);
+		expect(faint.cloud).toBeLessThan(60);
 	});
 
 	it('carries the clouds on when the movement changes, instead of moving them at once', () => {

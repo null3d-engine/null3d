@@ -9,7 +9,8 @@
 import { defineSketch } from '@null3d/engine';
 import { createSound } from '@null3d/sound';
 import { createRain } from '../addons/weather/index';
-import { interact } from '../lib/interact';
+import { grounded, interact } from '../lib/interact';
+import { reportLoading } from '../lib/progress';
 import { SOUND_GAIN } from '../lib/sound-gain';
 import { RECORDINGS } from './files';
 import { brookPoints, buildMoor, moorHeight } from './moor';
@@ -25,17 +26,21 @@ const CRACK_WITHIN = 700;
 const LABEL_STAYS = 3;
 /** The camera's circle around the stones: its radius, its height and its pace in radians a second. */
 const ORBIT = 30;
-const EYE = 6.5;
+const EYE = 4.4;
 const PACE = 0.035;
 const TARGET = [0, 1, 0] as const;
 
 export default defineSketch(async (ctx) => {
 	const { scene, post, page, time, ui } = ctx;
+	reportLoading(ctx);
 	scene.setBackground(SKY);
 	scene.setFog({ color: SKY, density: 0.0012 });
-	post.set({ exposure: 3.5, bloom: { intensity: 0.8, threshold: 1 }, vignette: {} });
-
-	const ground = buildMoor(ctx);
+	post.set({
+		exposure: 4.6,
+		bloom: { intensity: 0.5, threshold: 1 },
+		ao: { radius: 0.6 },
+		vignette: {},
+	});
 
 	const camera = scene.createPerspectiveCamera({
 		fov: 55,
@@ -44,7 +49,8 @@ export default defineSketch(async (ctx) => {
 		far: 8000,
 	});
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: TARGET });
+	const view = interact(ctx, camera, { target: TARGET, ...grounded(70), maxPolarAngle: 1.5 });
+	const moor = await buildMoor(ctx, camera);
 	const rain = createRain(ctx, { streaks: 3600, reach: 40 });
 	const storm = await createStorm(ctx);
 
@@ -80,19 +86,12 @@ export default defineSketch(async (ctx) => {
 	const label = (id: string, text: string) => page.post('label', { id, text });
 	const strike = (x: number, z: number, at = time.now) => {
 		const slot = strikes[made % MOST_STRIKES] as (typeof strikes)[number];
-		Object.assign(slot, {
-			x,
-			y: moorHeight(x, z),
-			z,
-			at,
-			heard: false,
-			number: made,
-		});
+		Object.assign(slot, { x, y: moorHeight(x, z), z, at, heard: false, number: made });
 		slot.marker.setPosition(x, slot.y, z);
 		ui.trackLabel(slot.marker, slot.id, { offset: [0, 60, 0] });
 		storm.strike(x, slot.y, z, at, made++);
 	};
-	ground.on('click', (event) => strike(event.point[0], event.point[2]));
+	moor.ground.on('click', (event) => strike(event.point[0], event.point[2]));
 
 	const place = new Float64Array(2);
 	const eye = new Float64Array(3);
@@ -141,6 +140,7 @@ export default defineSketch(async (ctx) => {
 					slot.at = -1;
 				}
 			}
+			moor.update();
 			storm.update(time.now);
 			rain.follow(camera);
 			sound.update();

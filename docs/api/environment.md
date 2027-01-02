@@ -105,7 +105,7 @@ export default defineSketch(({ scene, page }) => {
 
 The [volumetric clouds demo](https://github.com/null3d-engine/null3d/tree/main/examples/sea-of-cloud) drives its clouds this way from its cloud speed slider.
 
-The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#settings-of-each-preset) chooses which layer draws: Low and Medium draw the flat layer, and High and Ultra draw volumetric clouds, ray marched through a noise volume. Both read the same settings above, so a setting keeps its meaning when the preset changes. A `cloudSteps` of 0 draws the flat layer.
+The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#settings-of-each-preset) chooses which layer draws: Low and Medium draw the flat layer, and High and Ultra draw volumetric clouds, ray marched through a noise volume. Both read the same settings above, so a setting keeps its meaning when the preset changes. A `cloudSteps` of 0 draws the flat layer. The preset's [`cloudResolution`](../concepts/quality-preset-tables.md#settings-of-each-preset) sets the share of the render size that the clouds' history targets and passes take: 1 draws them at the render size, and 0.5 at half each way. A smaller share costs less to march and to keep, and the sky scales the clouds back up to the picture; scaling the history back up softens the cloud edges, which is the trade a half-size history makes. The environment maps' and planar mirrors' clouds keep their own size.
 
 The volumetric clouds are heaped clouds. They gather in banks as wide as the flat layer's, on flat bases, and round lumps of two sizes stand on their surface. A short march toward the sun and the moon shades each cloud by the cloud in front of it, so a cloud has a lit side and a dark one.
 
@@ -994,7 +994,7 @@ The browser still makes an object of each fraction that one step of the sky mode
 
 </details>
 
-`emptyTimeOfDay()` makes the first such object. The [atmosphere demo](https://github.com/null3d-engine/null3d/tree/main/examples/atmosphere) passes one and moves the hour with the pointer.
+`emptyTimeOfDay()` makes the first such object. The [atmosphere demo](https://github.com/null3d-engine/null3d/tree/main/examples/atmosphere) passes one, and its Time of day panel runs the day in Auto or holds the hour that its dial sets in Manual.
 
 [Sky, fog and environment light](../concepts/environment.md#time-of-day) explains each value, the presets and the sun's path, and the [time-of-day module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/time-of-day.ts) makes the values. A value that is not a finite number, or an unknown preset, throws a `RangeError`. The [time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day) passes a whole day over a lighthouse in 40 seconds, and lights its windows and its lamp at dusk.
 
@@ -1025,7 +1025,7 @@ The browser still makes an object of each fraction that one step of the sky mode
 - [Volumetric clouds](https://github.com/null3d-engine/null3d/tree/main/examples/sea-of-cloud): a sunset timelapse under the sky's volumetric clouds, with a panel for the hour, the wind, the clouds and the haze.
 - [Sky layers](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): curtains of green and violet light over a frozen lake.
 - [Reflection probes](https://github.com/null3d-engine/null3d/tree/main/examples/reflection-probes): two rooms over one polished floor, each with a probe.
-- [Volumetric fog](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts): sun rays in a pine wood at golden hour.
+- [Volumetric fog](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts): sun rays in a beech wood at golden hour.
 - [The environment](https://github.com/null3d-engine/null3d/tree/main/examples/environment): spheres lit by an HDR file, an EXR file, the generated sky and a computed dusk sky.
 
 ## API reference

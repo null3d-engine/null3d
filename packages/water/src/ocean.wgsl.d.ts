@@ -12,6 +12,7 @@ declare const shader: CompiledMaterial<
 		readonly surf: 'f32';
 		readonly body: 'vec4f';
 		readonly absorption: 'vec3f';
+		readonly glow: 'f32';
 		readonly stateBox: 'vec4f';
 		readonly shoreOrigin: 'vec2f';
 		readonly shoreSize: 'vec2f';

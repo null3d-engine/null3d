@@ -128,7 +128,7 @@ fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
 fn fs(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
     let footprint = cloud_footprint(direction);
-    let start = cloud_start(vec2u(in.clip.xy), 0u);
+    let start = cloud_start(vec2u(in.clip.xy), 0u, true);
     let clouds = clouds_toward(direction, in.steps, start, footprint);
     return blended(with_glow(clouds, direction), direction, in.clip.xy);
 }
@@ -165,7 +165,8 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if !turn && !nears {
         return cloud_kept(ray.center, position.xy);
     }
-    let start = cloud_start(vec2u(position.xy), null3d::cloud_volume::cloud_values().sequence.x);
+    let history = null3d::cloud_volume::cloud_values();
+    let start = cloud_start(vec2u(position.xy), history.sequence.x, history.size.x >= frame.target_size.x);
     let clouds = clouds_toward(ray.direction, u32(values.view.w), start, ray.footprint);
     return cloud_accumulate(clouds, ray.center, position.xy, turn, nears);
 }
@@ -174,5 +175,5 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
 @fragment
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
-    return blended(with_glow(cloud_stored(in.clip.xy), direction), direction, in.clip.xy);
+    return blended(with_glow(cloud_stored(in.clip.xy / frame.target_size.xy), direction), direction, in.clip.xy);
 }

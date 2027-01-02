@@ -1666,7 +1666,7 @@ impl FrameGraph {
     /// Gives the frame the camera's cloud step, or none with `None`. The histories hold the
     /// clouds' light in targets of their own, and the camera's draw tone maps what it reads from
     /// them as it tone maps the sky, so the 8-bit path keeps them as HDR color does. The passes are
-    /// declared again only when the step starts or stops.
+    /// declared again when the step starts or stops or when its history changes size.
     pub(crate) fn set_clouds(&mut self, clouds: Option<CloudFrame>) {
         if self.clouds.set_camera(clouds) {
             self.declared = false;

@@ -134,6 +134,12 @@ export interface OceanOptions {
 	 */
 	readonly body?: OceanBody;
 	/**
+	 * How strongly a low sun shines through the tops of the waves, from 0 for none. The thin crests
+	 * between the eye and the sun light up green: 0.4 suits a clear sea, and past 1 they read as
+	 * colored glass. It is 0 by default.
+	 */
+	readonly glow?: number;
+	/**
 	 * The frames between two draws of the reflection at each preset, which replaces the add-on's own
 	 * cadence for the presets that it names. It counts while the camera stands still: a moving one
 	 * draws the reflection in every frame.
@@ -328,6 +334,9 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	const level = options.level ?? 0;
 	const bands = bandList(options.bands);
 	const body = bodyValues(options.body);
+	const glow = options.glow ?? 0;
+	if (!(glow >= 0) || !Number.isFinite(glow))
+		throw new Error("@null3d/water: an ocean's glow needs a number of 0 or more");
 	const { attenuationColor = '#2e6f68', attenuationDistance = 1.5 } = options.material ?? {};
 	const absorbs = absorption(attenuationColor, attenuationDistance);
 	const tiles = bands.map((band) => band.tile);
@@ -513,6 +522,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 				shoreOrigin,
 				shoreSize,
 				shoreShape: shoreShapeRow,
+				glow,
 			},
 		});
 	};

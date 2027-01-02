@@ -496,7 +496,7 @@ The engine's benchmark scene of 100,000 boxes over a polished floor ran on a Mac
 
 Screen-space bounce light adds one bounce of the indirect light that the camera's view shows. A red wall throws red light onto the floor beside it. A green wall throws green light onto the other side. The environment's light is one color for every direction, so it cannot show that.
 
-![A room without and with bounce light: with it, the floor turns red and green near the walls.](../images/concepts/post-processing/bounce-light.webp)
+![A plastered room without and with bounce light: with it, the floor and the furniture turn red and green near the walls.](../images/concepts/post-processing/bounce-light.webp)
 
 Bounce light off and on.
 
@@ -663,6 +663,6 @@ The devices that the engine was tested on all draw HDR color with WebGL2, and wi
 - [Motion blur](https://github.com/null3d-engine/null3d/tree/main/examples/motion-blur): a chair swing turns behind a lamp post that stays sharp.
 - [Automatic exposure](https://github.com/null3d-engine/null3d/tree/main/examples/auto-exposure): a walk from a sunny courtyard into a dark hall.
 - [Screen-space reflections](https://github.com/null3d-engine/null3d/tree/main/examples/wet-street): puddles that mirror the lit windows, the neon signs and a passing taxi.
-- [Screen-space bounce light](https://github.com/null3d-engine/null3d/tree/main/examples/bounce-light): red and green walls that tint a gray floor and back wall.
+- [Screen-space bounce light](https://github.com/null3d-engine/null3d/tree/main/examples/bounce-light): red and green walls that tint a pale floor, the back wall and the furniture.
 - [Outlines](https://github.com/null3d-engine/null3d/tree/main/examples/picking): a click outlines the selected piece, and the hidden parts keep their own line.
 - [Color grading tables](https://github.com/null3d-engine/null3d/tree/main/examples/compare/night-town): a city block whose color grade comes from a table, in both engines.

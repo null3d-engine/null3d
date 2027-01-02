@@ -48,6 +48,16 @@ describe('the grass placement', () => {
 		expect(tufts.every((tuft) => tuft.x > 0)).toBe(true);
 	});
 
+	test('asks no height of the ground that the option refuses', () => {
+		let asked = 0;
+		const height = (x: number) => {
+			if (x < -0.25) asked++;
+			return 1;
+		};
+		expect(placeTufts({ ...field, height, where: (x) => x > 0 }, 0, 100).length).toBeGreaterThan(0);
+		expect(asked).toBe(0);
+	});
+
 	test('a tuft stands on the ground, inside the area, with its traits in range', () => {
 		const tufts = placeTufts(field, 0, 100);
 		for (const tuft of tufts) {

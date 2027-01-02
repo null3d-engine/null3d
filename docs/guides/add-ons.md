@@ -216,7 +216,7 @@ The check's options, its gates and the way each gate measures are on [the `null3
 
 ## Example add-ons to copy
 
-The repository holds seven example add-ons. Each is a folder with its code, its shader and its README, and each is small enough to copy into a project.
+The repository holds eight example add-ons. Each is a folder with its code, its shader and its README, and each is small enough to copy into a project.
 
 | Add-on | What it draws |
 | --- | --- |
@@ -227,6 +227,7 @@ The repository holds seven example add-ons. Each is a folder with its code, its 
 | [Facades](https://github.com/null3d-engine/null3d/tree/main/examples/addons/facades) | Walls with a lit room behind each window, and a power-on wave. |
 | [In-world screens](https://github.com/null3d-engine/null3d/tree/main/examples/addons/screens), also [a guide](screens.md) | Displays painted on an `OffscreenCanvas` in the scene. |
 | [Weather](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather) | Rain, water on the ground and drops on a car's glass. |
+| [Ground marks](https://github.com/null3d-engine/null3d/tree/main/examples/addons/ground-marks) | Prints of feet and tracks of tires in snow, sand or mud. |
 
 ## Related pages
 
@@ -243,4 +244,4 @@ The repository holds seven example add-ons. Each is a folder with its code, its 
 - [Car paint](car-paint.md): an example add-on for a metallic paint, as a worked example.
 - [In-world screens](screens.md): an example add-on that paints displays in the scene, as a worked example.
 - [Terrain blocks with their own level system](https://github.com/null3d-engine/null3d/tree/main/examples/terrain): a 1.2 km valley whose far hills draw as coarser blocks.
-- [Impostor cards as far stand-ins](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a forest whose far trees are cards from an atlas made in code.
+- [Impostor cards as far stand-ins](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a wood whose far trees are cards from pictures that a build baked.

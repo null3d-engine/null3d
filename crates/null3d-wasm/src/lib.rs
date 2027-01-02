@@ -6747,11 +6747,14 @@ pub fn set_physical_sky(on: bool) -> u32 {
 }
 
 /// Sets the steps of each ray of the sky's volumetric cloud tier, from the next frame on: 0 draws
-/// the flat layer, as the lighter presets do.
+/// the flat layer, as the lighter presets do. `share` sets the history targets' size in
+/// thousandths of the render size: 1000 at the render size, and 500 at half each way.
 #[wasm_bindgen(js_name = setCloudSteps)]
-pub fn set_cloud_steps(steps: u32) -> u32 {
+pub fn set_cloud_steps(steps: u32, share: u32) -> u32 {
     with_engine(|e| {
-        e.renderer.settings_mut().set_cloud_steps(steps);
+        let settings = e.renderer.settings_mut();
+        settings.set_cloud_steps(steps);
+        settings.set_cloud_resolution(share);
         0
     })
 }

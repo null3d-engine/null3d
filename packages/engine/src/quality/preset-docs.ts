@@ -268,6 +268,11 @@ export const SETTING_DOCS: {
 		page: 'api/environment.md#environments-cube-maps-and-the-sky',
 		print: (value) => (Number(value) === 0 ? 'flat layer' : String(value)),
 	},
+	cloudResolution: {
+		label: 'Cloud resolution',
+		page: 'api/environment.md#environments-cube-maps-and-the-sky',
+		print: (value) => `${Math.round(Number(value) * 100)}%`,
+	},
 	governor: {
 		label: 'Frame-budget governor',
 		page: 'concepts/quality-presets.md#the-frame-budget-governor',

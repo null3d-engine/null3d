@@ -1,12 +1,14 @@
 // Projected decals: an evening street marked with road paint, a zebra crossing, puddles, cracks,
-// mud, moss and a scorch mark, with house fronts worn by bare bricks, posters, graffiti and water
-// stains. Each decal is a box with a decal material, which projects its maps
-// onto every surface inside it, lit by the setting sun, the sky and the street lamps. Batches draw
-// the many dashes, stripes and splashes in one draw each. A walker on a layer of its own crosses the puddles clean,
-// since decals skip that layer. A click on the street throws mud or a scorch mark where it lands.
+// mud, moss and a scorch mark, with house fronts worn by bare bricks, posters and graffiti, damp
+// stains that sink into the plaster and gloss it, and grime that only darkens it. Each decal is a
+// box with a decal material, which projects its maps onto every surface inside it, lit by the
+// setting sun, the sky and the street lamps. Batches draw the many dashes, stripes and splashes in
+// one draw each. A walker on a layer of its own crosses the puddles clean, since decals skip that
+// layer. A click on the street throws mud or a scorch mark where it lands.
 import { defineSketch, timeOfDay } from '@null3d/engine';
-import { cracks, moss, mud, puddle, roadPaint, scorch } from '../lib/decal-textures';
-import { interact } from '../lib/interact';
+import { cracks, moss, mud, puddle, roadPaint, scorch, stain } from '../lib/decal-textures';
+import { grounded, interact } from '../lib/interact';
+import { reportLoading } from '../lib/progress';
 import { buildWear, decalTools } from './marks';
 import { buildStreet, KERB, LENGTH, ROAD } from './street';
 import { createWalker } from './walker';
@@ -16,17 +18,24 @@ const WALKER = 1 << 1;
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, post, time } = ctx;
+	reportLoading(ctx);
 	// The golden hour sun sets at the street's far end, so the puddles and the paint catch its glare.
-	const day = timeOfDay('goldenHour', { heading: -Math.PI / 2 });
-	const sky = { intensity: day.skyIntensity };
-	scene.setBackground({ sky: day.sky }, sky);
-	scene.setEnvironment(await assets.skyEnvironment(), sky);
-	scene.createDirectionalLight({ ...day.light, castShadows: true, shadow: { distance: 50 } });
-	scene.setFog({ color: day.fog.color, density: 0.0025, sunGlow: day.fog.sunGlow * 0.35 });
+	const day = timeOfDay(17.45, { heading: -Math.PI / 2, model: 'physical' });
+	scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.3 } });
+	const skyLight = assets.skyEnvironment();
+	scene.createDirectionalLight({
+		...day.light,
+		castShadows: true,
+		shadow: { distance: 50, angularSize: 0.0093 },
+	});
+	scene.setFog({ color: day.fog.color, density: 0.004, sunGlow: day.fog.sunGlow * 0.5 });
 	post.set({
-		exposure: day.exposure,
+		exposure: day.exposure * 2,
 		bloom: { intensity: 0.15, threshold: 1 },
 		ao: { radius: 0.5 },
+		localExposure: {},
+		vignette: { intensity: 0.35 },
+		sharpen: 0.25,
 	});
 	const camera = scene.createPerspectiveCamera({
 		fov: 50,
@@ -34,8 +43,8 @@ export default defineSketch(async (ctx) => {
 		target: [-0.5, 0, 3],
 	});
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: [-0.5, 0, 3] });
-	const { ground: street, houses } = buildStreet(ctx);
+	const view = interact(ctx, camera, { target: [-0.5, 0, 3], ...grounded(24) });
+	const { ground: street, houses } = await buildStreet(ctx);
 	scene.setDecalLayers(~WALKER);
 
 	// Every decal is a box with a decal material, which projects its maps onto every surface inside
@@ -62,6 +71,11 @@ export default defineSketch(async (ctx) => {
 	place(water, [2.4, 0, -5], [2.6, 3.4, 0.5], turned(0.6));
 	place(water, [-ROAD - 1, KERB, -9], [2.2, 1.8, 0.6], turned(1.2));
 	place(water, [1, 0, 13], [3, 2.2, 0.5], turned(2.2));
+	// A gloss film around two of the puddles: the damp asphalt keeps its own grain and tone, and
+	// catches the low sun and the lamps as a smooth sheen.
+	const sheen = decal(stain(128, 12, 5), { mode: 'gloss', roughness: 0.12 });
+	place(sheen, [-1.8, 0, 3], [6.4, 5.6, 0.5]);
+	place(sheen, [2.4, 0, -5], [5.6, 6.4, 0.5], turned(0.6));
 	const crazing = decal(cracks());
 	place(crazing, [1.5, 0, 0], [4, 4, 0.6], turned(0.4));
 	place(decal(scorch()), [-2.4, 0, -14], [4.5, 4.5, 1], turned(1));
@@ -85,6 +99,7 @@ export default defineSketch(async (ctx) => {
 
 	// The walker strolls across the street and through the puddles, on a layer that decals skip.
 	const walker = createWalker(ctx, 1 | WALKER);
+	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			view.update(dt);

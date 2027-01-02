@@ -6,7 +6,7 @@ summary: "createWater: a river and a lake from one shape, with waves that the cu
 
 # Water (@null3d/water)
 
-![A river with boulders running down a grassy valley under a hazy sky.](../images/api/water/water-demo.webp)
+![A clear river with boulders, reeds and trees on its banks, running down a wooded valley.](../images/api/water/water-demo.webp)
 
 The water demo.
 
@@ -557,7 +557,7 @@ a layer that the water's `layers` option leaves out, so the reflection pass skip
 
 ## The ocean
 
-![An open sea with long swells under a cloudy evening sky.](../images/api/water/ocean.webp)
+![A wooden sailing boat on an open sea with steep waves, under a cloudy evening sky.](../images/api/water/ocean.webp)
 
 The water add-on fills the sea's heights with compute passes every frame.
 
@@ -613,6 +613,7 @@ export default defineSketch(async (ctx) => {
 | `foam` | A number above 0, in meters | 1.1 | The height at which foam breaks on a crest |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
 | `body` | `{ color, distance }` | None | The light that deep water scatters back: a linear color, and the depth in meters at which it hides about two thirds of the bed, above 0 and 12 by default |
+| `glow` | A number from 0 | 0 | How strongly a low sun shines through the tops of the waves ([Light through the waves](#light-through-the-waves)) |
 | `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection. It counts while the camera stands still: a moving camera draws the reflection in every frame |
 | `reflectionFollowsBudget` | `true` or `false` | `true` | Whether the frame-budget governor may raise `reflectionEvery`. Between draws the sea shows the reflection of an older camera, so on a moving camera a raised count reads as a lag. `false` keeps the count |
 | `layers` | A 32-bit mask | The camera's layers | The layers that the reflection draws |
@@ -725,6 +726,24 @@ and the frame-budget governor doubles the aim up to 9.6 while frames run long. I
 `ocean.setShoreDrawn(false)` to leave the surf, the wash and the shore's shader terms out at run
 time for speed, and `ocean.setShoreDrawn(true)` to draw them again; the lowest quality tier leaves
 them out until the tier ends. The sea's `heightAt` still includes the shore wave.
+
+### Light through the waves
+
+A wave is thin at its top. When the sun stands low behind it, light passes through and the crest glows green. `glow` draws that light:
+
+```ts
+// sketch.ts
+const ocean = createOcean(ctx, {
+  camera,
+  body: { color: [0.016, 0.046, 0.066], distance: 1.4 },
+  glow: 0.4,
+});
+```
+
+The light shows on the side of a wave that turns away from the sun, where the camera looks toward the sun. It grows with the height of the wave against `foam`, and foam covers it. A high sun shines down into the deep, so the glow fades as the sun climbs. It takes its color and its strength from the scene's main directional light, and it is gone when that light sets.
+
+About 0.4 suits a natural sea. More than 1 looks like colored glass. The glow does not know the depth of the water, and an object's shadow does not darken it. Rivers and lakes from `createWater` have no glow.
+
 ### The ocean object
 
 `createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. For a camera on a boat, call it in `onLateUpdate` ([A camera on a boat](#a-camera-on-a-boat)). [The API reference](reference/water.md#ocean) lists every member.

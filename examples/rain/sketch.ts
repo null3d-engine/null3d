@@ -1,15 +1,15 @@
 // Rain from a vertex count alone: 50,000 streaks, each made by the shader from its instance index
 // and the frame's time, in one draw that uploads nothing per frame. The streaks fill a box that
 // wraps around the camera, so the camera never runs out of rain, and the object's sphere culls the
-// whole field. A lamp-lit city street shows the streaks against the light, and the pointer turns
-// the camera.
-import { defineSketch, type Quat, quat } from '@null3d/engine';
+// whole field. A lamp-lit city street shows the streaks against the light: its walls are wet and
+// the weather add-on's water lies on the road in puddles that ring where the drops land. The
+// pointer turns the camera.
+import { defineSketch } from '@null3d/engine';
 import { interact } from '../lib/interact';
+import { createStreet } from './street';
 
 /** The streaks in the field. */
 const STREAKS = 50_000;
-/** The rotation with no turn, which each mesh below turns on its own axis. */
-const NO_TURN: Quat = [0, 0, 0, 1];
 
 const rain = /* wgsl */ `
 #import null3d::builtins::{camera, fill_builtins, frame}
@@ -70,7 +70,7 @@ fn fs(in: Varyings) -> @location(0) vec4f {
 `;
 
 export default defineSketch((ctx) => {
-	const { scene, geometry, materials: make, post } = ctx;
+	const { scene, post, time } = ctx;
 	scene.setBackground('#080d14');
 	scene.setFog({ color: '#0c141f', density: 0.016 });
 	scene.createDirectionalLight({
@@ -79,46 +79,7 @@ export default defineSketch((ctx) => {
 		color: '#9db8e0',
 	});
 	post.set({ bloom: { intensity: 0.5, threshold: 1 }, vignette: {} });
-
-	// A wet street between dark fronts, with a lamp over the road every ten meters.
-	const road = make.standard({ color: '#2b3440', roughness: 0.35 });
-	scene.createMesh({
-		mesh: geometry.plane({ width: 30, height: 140 }),
-		material: road,
-		position: [0, 0, -30],
-		rotation: quat.setAxisAngle(NO_TURN, [1, 0, 0], -Math.PI / 2),
-	});
-	const wall = make.standard({ color: '#333c48', roughness: 0.85 });
-	const pane = make.unlit({ color: '#ffce8f' });
-	const lamp = make.unlit({ color: '#ffd9a0' });
-	for (let side = -1; side <= 1; side += 2) {
-		scene.createMesh({
-			mesh: geometry.box({ width: 6, height: 18, depth: 60 }),
-			material: wall,
-			position: [side * 8.5, 9, -26],
-		});
-		for (let i = 0; i < 12; i++)
-			for (let floor = 0; floor < 4; floor++)
-				scene.createMesh({
-					mesh: geometry.plane({ width: 1.4, height: 1.1 }),
-					material: pane,
-					position: [side * 5.6, 2.4 + floor * 2.6, 2 - i * 4.2],
-					rotation: quat.setAxisAngle(NO_TURN, [0, 1, 0], (side * -Math.PI) / 2),
-				});
-	}
-	for (let i = 0; i < 4; i++) {
-		scene.createMesh({
-			mesh: geometry.sphere({ radius: 0.14 }),
-			material: lamp,
-			position: [0, 4.6, 3 - i * 10],
-		});
-		scene.createPointLight({
-			position: [0, 4.4, 3 - i * 10],
-			intensity: 45,
-			range: 14,
-			color: '#ffb469',
-		});
-	}
+	const street = createStreet(ctx);
 
 	const camera = scene.createPerspectiveCamera({
 		fov: 55,
@@ -138,5 +99,10 @@ export default defineSketch((ctx) => {
 		blending: 'additive',
 		depthWrite: false,
 	});
-	return { onUpdate: (dt: number) => view.update(dt) };
+	return {
+		onUpdate: (dt: number) => {
+			view.update(dt);
+			street.update(time.now);
+		},
+	};
 });

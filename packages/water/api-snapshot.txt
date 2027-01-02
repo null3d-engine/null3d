@@ -96,6 +96,7 @@ export interface OceanOptions {
 	readonly body?: OceanBody;
 	readonly camera: Camera;
 	readonly foam?: number;
+	readonly glow?: number;
 	readonly horizon?: number;
 	readonly layers?: number;
 	readonly level?: number;
@@ -384,6 +385,7 @@ declare const shader: CompiledMaterial<{
 	readonly body: 'vec4f';
 	readonly count: 'f32';
 	readonly foam: 'f32';
+	readonly glow: 'f32';
 	readonly shoreOrigin: 'vec2f';
 	readonly shoreShape: 'vec4f';
 	readonly shoreSize: 'vec2f';

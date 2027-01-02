@@ -34,5 +34,5 @@ Each add-on is a folder named after it, and it is shaped like a package:
 declaration, or the README's licence section. It also refuses a package that imports a file under
 `examples/`. A test reads the real folders, so an add-on joins the layout by existing in it.
 
-The seven folders here are `traffic-lanes`, `lens-kit`, `aurora`, `car-paint`, `facades`,
-`screens` and `weather`.
+The eight folders here are `traffic-lanes`, `lens-kit`, `aurora`, `car-paint`, `facades`,
+`screens`, `weather` and `ground-marks`.

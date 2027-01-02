@@ -1,9 +1,12 @@
 // The Water demo's valley: the river's course, the lake, the stream that runs out of it, the
-// ground that holds them, the boulders along the banks, and the camera's tour. The tour is one loop with no cut: the camera drifts down
-// the river, dips under the lake and swims below its surface, rises, turns to face back over the
-// scene, and circles the valley back to where it started.
+// ground that holds them, the boulders along the banks, and the camera's tour. The tour is one loop
+// with no cut: the camera drifts down the river, dips under the lake and swims below its surface,
+// rises, turns to face back over the scene, and circles the valley back to where it started.
 import { math } from '@null3d/engine';
 import type { Shot } from '../lib/cinematic';
+import { Noise } from '../lib/procedural';
+
+const noise = new Noise(9);
 
 /** The lake's middle and its two radii, in meters. */
 export const LAKE = { x: 54, z: 0, rx: 34, rz: 24 } as const;
@@ -29,13 +32,25 @@ export function ground(x: number, z: number): number {
 	const river = 1 - math.smoothstep(across, 0.9, 1.5);
 	const lake = 1 - math.smoothstep(fromLake(x, z), 0.9, 1.1);
 	const basin = Math.max(river, lake);
-	const bed = -1.2 - 2.6 * lake;
+	const bumps = noise.fbm2(x * 0.32, z * 0.32, 4);
+	// Bars of gravel rise in the river's bed, and the shallows change with them.
+	const bed = -1.05 - 2.7 * lake + 0.55 * bumps + 0.3 * noise.value2(x * 0.13, z * 0.4);
+	const far = Math.max(0, Math.abs(z) - 24);
 	const bank =
-		0.5 +
+		0.62 +
 		0.4 * Math.sin(x * 0.045 + 1) * Math.sin(z * 0.05) +
-		0.03 * Math.max(0, Math.abs(z) - 24) ** 1.4;
+		0.2 * bumps +
+		0.03 * far ** 1.4 +
+		noise.fbm2(x * 0.03, z * 0.03, 4) * Math.min(far * 0.12, 5);
 	return bank + (bed - bank) * math.smoothstep(basin, 0, 1);
 }
+
+/** How far a point lies from the water, in half widths of the river past its edge: 0 or less in it. */
+export const fromWater = (x: number, z: number) =>
+	Math.min(
+		Math.abs(z - middleZ(x)) / halfWidth(x) - 1,
+		(fromLake(x, z) - 1) * (LAKE.rz / halfWidth(x)),
+	);
 
 /** The boulders along the river's banks, which break the water: each one's place and size. */
 export const STONES = Array.from({ length: 18 }, (_, i) => {
@@ -49,11 +64,11 @@ export const STONES = Array.from({ length: 18 }, (_, i) => {
  * held frame shows, and the loop comes back to it.
  */
 export const SHOTS: readonly Shot[] = [
-	{ position: [-42, 2.4, 12], target: [-12, 0, 1], seconds: 10 },
+	{ position: [-42, 2.5, 6.6], target: [-24, -0.5, -0.4], seconds: 10 },
 	// Down the river along its bank, a few meters from the boulders, then over the water past the
 	// last of them.
-	{ position: [-20, 2.2, 8.5], target: [6, 0, 1], seconds: 10 },
-	{ position: [-2, 2, 7.5], target: [22, 0, 1.5], seconds: 9 },
+	{ position: [-20, 2.5, 6.6], target: [0, -0.4, 0.4], seconds: 10 },
+	{ position: [-2, 2.3, 6.9], target: [20, -0.2, 1.2], seconds: 9 },
 	{ position: [14, 1.6, 6], target: [38, -0.3, 1], seconds: 7 },
 	// Into the lake, and under its surface.
 	{ position: [28, 0.3, 1], target: [50, -0.8, 0], seconds: 6 },

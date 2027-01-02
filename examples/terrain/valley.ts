@@ -1,9 +1,9 @@
 // The Terrain demo's valley: a mountain lake in a basin, a beach that climbs out of it, a crag that
 // drops toward the water, and hills that rise to snow. It gives the ground's height, how much of
-// each layer shows, the lake's shore, and the boulders.
-import { type MeshArrays, math } from '@null3d/engine';
+// each layer shows, and the lake's shore.
+import { math } from '@null3d/engine';
 import type { TerrainTextures } from '@null3d/terrain';
-import { Noise, rock, type TexelSample } from '../lib/procedural';
+import { Noise } from '../lib/procedural';
 
 /** The ground's width and depth, in meters. The lake's surface lies at a height of 0. */
 export const SIZE = 1200;
@@ -25,7 +25,7 @@ export function besideLake(bearing: number, from: number): [number, number] {
 }
 
 /** The meters from a point to the shore: negative over the water. */
-const inland = (x: number, z: number) => Math.hypot(x, z) - reach(Math.atan2(z, x));
+export const inland = (x: number, z: number) => Math.hypot(x, z) - reach(Math.atan2(z, x));
 
 /** The lake's outline, a little past the shore, so the ground and not the outline cuts the water. */
 export const SHORE = Array.from({ length: 96 }, (_, i) => besideLake((i / 96) * Math.PI * 2, 10));
@@ -72,46 +72,3 @@ export const plainLayers = ({ grass, soil, rock: cliff, snow }: TerrainTextures)
 	{ map: cliff, tile: 7, roughness: 0.85, heightFrom: 'alpha' as const },
 	{ map: snow, tile: 14, roughness: 0.7, heightFrom: 'alpha' as const },
 ];
-
-/** One texel of the boulders' stone: a mottled gray with a rough grain and pale lichen. */
-export function stoneTexel(u: number, v: number, out: TexelSample): void {
-	const mottle = noise.fbm2(u * 6, v * 6, 4, 6);
-	const grain = noise.fbm2(u * 32, v * 32, 3, 32);
-	const lichen = smoothstep(noise.fbm2(u * 9 + 4, v * 9, 4, 9), 0.14, 0.24);
-	const tone = 0.43 + 0.16 * mottle + 0.13 * grain;
-	out.r = tone + 0.1 * lichen;
-	out.g = tone * 0.97 + 0.1 * lichen;
-	out.b = tone * 0.92 + 0.02 * lichen;
-	out.height = 5 * mottle + 3 * grain;
-	out.roughness = 0.86 + 0.1 * grain;
-	out.occlusion = Math.min(1, 0.9 + 0.3 * mottle);
-}
-
-/** The boulders' shapes, from broken blocks to a worn cobble. */
-export const BOULDER_SHAPES: readonly MeshArrays[] = [
-	rock(3, 2, [1, 0.75, 0.85], 0.14),
-	rock(8, 2, [0.8, 0.9, 1.05], 0.1),
-	rock(21, 2, [1.1, 0.55, 0.9], 0.04),
-];
-
-/** The boulders: each one's place, turn, size and shape, thickest near the shore and the crag. */
-export const BOULDERS = (() => {
-	math.seed(5);
-	const placed: { x: number; y: number; z: number; turn: number; size: number; shape: number }[] =
-		[];
-	while (placed.length < 900) {
-		const bearing = math.randFloat(0, Math.PI * 2);
-		const from = -14 + 300 * math.randFloat(0, 1) ** 2.2;
-		const [x, z] = besideLake(bearing, from);
-		const size = 0.2 + 1.1 * math.randFloat(0, 1) ** 4;
-		placed.push({
-			x,
-			y: ground(x, z) - size * 0.12,
-			z,
-			turn: math.randFloat(0, Math.PI * 2),
-			size,
-			shape: placed.length % BOULDER_SHAPES.length,
-		});
-	}
-	return placed;
-})();

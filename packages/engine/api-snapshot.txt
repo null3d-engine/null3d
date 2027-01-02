@@ -2601,6 +2601,7 @@ export interface QualitySettings {
 	cardPixelRatio: number;
 	cardThinning: number;
 	castShadows: boolean;
+	cloudResolution: number;
 	cloudSteps: number;
 	contactShadowSteps: 0 | 16 | 4 | 8;
 	depthPrepass: boolean;

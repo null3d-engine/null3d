@@ -27,7 +27,7 @@ Where that distance covers less than about a pixel on the screen, the copy looks
 
 A mesh with levels draws one of them per frame in every object and every instance row that uses it. The engine picks the level on the GPU on WebGPU, and on its job workers on WebGL2. Both use the same rule, so a level switches in at the same distance on every GPU path.
 
-![A dense mixed forest at golden hour, under a cloudy sky.](../images/concepts/lod/forest.webp)
+![A track through a wood of umbrella pines and holm oaks in the late afternoon.](../images/concepts/lod/forest.webp)
 
 The levels of detail demo. [See the levels](#see-the-levels) shows how to view the level that the engine picks.
 
@@ -149,7 +149,7 @@ The frame-budget governor's raise of `lodThreshold` leaves the share alone, so o
 - `distance`: a distance in meters for an object of scale 1. It holds on every screen height and at every render scale.
 - `coverage`: the share of the render's height that the object's bounds cover, from 0 to 1. It holds on every screen height too.
 
-The [levels of detail demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) gives four kinds of tree made in code four levels each, with their errors, over 56,000 trees. On Low, the nearest 8,000 draw in full and the rest as cut-out cards. Press B to turn the hero fir's bias on and off, and L to turn levels off.
+The [levels of detail demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) draws a wood of 16,000 trees of three kinds. Each kind is a model with up to seven levels that a modeling tool made, with their errors. Past 190 m a tree is one card. Press B to turn the hero pine's bias on and off, and L to turn levels off.
 
 ```ts
 const tree = geometry.fromArrays(treeArrays(64));
@@ -464,6 +464,6 @@ The mesh and the card are different sources, so their dither phases differ. The 
 - [The asset pipeline](../guides/assets-pipeline.md#levels-of-detail): the levels that `assets optimize` writes.
 - [Impostors](../api/impostors.md): cards beyond the last level.
 - [Shadows](shadows.md): the shadow threshold that follows the level threshold.
-- [The forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest): trees made in code with levels given by hand.
-- [The impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a forest drawn three ways by distance.
+- [The forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest): trees whose files carry their levels of detail, and cards past them.
+- [The impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): far trees as cards, and boulders drawn three ways by distance.
 - [The terrain demo](https://github.com/null3d-engine/null3d/tree/main/examples/terrain): a 1.2 km valley whose far hills draw as coarser blocks.

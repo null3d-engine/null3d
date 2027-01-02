@@ -272,6 +272,8 @@ const FOG_VOLUME_SKETCH = 'tests/pages/sketches/fog-volume-sketch.ts';
 const FOG_VOLUME_SIZE = [480, 270] as const;
 /** The hero shadow's picture size, large enough to see the tile's texels on the car's shadow. */
 const HERO_SIZE = [640, 360] as const;
+/** The switch that leaves out what the hero demo does, for its two other pictures. */
+const HERO_LEAVES_OUT = `leave-out=${DEMOS.find(({ name }) => name === 'hero-shadow')?.leaveOut?.join(',')}`;
 /**
  * The volumetric fog: the sun's rays between the pillars, and the street lamps' cones at night with
  * the shadow of the box under the middle lamp, each beside the same fog with its sun glow alone, on
@@ -1247,13 +1249,14 @@ function presetModeTests(): ImageTest[] {
 	const lineSize = [LINE_IMAGE.width, LINE_IMAGE.height] as const;
 	// A test's scene in the preset's mode, where the scene blends or has an effect that needs HDR
 	// color. That moves compatibility mode to HDR color with FXAA even when the page asks for MSAA,
-	// so both pages draw one picture there, and the test's own reference holds it.
-	const hdrInCompat = (test: ImageTest): ImageTest[] => {
+	// so both pages draw one picture there, and the test's own reference holds it. `compat` gives
+	// the compatibility test its own entry when its SwiftShader switches differ from the others'.
+	const hdrInCompat = (test: ImageTest, compat: ImageTest = test): ImageTest[] => {
 		const name = `preset-mode-${test.name}`;
 		const switches = [...(test.switches ?? []), ...own];
 		return [
 			{ ...test, name, switches, tiers: ['webgpu', 'webgl2'] },
-			{ ...test, name: `${name}-compat`, switches, tiers: ['compat'], reference: test.name },
+			{ ...compat, name: `${name}-compat`, switches, tiers: ['compat'], reference: test.name },
 		];
 	};
 	return [
@@ -1329,9 +1332,19 @@ function presetModeTests(): ImageTest[] {
 			hold: 0,
 			size: [TRANSMISSION_IMAGE.width, TRANSMISSION_IMAGE.height],
 		}),
-		...DEMOS.filter((demo) => PRESET_MODE_DEMOS.includes(demo.name)).flatMap((demo) =>
-			hdrInCompat(demoTest(demo)),
-		),
+		...DEMOS.filter((demo) => PRESET_MODE_DEMOS.includes(demo.name)).flatMap((demo) => {
+			const test = demoTest(demo);
+			// A demo whose own picture draws Low on SwiftShader (D-592) would give its preset-mode
+			// test Low too, where `antialias=preset` and the demo's page both draw Low's FXAA and the
+			// two pictures would be the same. The WebGPU and WebGL2 preset-mode picture takes Medium
+			// instead, which keeps the preset's own FXAA and draws a different picture from the
+			// demo's Low, still lighter than High. The compatibility variant keeps the demo's Low
+			// switches, so it draws and shares the demo's compatibility picture.
+			const swiftShaderSwitches = test.swiftShaderSwitches?.map((entry) =>
+				entry === 'preset=low' ? 'preset=medium' : entry,
+			);
+			return hdrInCompat({ ...test, ...(swiftShaderSwitches && { swiftShaderSwitches }) }, test);
+		}),
 	];
 }
 
@@ -5161,22 +5174,37 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	...DEMOS.filter((demo) => demo.group !== 'Showcase').map(demoTest),
 	// The hero demo at both tile sizes. The car stands in the same place and its shadow falls the
 	// same way; the larger tile draws its edge sharper, which shows that the detail the preset pays
-	// for is kept, not smeared. The demo's own test, `demo-hero-shadow`, draws High at the default
-	// of 2,048, and this draws the 1,024 tile beside it. `demo-hero-shadow-ultra` names the largest
-	// tile, so every GPU path draws it, and the Ultra preset's cascades beside it.
+	// for is kept, not smeared. The demo's own test, `demo-hero-shadow`, draws High at the preset's
+	// 2,048-texel tile and its three cascades of 2,048 texels on the real GPU. `demo-hero-shadow-ultra`
+	// names the largest tile and the Ultra preset's four cascades of 4,096 texels on the real GPU.
+	// Compatibility mode runs Medium at most, where the demo's own test draws the 2,048-texel hero
+	// tile and three cascades of 2,048 texels. The ultra test raises the page's shadow memory to
+	// 96 MiB on every tier, so there its 4,096-texel hero tile draws whole beside Medium's three
+	// cascades, 88 MiB in all; Medium's own 72 MiB would halve the tile to 2,048 and repeat the
+	// demo's picture. Ultra's own limit is none, so the raise changes nothing there.
+	// On the software GPU the three draw different tiles at different presets: the demo's own test
+	// takes Medium without MSAA, with its 2,048-texel hero tile and three cascades of 2,048 texels
+	// (D-592); `demo-hero-shadow-tile-1024` takes Low, with the 1,024-texel tile and two cascades of
+	// 1,024; and the ultra test takes Low with the page's shadow memory limit raised to 72 MiB, so
+	// that its 4,096-texel hero tile draws whole beside Low's 4 MiB of cascades. The tile's one atlas
+	// layer takes 64 MiB, and Low's own limit of 16 MiB would halve it to 1,024, which would repeat
+	// the 1,024 test's picture (D-591).
 	{
 		name: 'demo-hero-shadow-tile-1024',
 		sketch: 'examples/hero-shadow/sketch.ts?heroTile=1024',
+		switches: [HERO_LEAVES_OUT],
 		size: HERO_SIZE,
 		hold: 1,
+		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 60,
 	},
 	{
 		name: 'demo-hero-shadow-ultra',
 		sketch: 'examples/hero-shadow/sketch.ts?heroTile=4096',
-		switches: ['preset=ultra'],
+		switches: ['preset=ultra', 'shadowMemoryMiB=96', HERO_LEAVES_OUT],
 		size: HERO_SIZE,
 		hold: 1,
+		swiftShaderSwitches: ['preset=low', 'shadowMemoryMiB=72'],
 		timeoutSeconds: 60,
 	},
 	// The objects demo's Look button, which a held frame cannot press: the same stage and time with

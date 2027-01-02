@@ -25,6 +25,9 @@ struct Uniforms {
     body: vec4f,
     // How fast the water takes each color out of the bed's light, as a rate for each meter.
     absorption: vec3f,
+    // How strongly a low sun shines through the tops of the waves. It fills the last place of the
+    // absorption's group of four, so the row stays within the 28 floats that four textures leave.
+    glow: f32,
     // The world point and the size in meters that the state grid covers, or a size of zero when the
     // sea has none. The grid's texel size comes from its texture's dimensions.
     stateBox: vec4f,
@@ -64,6 +67,25 @@ fn state_cell() -> vec2f {
 /// The least fall of a view that enters a wave near the eye's own height.
 const LEAST_FALL: f32 = 0.1;
 
+/// The color that a meter or two of clear water leaves in the sun's light: red leaves first.
+const GLOW_COLOR: vec3f = vec3f(0.28, 1.0, 0.72);
+
+/// How much of the sun's light comes out of a wave toward the eye, from 0 to 1. The sun enters a wave
+/// on its far side, so the light shows where the eye looks toward the sun, on the side of the wave
+/// that turns away from it. The top is thin, so most of the light leaves there. A sun that stands
+/// high shines down into the deep, and lights no top from behind.
+fn wave_glow(height: f32, slope: vec2f, view: vec3f, sun: vec3f) -> f32 {
+    let level = length(sun.xz);
+    if (sun.y <= 0.0 || level < 1e-3) { return 0.0; }
+    let ahead = sun.xz / level;
+    let toward = pow(max(dot(-view, sun), 0.0), 3.0);
+    // The surface's slope along the sun's way: above zero on the side that turns away from the sun.
+    let away = smoothstep(-0.05, 0.4, dot(slope, ahead));
+    let top = smoothstep(-0.15, 0.9, height / max(material.foam, 0.05));
+    // The light goes evenly as the sun touches the horizon.
+    return toward * away * top * top * level * smoothstep(0.0, 0.03, sun.y);
+}
+
 /// The meters that a band's tile covers.
 fn band_tile(band: u32) -> f32 {
     if (band == 0u) { return material.tiles.x; }
@@ -81,6 +103,18 @@ fn band_uv(p: vec2f, band: u32) -> vec2f {
 /// A band's height at a world point, in meters.
 fn band_height(p: vec2f, band: u32) -> f32 {
     return textureSampleLevel(bands, bandsSampler, band_uv(p, band), band, 0.0).x;
+}
+
+/// How the crest foam breaks into clumps at a world point and a time, from 0 to 1. Each octave
+/// turns a different way from the world's axes, and the coarse one bends the fine one, so the
+/// foam tears into irregular clumps instead of squares that line up with the world.
+fn crest_flecks(p: vec2f, t: f32) -> f32 {
+    let turn = mat2x2f(0.866, 0.5, -0.5, 0.866);
+    let q = p + vec2f(t * 0.18, -t * 0.09);
+    let a = turn * q * 0.7;
+    let bend = vec2f(value2(a * 0.5 + vec2f(3.3, 1.7)), value2(a * 0.5 + vec2f(9.1, 5.2))) - vec2f(0.5);
+    let b = mat2x2f(0.766, -0.643, 0.643, 0.766) * q * 1.9 + bend * 1.5 + vec2f(7.0, 3.1);
+    return 0.55 * value2(a) + 0.45 * value2(b);
 }
 
 /// The sea's height at a world point, in meters, and the slopes along x and z that the bands add.
@@ -552,10 +586,19 @@ fn surface(input: SurfaceInput) -> Surface {
         }
         colored = mix(max(light, 0.0) * fall, depth, deep);
     }
-    // Foam breaks on the crests, in patches that the noise tears apart so the line is not even.
+    // Foam breaks on the crests: the noise tears the line into clumps, and the foam gathers into a
+    // sheet where the crest is high and thins to flecks toward its edges.
     let crest = smoothstep(material.foam, material.foam * 1.7, wave.x);
-    let flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
-        + 0.45 * value2(p * 1.9 - vec2f(0.0, frame.time * 0.11));
+    var crestFoam = 0.0;
+    if (crest > 0.0) {
+        crestFoam = smoothstep(0.44, 1.0, crest * (0.3 + 0.85 * crest_flecks(p, frame.time)));
+    }
+    // The state grid's foam and the shore's breakers keep their own flecks, which only they read.
+    var flecks = 0.0;
+    if (material.stateBox.z > 0.0 || shoreOn) {
+        flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
+            + 0.45 * value2(p * 1.9 - vec2f(0.0, frame.time * 0.11));
+    }
     let aged = 1.0 - 0.25 * smoothstep(1.5, 6.0, grid.a);
     // The foam band matches the river's: foam shows where a push's own foam passes about 0.35.
     let memoryFoam = smoothstep(0.2, 0.5, grid.b * aged * (0.35 + 0.65 * flecks));
@@ -565,7 +608,7 @@ fn surface(input: SurfaceInput) -> Surface {
             * shore_edge(p, material.shoreOrigin, material.shoreSize);
     }
     let shoreFoam = smoothstep(0.3, 0.8, breaker * (0.45 + 0.55 * flecks));
-    let foam = max(max(crest * smoothstep(0.35, 0.75, flecks), memoryFoam), shoreFoam);
+    let foam = max(max(crestFoam, memoryFoam), shoreFoam);
     // The tint colors the light that passes through the water, and foam covers it.
     s.transmissionColor = mix(s.baseColor, vec3f(0.82), foam);
     if input.frontFacing {
@@ -594,6 +637,12 @@ fn surface(input: SurfaceInput) -> Surface {
         s.baseColor = scattered / max(1.0 - s.transmission, 0.001);
     }
     s.roughness = mix(s.roughness, 0.55, foam);
+    // The frame's sun is already exposed, and the engine exposes a surface's own light once more.
+    if material.glow > 0.0 && input.frontFacing {
+        let through = wave_glow(wave.x, wave.yz, input.viewDirection, -engine_frame.sun_direction.xyz);
+        s.emissive += GLOW_COLOR * engine_frame.sun_color.rgb
+            * (material.glow * through * (1.0 - foam) / max(engine_frame.output.exposure, 1e-9));
+    }
     // The soft shore: the water fades to nothing as its gap to the bed closes, so its edge lies in a
     // band against the bed rather than on the mesh's own edge. Where a shore exists, the sea draws
     // first with enough coverage that the surf drawn over it brings the pair to one pixel's cover.

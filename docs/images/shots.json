@@ -289,7 +289,7 @@
 		"pages": ["concepts/environment#Volumetric fog", "api/environment#Volumetric fog"],
 		"source": "reference",
 		"images": ["webgpu/demo-light-shafts.png"],
-		"alt": "Sun rays through a pine wood in haze, with the trunks' shadows in the fog.",
+		"alt": "Sun rays through a beech wood in mist, with the trunks' shadows in the fog.",
 		"caption": "Volumetric fog takes the sun's light.",
 		"files": [
 			"examples/light-shafts/",
@@ -342,7 +342,7 @@
 		"pages": ["concepts/lod#under the opening paragraphs"],
 		"source": "reference",
 		"images": ["webgpu/demo-forest.png"],
-		"alt": "A dense mixed forest at golden hour, under a cloudy sky.",
+		"alt": "A track through a wood of umbrella pines and holm oaks in the late afternoon.",
 		"caption": "The levels of detail demo. [See the levels](#see-the-levels) shows how to view the level that the engine picks.",
 		"files": ["examples/forest/", "tests/image/references/chrome-real-gpu/webgpu/demo-forest.png"],
 		"verdict": "shots-concepts__lod.md"
@@ -355,12 +355,12 @@
 			"guides/assets-pipeline#Levels of detail"
 		],
 		"source": "scripted",
-		"steps": "Development build, WebGPU: examples page ?demo=forest&hold=2&view=levels&compile=wait. Capture the held frame. Check for magenta markers past 300 m where the understory stops.",
+		"steps": "Development build, WebGPU: examples page ?demo=forest&hold=2&view=levels&compile=wait. Capture the held frame. Check that the colors run from blue near the camera toward cyan, up to the cards past 190 m.",
 		"alt": "The forest in the levels view: near trees in blue, farther ones in green, yellow and orange.",
-		"caption": "The levels debug view colors each copy by the level it draws. The forest sets its four levels by hand, not with the assets tool.",
+		"caption": "The levels debug view colors each copy by the level it draws. The trees' files hold up to seven levels, which a modeling tool made.",
 		"files": [
 			"examples/forest/",
-			"examples/lib/trees.ts",
+			"examples/lib/pinewood.ts",
 			"packages/engine/src/debug/view-names.ts"
 		],
 		"verdict": "shots-concepts__lod.md; shots-api__geometry.md; shots-guides__assets-pipeline.md"
@@ -509,7 +509,7 @@
 		"source": "scripted",
 		"images": ["webgpu/demo-bounce-light.png"],
 		"steps": "\"With\": the reference. \"Without\": open bounce-light/ live, press B once (the cycle starts on, so B turns it off), wait a few frames, capture without moving the pointer.",
-		"alt": "A room without and with bounce light: with it, the floor turns red and green near the walls.",
+		"alt": "A plastered room without and with bounce light: with it, the floor and the furniture turn red and green near the walls.",
 		"caption": "Bounce light off and on.",
 		"files": [
 			"examples/bounce-light/",
@@ -710,7 +710,7 @@
 		"pages": ["concepts/shadows#A hero shadow", "api/lights#hero shadow"],
 		"source": "reference",
 		"images": ["webgpu/demo-hero-shadow.png"],
-		"alt": "A red car on a launch yard at sunset, with a sharp hero shadow beside the stone blocks' cascade shadows.",
+		"alt": "An orange car on sand at sunset, with a sharp hero shadow beside the boulders' cascade shadows.",
 		"caption": "A hero shadow beside cascade shadows.",
 		"files": [
 			"examples/hero-shadow/",
@@ -1006,7 +1006,7 @@
 		"pages": ["cookbook/index#A sky with a moving sun and fog"],
 		"source": "reference",
 		"images": ["webgpu/demo-time-of-day.png"],
-		"alt": "A lighthouse island at sunset with the sun on the horizon.",
+		"alt": "A lighthouse on a rock in the sea, with cottages and stone pines, in the evening sun.",
 		"caption": "The [time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day).",
 		"files": [
 			"examples/time-of-day/",
@@ -1172,8 +1172,8 @@
 		"pages": ["api/impostors#under the opening paragraph", "concepts/lod#Cards beyond the levels"],
 		"source": "reference",
 		"images": ["webgpu/demo-impostors.png"],
-		"alt": "A pine forest on rolling hills at golden hour, backlit by a low sun.",
-		"caption": "The Impostors demo: meshes near, merged cells in the middle, cards far out. The hand-overs are made to be invisible.",
+		"alt": "A pine wood on rolling hills in the late afternoon sun, seen from over its crowns.",
+		"caption": "The Impostors demo: tree models near and cards far out, and boulders as meshes, merged cells and cards. The hand-overs are made to be invisible.",
 		"files": [
 			"examples/impostors/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-impostors.png"
@@ -1215,8 +1215,8 @@
 		"pages": ["api/animation#Models from glTF files", "cookbook/index#A third-person camera"],
 		"source": "reference",
 		"images": ["webgpu/demo-character.png"],
-		"alt": "A cartoon knight with a round shield stands on a cobbled courtyard.",
-		"caption": "The animated characters demo: a knight with a round shield stands on a cobbled courtyard.",
+		"alt": "A cartoon knight with a round shield walks in a snowy yard and leaves footprints.",
+		"caption": "The animated characters demo: a knight walks in a snowy yard, and its steps leave prints.",
 		"files": [
 			"examples/character/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-character.png"
@@ -1242,7 +1242,7 @@
 		"pages": ["api/animation#Morph targets", "cookbook/index#Morph targets from a model"],
 		"source": "reference",
 		"images": ["webgpu/demo-morph-flowers.png"],
-		"alt": "A bed of tulips, some open and some closed, in morning sun.",
+		"alt": "A raised bed of tulips, some open and some closed, in a garden in the morning sun.",
 		"caption": "One morph target per tulip head. The targets are made in code, not loaded from a file.",
 		"files": [
 			"examples/morph-flowers/",
@@ -1298,7 +1298,7 @@
 		"pages": ["api/controls#First-person controls"],
 		"source": "reference",
 		"images": ["webgpu/demo-walk-and-fly.png"],
-		"alt": "A ruined temple at golden hour, seen from eye height between columns.",
+		"alt": "A ruined temple with fluted columns and burning braziers, seen from eye height.",
 		"caption": "First-person and fly controls.",
 		"files": [
 			"examples/walk-and-fly/",
@@ -1558,8 +1558,8 @@
 		"source": "scripted",
 		"images": ["webgpu/demo-vegetation-wind.png"],
 		"steps": "Capture at 1280x720 after about 2 s (?demo=vegetation-wind&stats=off or the demo test page). Use the webgpu or compat image only: WebGL2 draws grass as a plain instance batch.",
-		"alt": "A grove of oaks, birches and firs at the edge of a grassy meadow, all swaying in one wind field.",
-		"caption": "The plants in wind demo: oaks, birches, firs and grass in one wind field.",
+		"alt": "A grove of oaks, birches and beeches at the edge of a grassy meadow, all swaying in one wind field.",
+		"caption": "The plants in wind demo: oaks, birches, beeches and grass in one wind field.",
 		"files": [
 			"examples/vegetation-wind/sketch.ts",
 			"packages/grass/src/grass.ts",
@@ -1616,8 +1616,8 @@
 		"id": "api/impostors/impostor-atlas-pair",
 		"pages": ["api/impostors#The atlas and its cells"],
 		"source": "scripted",
-		"steps": "Bun script: call impostorAtlases() from examples/impostors/forest.ts (4x4 grid, 64 texels a cell). Turn rows upright with uprightImage. Color atlas over plain gray; surface atlas with alpha set to 255. Scale 2x nearest, draw the cell lines, side by side, encodePng.",
-		"alt": "A color atlas and a surface atlas of one tree, 4 by 4 cells, side by side with the cell lines drawn.",
+		"steps": "Bun script: call bakeBoulder(4) from examples/impostors/forest.ts (4x4 grid, 64 texels a cell). Turn rows upright with uprightImage. Color atlas over plain gray; surface atlas with alpha set to 255. Scale 2x nearest, draw the cell lines, side by side, encodePng.",
+		"alt": "A color atlas and a surface atlas of one boulder, 4 by 4 cells, side by side with the cell lines drawn.",
 		"caption": "The two atlases a bake writes.",
 		"files": [
 			"examples/impostors/forest.ts",
@@ -1810,7 +1810,7 @@
 		"pages": ["api/material-layers#Light through thin surfaces"],
 		"source": "reference",
 		"images": ["webgpu/demo-translucency.png"],
-		"alt": "Backlit leaves and petals under a low sun, with a paper lantern.",
+		"alt": "Backlit leaves and petals under a low sun in a garden, with a paper lantern.",
 		"caption": "Diffuse transmission.",
 		"files": [
 			"examples/translucency/",
@@ -1964,7 +1964,7 @@
 		"pages": ["api/water#The ocean", "api/render#Compute passes"],
 		"source": "reference",
 		"images": ["webgpu/demo-ocean.png"],
-		"alt": "An open sea with long swells under a cloudy evening sky.",
+		"alt": "A wooden sailing boat on an open sea with steep waves, under a cloudy evening sky.",
 		"caption": "The water add-on fills the sea's heights with compute passes every frame.",
 		"files": ["examples/ocean/", "tests/image/references/chrome-real-gpu/webgpu/demo-ocean.png"],
 		"verdict": "shots-api__water.md; shots-api__render.md"
@@ -2095,7 +2095,7 @@
 		"source": "scripted",
 		"images": ["webgpu/demo-terrain.png"],
 		"steps": "examples page ?demo=terrain&still at 1280x720, wait about 3 s, capture.",
-		"alt": "A pebble beach beside a still mountain lake, wet and shining at the water's edge, with rocky hills behind it.",
+		"alt": "The shore of a still mountain lake with grass, birches and boulders, wet at the water's edge, with rocky hills behind it.",
 		"caption": "The terrain demo.",
 		"files": [
 			"examples/terrain/",
@@ -2177,7 +2177,7 @@
 		"pages": ["api/water#under the intro"],
 		"source": "reference",
 		"images": ["webgpu/demo-water.png"],
-		"alt": "A river with boulders running down a grassy valley under a hazy sky.",
+		"alt": "A clear river with boulders, reeds and trees on its banks, running down a wooded valley.",
 		"caption": "The water demo.",
 		"files": ["examples/water/", "tests/image/references/chrome-real-gpu/webgpu/demo-water.png"],
 		"verdict": "shots-api__water.md",

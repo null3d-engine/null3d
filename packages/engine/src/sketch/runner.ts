@@ -3955,7 +3955,7 @@ export class SketchRunner {
 			glue.setAreaLightCap(settings.areaLights) === 0 &&
 			glue.setLightFit(settings.lightFit ? 1 : 0) === 0 &&
 			glue.setPhysicalSky(settings.physicalSky) === 0 &&
-			glue.setCloudSteps(settings.cloudSteps) === 0 &&
+			glue.setCloudSteps(settings.cloudSteps, Math.round(settings.cloudResolution * 1000)) === 0 &&
 			glue.setParallax(settings.parallax) === 0 &&
 			glue.setMomentTransparency(settings.momentTransparency) === 0 &&
 			glue.setSoftParticles(settings.softParticles) === 0

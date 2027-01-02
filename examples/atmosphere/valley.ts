@@ -14,7 +14,7 @@ import { type Fir, meshOf, woodTexture } from '../lib/trees';
 /** Quads along each side of the land, its width in metres, and the lake's height. */
 const QUADS = 320;
 const WIDTH = 24000;
-const LAKE = 40;
+export const LAKE = 40;
 /** Linear colors of the land: meadow, dry grass, forest, rock and snow, three numbers each. */
 const LAND = [0.2, 0.3, 0.07, 0.32, 0.3, 0.1, 0.05, 0.11, 0.04, 0.26, 0.25, 0.2, 0.85, 0.88, 0.92];
 /** Metres across one tile of the grass texture, and how much the land's colors make up for its dark. */
@@ -24,7 +24,7 @@ const LIFT = 1.45;
 const PATH = 7;
 const DIRT = [0.36, 0.25, 0.13];
 /** Pines and boulders at each preset. */
-const TREES = { low: 3000, medium: 9000, high: 9000, ultra: 9000 } as const;
+const TREES = { low: 3000, medium: 4500, high: 4500, ultra: 4500 } as const;
 const BOULDERS = 260;
 /** The pines, 1 high: spruces with a crown a little under half as wide as they are tall. */
 const PINE: Fir = { tiers: 8, low: 0.1, width: 0.23, branches: 8, droop: 0.4 };
@@ -76,7 +76,7 @@ function grove(clumps: readonly Clump[], x: number, z: number): number {
 }
 
 /** The land's height in metres: ridges of five scales, a valley along z, and the lake's basin. */
-function heightAt(x: number, z: number): number {
+export function heightAt(x: number, z: number): number {
 	let h = 0;
 	let amplitude = 1;
 	let f = 1 / 2600;
@@ -140,8 +140,8 @@ function grassTexel(u: number, v: number, out: TexelSample): void {
 	const clumps = noise.fbm2(u * 16, v * 16, 5, 16);
 	const blades = noise.value2(u * 128, v * 128, 128);
 	const warm = noise.fbm2(u * 4, v * 4, 3, 4);
-	out.height = clumps * 5 + blades;
-	const tone = 0.8 + 0.22 * clumps + 0.06 * blades;
+	out.height = clumps * 1.8 + blades;
+	const tone = 0.8 + 0.12 * clumps + 0.06 * blades;
 	out.r = tone * (0.95 + 0.12 * warm);
 	out.g = tone;
 	out.b = tone * (0.9 - 0.05 * warm);

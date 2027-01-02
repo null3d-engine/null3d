@@ -306,6 +306,54 @@ describe('terrain updates', () => {
 		expect(t.area()).toBeCloseTo(SIZE * SIZE, 6);
 	});
 
+	test('a lodThreshold of 0 keeps the last positive threshold the ground saw', async () => {
+		const t = terrain();
+		await settle(t, 10, 10);
+		const atOne = (t.selections.at(-1) as { selection: [number, number] }).selection[0];
+		// The preset changes to Low, whose threshold is 2, and then meshes' levels turn off.
+		t.quality.preset = 'low';
+		t.quality.settings.lodThreshold = 2;
+		await settle(t, 10, 10);
+		const atTwo = (t.selections.at(-1) as { selection: [number, number] }).selection[0];
+		expect(atTwo).toBeLessThan(atOne);
+		t.quality.settings.lodThreshold = 0;
+		await settle(t, 10, 10);
+		const count = t.selections.length;
+		const kept = (t.selections.at(-1) as { selection: [number, number] }).selection[0];
+		expect(kept).toBeCloseTo(atTwo, 9);
+		await settle(t, 10, 10);
+		expect(t.selections.length).toBe(count);
+		// An error of 0 given to the ground itself still keeps the finest level everywhere.
+		const fine = terrain({ error: 0 });
+		await settle(fine, 10, 10);
+		expect(fine.ground.drawn).toBeGreaterThan(t.ground.drawn);
+		expect((fine.selections.at(-1) as { selection: [number, number] }).selection[0]).toBe(0);
+	});
+
+	test('a ground created while lodThreshold is 0 uses one pixel until a positive threshold appears', async () => {
+		const zero = fakeContext();
+		zero.quality.settings.lodThreshold = 0;
+		const startedAtZero = terrain({}, zero);
+		await settle(startedAtZero, 10, 10);
+		const atOne = (startedAtZero.selections.at(-1) as { selection: [number, number] }).selection[0];
+		const atOneGround = terrain();
+		await settle(atOneGround, 10, 10);
+		expect(atOne).toBeCloseTo(
+			(atOneGround.selections.at(-1) as { selection: [number, number] }).selection[0],
+			9,
+		);
+		// A positive threshold seen later becomes the one that 0 keeps.
+		zero.quality.settings.lodThreshold = 2;
+		await settle(startedAtZero, 10, 10);
+		const atTwo = (startedAtZero.selections.at(-1) as { selection: [number, number] }).selection[0];
+		expect(atTwo).toBeLessThan(atOne);
+		zero.quality.settings.lodThreshold = 0;
+		await settle(startedAtZero, 10, 10);
+		expect(
+			(startedAtZero.selections.at(-1) as { selection: [number, number] }).selection[0],
+		).toBeCloseTo(atTwo, 9);
+	});
+
 	test('ready resolves once the first selection draws the whole ground, and only then', async () => {
 		const t = terrain({ blocksPerUpdate: 1 });
 		let ready = false;

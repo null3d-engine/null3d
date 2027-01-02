@@ -66,6 +66,8 @@ bunx @null3d/cli shaders record --page / --extra 0x00000010
 
 Each run adds its words to the list that `--out` names, once each, in order. So each level or mode of a game can be recorded in a run of its own into one list. The `--replace` option writes the run's words alone, for a list that starts afresh.
 
+A material whose shaders the list lacks draws nothing, and the console names the missing word or shader file. The shaders of two features together are a file of their own. A list that holds a morphed mesh and a leaf that lets light through still lacks a morphed leaf. So record a page that draws one, on a build of the full set: a build with a shorter list can record no more than its own words.
+
 ### Record at setup
 
 A game that creates every material and object variant at setup, hidden, records nearly every word in one load. Its setup creates the objects that later states show, hides them, and awaits `scene.warmUp()`, as [Loading screens](loading-screens.md#a-later-loading-stage) advises. The engine asks for the pipelines of hidden objects too, and each request reaches the recording. So the words are listed even on WebGL2 without `KHR_parallel_shader_compile`, where a warm-up in the setup leaves the hidden objects' compiles until after the first frame ([A later loading stage](loading-screens.md#a-later-loading-stage)). A hidden object with a clear coat added its 16 words to a scene's list, held and live, with or without the warm-up.

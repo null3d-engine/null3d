@@ -98,8 +98,10 @@ export interface TerrainOptions {
 	camera?: { readonly fov: number };
 	/**
 	 * The screen error, in pixels, above which a block splits into four. The default is 35 times
-	 * the quality preset's `lodThreshold`, so the ground draws with that preset's detail: Low picks
-	 * coarser blocks. 0 keeps the finest level everywhere.
+	 * the quality setting's `lodThreshold`, so Low picks coarser blocks than the other presets. A
+	 * `lodThreshold` of 0 leaves the ground at the last positive threshold it saw; a ground created
+	 * while it is 0 uses a threshold of 1 pixel until a positive threshold appears. An error of 0
+	 * keeps the finest level everywhere.
 	 */
 	error?: number;
 	/**
@@ -216,6 +218,8 @@ export class Terrain {
 	private readonly camera: { readonly fov: number } | undefined;
 	/** The screen error, in pixels, that a block's cell may show, or undefined for the preset's. */
 	private readonly fixedError: number | undefined;
+	/** The last positive threshold seen, or 1 if the ground started at 0; the default error keeps it. */
+	private positiveThreshold: number;
 	private readonly cast: boolean;
 	private readonly receive: boolean;
 	/** The height map this ground gave the scene, or undefined when far shadows are off. */
@@ -394,6 +398,8 @@ export class Terrain {
 		this.builds = blocksPerUpdate;
 		this.camera = options.camera;
 		this.fixedError = options.error;
+		this.positiveThreshold =
+			context.quality.settings.lodThreshold > 0 ? context.quality.settings.lodThreshold : 1;
 		this.field = createHeightfield({
 			size,
 			resolution: options.resolution,
@@ -668,7 +674,9 @@ export class Terrain {
 		this.mapped?.follow(preset);
 		const screen = Math.max(viewport.height * viewport.pixelRatio * quality.maxRenderScale, 1);
 		// The preset's level-of-detail threshold counts in the pixels that the buffer draws.
-		const error = this.fixedError ?? DEFAULT_ERROR * quality.lodThreshold;
+		const threshold = quality.lodThreshold > 0 ? quality.lodThreshold : this.positiveThreshold;
+		if (quality.lodThreshold > 0) this.positiveThreshold = quality.lodThreshold;
+		const error = this.fixedError ?? DEFAULT_ERROR * threshold;
 		const cellX = Math.floor((x + this.halfSize) / this.cellSize);
 		const cellZ = Math.floor((z + this.halfSize) / this.cellSize);
 		if (

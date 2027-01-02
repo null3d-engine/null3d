@@ -2,8 +2,9 @@
 // moment, with no switch:
 //
 // - The camera: orbit controls from @null3d/controls. The sketch's own camera motion runs until
-//   the user's first camera gesture: a drag with any button or one finger, the wheel, or a pinch.
-//   From then on, the user owns the camera, and the scene goes on moving. Until then, the controls'
+//   the user's first camera gesture: a drag with any button or one finger, the wheel, a pinch, or,
+//   in a demo that gives the camera the keys, a movement key. From then on, the user owns the
+//   camera for the rest of the visit, and the scene goes on moving. Until then, the controls'
 //   target follows the point that the scripted camera looks at, so the hand-over never jumps.
 // - Steering: in a demo with something to lead, the pointer points at a plane. A mouse points by
 //   hovering, with no button held, since a drag turns the camera. A finger points by tapping, since
@@ -93,6 +94,16 @@ export interface InteractOptions extends OrbitControlsOptions {
 	surfaces?: boolean;
 	/** The box that keeps the pointed point: its lowest x, y and z, then its highest. */
 	bounds?: readonly [number, number, number, number, number, number];
+	/** The lowest height that the user's camera may have at a place, as over land with hills. */
+	floor?: (x: number, z: number) => number;
+	/**
+	 * True gives the camera the keys too: W, A, S and D pan it, and turn it while Shift, Control or
+	 * Meta is down, and R and F raise and lower it. The default is false, which leaves the keys to
+	 * the sketch.
+	 */
+	keyboard?: boolean;
+	/** How fast R and F raise and lower the camera, in meters a second. The default is 7. */
+	riseSpeed?: number;
 }
 
 /** A demo's camera controls and pointer steering. `interact` makes one. */
@@ -117,6 +128,8 @@ export class Interaction {
 	/** The camera's position. A plain array keeps the full precision of large-world mode. */
 	private readonly position = vec3.create();
 	private handedOver = false;
+	/** How fast R and F raise and lower the camera, in meters a second. */
+	private readonly riseSpeed: number;
 
 	constructor(
 		private readonly ctx: SketchContext,
@@ -129,7 +142,15 @@ export class Interaction {
 		const rotation = quat.create();
 		camera.getPosition(position);
 		camera.getRotation(rotation);
-		this.controls = createOrbitControls(ctx, camera, { enableDamping: true, ...options });
+		this.riseSpeed = options.riseSpeed ?? 7;
+		this.controls = createOrbitControls(ctx, camera, {
+			enableDamping: true,
+			...(options.keyboard && !options.keys
+				? { keys: { LEFT: 'KeyA', RIGHT: 'KeyD', UP: 'KeyW', BOTTOM: 'KeyS' } }
+				: {}),
+			...options,
+		});
+		if (options.keyboard) this.controls.listenToKeyEvents();
 		camera.setPosition(position[0], position[1], position[2]);
 		camera.setRotation(rotation[0], rotation[1], rotation[2], rotation[3]);
 		const bounds = options.bounds ?? [
@@ -166,20 +187,25 @@ export class Interaction {
 	update(dt: number): void {
 		const { input } = this.ctx;
 		const { pointer } = input;
-		const { controls } = this;
+		const { controls, options } = this;
 		if (input.wasPressed('Mouse0') || input.wasPressed('Mouse1') || input.wasPressed('Mouse2'))
 			this.travel = 0;
 		this.travel += Math.abs(pointer.dragDx) + Math.abs(pointer.dragDy);
 		const slop = pointer.isTouch ? FINGER_SLOP : MOUSE_SLOP;
+		const key = options.keyboard === true && this.keysDown();
 		if (!this.handedOver) {
-			vec3.copy(controls.target, this.options.target);
-			if (this.travel > slop || pointer.wheel !== 0 || input.touches.length > 1) {
+			vec3.copy(controls.target, options.target);
+			if (this.travel > slop || pointer.wheel !== 0 || input.touches.length > 1 || key) {
 				this.handedOver = true;
 				controls.autoRotate = false;
 			}
 		}
-		if (this.handedOver || controls.autoRotate) controls.update(dt);
-		if (this.options.groundY === undefined && this.options.planeZ === undefined) return;
+		if (this.handedOver) {
+			if (options.keyboard === true) this.rise(dt);
+			controls.update(dt);
+			this.stayOver();
+		} else if (controls.autoRotate) controls.update(dt);
+		if (options.groundY === undefined && options.planeZ === undefined) return;
 
 		const hovered =
 			!pointer.isTouch && pointer.buttons === 0 && (pointer.dx !== 0 || pointer.dy !== 0);
@@ -205,6 +231,42 @@ export class Interaction {
 		this.camera.setPosition(position[0] + dx, position[1] + dy, position[2] + dz);
 	}
 
+	/** True while a key that moves the camera is down. */
+	private keysDown(): boolean {
+		const { input } = this.ctx;
+		const { keys } = this.controls;
+		return (
+			input.isDown(keys.LEFT) ||
+			input.isDown(keys.RIGHT) ||
+			input.isDown(keys.UP) ||
+			input.isDown(keys.BOTTOM) ||
+			input.isDown('KeyR') ||
+			input.isDown('KeyF')
+		);
+	}
+
+	/** Raises or lowers the camera and its target with R and F. */
+	private rise(dt: number): void {
+		const { input } = this.ctx;
+		let rise = 0;
+		if (input.isDown('KeyR')) rise += 1;
+		if (input.isDown('KeyF')) rise -= 1;
+		if (rise !== 0) this.shift(0, rise * this.riseSpeed * dt, 0);
+	}
+
+	/** Lifts the user's camera to the floor where it went under it, and looks at the target again. */
+	private stayOver(): void {
+		const { camera, position, options } = this;
+		if (!options.floor) return;
+		camera.getPosition(position);
+		const [x, y, z] = position as unknown as readonly [number, number, number];
+		const floor = options.floor(x, z);
+		if (y >= floor) return;
+		const { target } = this.controls;
+		camera.setPosition(x, floor, z);
+		camera.lookAt(target[0], target[1], target[2]);
+	}
+
 	/** Finds the point under the canvas point, into the hit's point. False when there is none. */
 	private aim(x: number, y: number): boolean {
 		const { ray, hit, options } = this;
@@ -220,6 +282,34 @@ export class Interaction {
 		return true;
 	}
 }
+
+/**
+ * Limits for a demo that stands on level ground round the world's origin: the camera stays over the
+ * ground, a pan slides along it and never sinks under it, and the view stays near the origin.
+ */
+export const grounded = (maxDistance: number) =>
+	({
+		maxPolarAngle: Math.PI * 0.49,
+		screenSpacePanning: false,
+		maxDistance,
+		maxTargetRadius: maxDistance / 2,
+	}) as const;
+
+/**
+ * Limits for a demo whose scripted camera travels over land with hills: the user's camera stays 1 m
+ * over the land, a pan slides along the land, and the target stays within `reach` of the origin.
+ */
+export const overLand = (
+	land: (x: number, z: number) => number,
+	maxDistance: number,
+	reach: number,
+) =>
+	({
+		floor: (x: number, z: number) => land(x, z) + 1,
+		screenSpacePanning: false,
+		maxDistance,
+		maxTargetRadius: reach,
+	}) as const;
 
 /**
  * Gives a demo's camera orbit controls that take over at the user's first gesture, and, with a

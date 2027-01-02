@@ -1,13 +1,16 @@
 // The demos' interaction helper, fed input as the page writes it. With no input, as in hold mode,
 // it must leave the scripted camera and the scripted path exactly as they are. A drag past the
-// click limit or the wheel hands the camera over, with no jump. A hover or a tap steers, and the
-// steering eases back to the scripted path after the idle time.
+// click limit or the wheel hands the camera over, with no jump, and a demo that gives the camera
+// the keys hands it over at the first movement key. A hover or a tap steers, and the steering
+// eases back to the scripted path after the idle time.
 import { describe, expect, it } from 'bun:test';
 import { type SketchContext, vec3 } from '@null3d/engine';
 import { InputRing } from '../../packages/engine/src/page/input-ring';
 import {
 	controlViews,
 	createControlBuffer,
+	EVENT_KEY_DOWN,
+	EVENT_KEY_UP,
 	EVENT_POINTER_DOWN,
 	EVENT_POINTER_MOVE,
 	EVENT_POINTER_UP,
@@ -19,7 +22,7 @@ import {
 import { KEY_CODES } from '../../packages/engine/src/shared/key-codes';
 import { InputReader } from '../../packages/engine/src/sketch/input';
 import { STAND_IN_FOV, StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
-import { type Interaction, type InteractOptions, interact } from './interact';
+import { type Interaction, type InteractOptions, interact, overLand } from './interact';
 
 const WIDTH = 640;
 const HEIGHT = 360;
@@ -108,6 +111,12 @@ class Demo {
 
 	wheel(deltaY: number): void {
 		this.ring.write(EVENT_WHEEL, 0, deltaY, 0, 0, 0, 0);
+	}
+
+	key(code: string, down: boolean): void {
+		const key = KEY_CODES.indexOf(code);
+		if (key < 0) throw new Error(`The test has no key ${code}.`);
+		this.ring.write(down ? EVENT_KEY_DOWN : EVENT_KEY_UP, 0, 0, key, 0, 0, 0);
 	}
 
 	private held = false;
@@ -230,6 +239,16 @@ describe('interact', () => {
 		expect(demo.view.userCamera).toBe(true);
 	});
 
+	it('lifts the user camera to the land, and leaves the scripted one alone', () => {
+		const demo = new Demo(overLand((x) => 7 + x, 50, 50));
+		demo.step();
+		expect(demo.camera.stored[1]).toBeCloseTo(EYE[1], 5);
+		demo.wheel(10);
+		demo.step();
+		const [x, y] = demo.camera.stored as unknown as [number, number];
+		expect(y).toBeCloseTo(8 + x, 4);
+	});
+
 	it('moves the user camera and its target together, only once the user has the camera', () => {
 		const demo = new Demo();
 		demo.step();
@@ -253,5 +272,28 @@ describe('interact', () => {
 			distance(at, target),
 			4,
 		);
+	});
+
+	it('moves the camera with the keys and hands it over at the first key', () => {
+		const demo = new Demo({ keyboard: true, keyPanSpeed: 40, screenSpacePanning: false });
+		demo.step();
+		expect(demo.view.userCamera).toBe(false);
+		// W pans the camera over the ground, at its height, and hands it over.
+		demo.key('KeyW', true);
+		for (let frame = 0; frame < 60; frame++) demo.step();
+		demo.key('KeyW', false);
+		expect(demo.view.userCamera).toBe(true);
+		expect(demo.camera.stored[1]).toBeCloseTo(EYE[1], 3);
+		expect(distance(demo.camera.stored, EYE)).toBeGreaterThan(2);
+		// R raises the camera and its target, and F lowers them again.
+		const low = demo.camera.stored[1] as number;
+		demo.key('KeyR', true);
+		for (let frame = 0; frame < 30; frame++) demo.step();
+		demo.key('KeyR', false);
+		expect(demo.camera.stored[1] as number).toBeGreaterThan(low + 2);
+		demo.key('KeyF', true);
+		for (let frame = 0; frame < 60; frame++) demo.step();
+		demo.key('KeyF', false);
+		expect(demo.camera.stored[1] as number).toBeLessThan(low + 0.1);
 	});
 });

@@ -176,7 +176,7 @@ The `name` option gives an object a name that error messages show, such as `"Cra
 - [Animation](animation.md): the animator of an animated object.
 - [Input](input.md#pointer-events-on-objects): pointer events on objects.
 - [Camera layer masks](https://github.com/null3d-engine/null3d/tree/main/examples/layers): a camera that changes its layers every 2 seconds.
-- [The hero fir and the B key](https://github.com/null3d-engine/null3d/tree/main/examples/forest): the nearest tree keeps a level-of-detail bias of its own, for comparison.
+- [The hero pine and the B key](https://github.com/null3d-engine/null3d/tree/main/examples/forest): the nearest tree keeps a level-of-detail bias of its own, for comparison.
 
 ## API reference
 

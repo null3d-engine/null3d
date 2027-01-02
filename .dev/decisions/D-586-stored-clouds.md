@@ -84,16 +84,16 @@ way now allows for that. In three views, at most 2 pixels in 10,000 change by mo
   towers' places. Close to a tower the shortest step is 0.4 of the usual one, or thin heads show
   striped specks.
 - **The stored light.** 32 slices of 128 x 128 texels hold, round the camera, the depth of cloud toward the
-  stronger of the sun and the moon, and the shares of the sky's and of the ground's light that come through.
-  The cells grow with the distance from the camera. The slices stand in the layers alone.
-  Each body and its towers take slices by the square root of their depth. With even shares, a hard
-  line showed at the foot of a tower.
+  stronger of the sun and the moon ([D-594](D-594-sea-of-cloud-still-and-frame-rate.md) takes the shares
+  of the sky's and the ground's light out of the store). The cells grow with the distance from the camera.
+  The slices stand in the layers alone. Each body and its towers take slices by the square root of their
+  depth. With even shares, a hard line showed at the foot of a tower.
 - **The end of the march.** The march stops when a cloud lets less than a hundredth of the light behind
   it through. That cloud then counts as solid. With the rest let through, the bright sea of cloud far
   behind a dark tower drew a faint level line across its foot.
 - **The light close by. A cell is too coarse for the folds of a cloud. The march therefore still reads the
-  first 250 m toward the light itself, or 0.7 of a cell where that is longer, in two reads and one
-  for the smallest lumps. The store gives the rest, up to 5 km.
+  first 250 m toward the light itself, or 0.7 of a cell where that is longer, in one read. The store
+  gives the rest, up to 5 km.
 - **When it draws.** A jump of the clouds, the light or the camera's height draws all of the light in that
   frame. A slow change draws one of its four rows in a frame, so the light lags by at most four frames. A
   row waits until the clouds moved by about 6 m, or the light by 0.01 degrees, as nobody sees less. In a

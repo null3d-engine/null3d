@@ -288,7 +288,7 @@ With the fog's `volumetric` option, the lights light the fog itself, through the
 
 [Sky, environment and fog](../api/environment.md#volumetric-fog) lists the options.
 
-![Sun rays through a pine wood in haze, with the trunks' shadows in the fog.](../images/concepts/lighting/light-shafts.webp)
+![Sun rays through a beech wood in mist, with the trunks' shadows in the fog.](../images/concepts/lighting/light-shafts.webp)
 
 Volumetric fog takes the sun's light.
 
@@ -495,7 +495,7 @@ At night the moon is a second light of the air: it lights the sky as the sun doe
 
 The sky's environment shows the physical sky too. When a refresh starts, the engine draws the sky with its clouds into a panorama, and the map's steps read it. So every face of the map shows the same sky while the sun moves. The diffuse light comes from a CPU copy of the same model.
 
-The [atmosphere demo](https://github.com/null3d-engine/null3d/tree/main/examples/atmosphere) shows a day over a valley of ridges, with the moon and stars at night.
+The [atmosphere demo](https://github.com/null3d-engine/null3d/tree/main/examples/atmosphere) shows a day over a valley of ridges, with the moon and stars at night. Its Time of day panel runs the day in Auto or holds the hour that its dial sets in Manual.
 
 ### Background cost
 
@@ -583,4 +583,4 @@ The helper gives values and leaves them to the sketch. A scene keeps its own lig
 - [The asset pipeline](../guides/assets-pipeline.md#environment-maps): the command that makes environment maps.
 - [Assets](../api/assets.md#environments): the calls that load environments and cube maps.
 - [The environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment): rough and smooth spheres in the light of an HDR file, an EXR file, the generated sky and a computed dusk sky.
-- [The time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day): a day passes over a lighthouse in 40 seconds. The sketch moves the hour in every frame, so the shadows sweep smoothly, and the sky's light follows the sun.
+- [The time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day): a day passes over a lighthouse in 40 seconds. In Auto the sketch moves the hour in every frame, so the shadows sweep smoothly and the sky's light follows the sun; Manual holds the hour that the dial sets.

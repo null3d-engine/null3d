@@ -508,7 +508,7 @@ So both passes must compute each vertex's depth to the last bit. On WebGPU, the 
 
 One case differs: two opaque surfaces at exactly the same depth. Without the prepass, the surface drawn first shows. With it, both pass the test for equal depth, so the surface drawn last shows. The engine chooses its own draw order, so an exact tie has no defined winner.
 
-The winner may also differ between GPU paths, as WebGL2 draws the prepass by default and WebGPU does not. Give overlapping surfaces, such as decals and ground markings, a depth bias, or move one a little, so one is nearer.
+The winner may also differ between GPU paths, as WebGL2 draws the prepass by default and WebGPU does not. Give overlapping surfaces, such as decals and ground markings, a depth bias, or move one a little, so one is nearer. Where a frame meets an opening, overlap the frame a centimeter into the opening. Or overlap the stone into the wall. Then no visible face shares a plane.
 
 ### GPU occlusion culling
 

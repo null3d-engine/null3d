@@ -360,7 +360,7 @@ The page shows the progress in its own HTML, and removes the loading screen when
 
 The sky's sun and the scene's sun move together. Height fog lies low over the ground, and glows toward the sun.
 
-![A lighthouse island at sunset with the sun on the horizon.](../images/cookbook/index/time-of-day.webp)
+![A lighthouse on a rock in the sea, with cottages and stone pines, in the evening sun.](../images/cookbook/index/time-of-day.webp)
 
 The [time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day).
 

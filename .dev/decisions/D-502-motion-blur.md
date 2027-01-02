@@ -1,6 +1,6 @@
 # D-502: Motion blur
 
-Status: decided and built. The setting, its passes, their shaders, the motion blur demo and the tests are in place on all three GPU paths. The owner ruled for a small demo of its own and no motion blur in the Creek or the Island. The GPU figures are provisional, and WebGL2 and phones have no figure. Technique 26 of the technique review.
+Status: decided and built. The setting, its passes, their shaders, the motion blur demo and the tests are in place on all three GPU paths. The owner ruled for a small demo of its own and no motion blur in the Creek or the Island, and approved the demo's look. The GPU figures are provisional, and WebGL2 and phones have no figure. Technique 26 of the technique review.
 
 Summary: `post.set({ motionBlur })` blurs the camera's moves and moving objects along their streaks, with a tile-based reconstruction filter on linear HDR color, after depth of field and before bloom. The shutter is a fixed time in sixtieths of a second, so a streak keeps its length at every frame rate, and `maxBlur` caps it as a share of the image's height. It is off by default, and draws 6, 10, 16 and 24 samples on Low, Medium, High and Ultra.
 
@@ -92,6 +92,16 @@ Three limits stay visible:
 - Over a striped wall, a streak shows the stripes through it, and the object's old outline shows faintly. The picture holds nothing of the wall behind the object. The outline is faint at twice the default shutter and plain at four times.
 - Medium's samples leave a fine dot pattern along streaked edges, on WebGPU and WebGL2 alike. High's do not at the default shutter.
 - A very bright lamp in front of a wall that moves another way keeps a few bright specks at its edge.
+
+## The demo's shutter
+
+The motion blur demo turns its chair swing at 2.7 radians per second. A near chair crosses the view at about 10 meters per second, and the bulbs move at about 7.5. Its Shutter choice runs from 1/120 s to 1/15 s and starts at 1/30 s. At 1/30 s a near chair streaks about 6 per cent of the image's height, and the bulbs draw short arcs.
+
+Shutters above 1 are past the range that looks smooth on High. High shows a faint dot pattern in long streaks. Low and Medium show a fine dot pattern also at the default shutter. A 5× crop at 1/15 s shows faint ghosted chair edges.
+
+The default takes 1/30 s for streaks that read at a glance, and 1/60 s stays one choice away.
+
+On 2027-01-02 the owner looked at the demo's held frames before the change, at the new default and at 1/15 s. The pictures, in the coordinator's pairs folder (`coord/pairs`, kept outside the repository), are `motion-blur-before.png`, `motion-blur-after.png` and `motion-blur-after-1-15s.png`. The owner said the after images look great. <!-- outside date -->
 
 ## Consequences
 

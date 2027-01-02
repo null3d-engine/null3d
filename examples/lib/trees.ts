@@ -1,6 +1,6 @@
-// Trees made in code at four levels of detail, for any demo. Firs and broadleaf trees are each built
-// from one surface formula, sampled on finer or coarser grids for the four levels. Each fir's tiers
-// keep their branch tips on every level, and every level has the same normals, so the outline and
+// Trees made in code at four levels of detail, for any demo. A fir is built from one surface
+// formula, sampled on finer or coarser grids for the four levels. Each fir's tiers keep
+// their branch tips on every level, and every level has the same normals, so the outline and
 // the shading hold when a tree switches. A plant of a demo's own parts takes the same levels. One
 // texture holds bark, needles and leaves in three bands, and the parts read their own band.
 import { type Geometry, math } from '@null3d/engine';
@@ -49,14 +49,6 @@ export const trunk = (top: number, radius: number): Part => ({
 
 /** A fir: its tiers, the height of its lowest branches, its width, branches per tier, droop. */
 export type Fir = { tiers: number; low: number; width: number; branches: number; droop: number };
-/** A broadleaf tree: the top of its bare trunk, its crown's width, and its crown's grids. */
-export type Broadleaf = {
-	crown: number;
-	width: number;
-	grids?: readonly (readonly [number, number])[];
-};
-export type Kind = Fir | Broadleaf;
-
 /** The tiers of a fir 1 high, each a ring of drooping branches around the trunk. */
 function firParts({ tiers, low, width, branches, droop }: Fir): Part[] {
 	const h = (1.8 * (1 - low)) / tiers;
@@ -85,31 +77,6 @@ function firParts({ tiers, low, width, branches, droop }: Fir): Part[] {
 		};
 	});
 	return [trunk(0.95, 0.02 + width * 0.05), ...parts];
-}
-
-/** A crown's columns and rows at each level, from the base level down, for a tree of its size. */
-const CROWN_GRIDS = [
-	[28, 14],
-	[14, 7],
-	[8, 4],
-	[5, 3],
-] as const;
-
-/** A broadleaf tree 1 high: a trunk, and a lumpy crown of leaves. */
-function broadleafParts({ crown, width, grids = CROWN_GRIDS }: Broadleaf): Part[] {
-	const at: At = (u, v) => {
-		const [a, t] = [u * TURN, v * Math.PI];
-		const [sin, cos] = [Math.sin(t), Math.cos(t)];
-		const lump =
-			1 +
-			sin * (0.18 * Math.sin(3 * a + 1.3) * Math.sin(2 * t + 0.4)) +
-			sin * (0.12 * Math.sin(5 * a) * Math.sin(3 * t + 1) + 0.08 * Math.sin(9 * a + 2));
-		const [r, y] = [width * lump * sin, (1 - crown) * lump * cos * (cos < 0 ? 0.6 : 1)];
-		const shade = (0.45 + 0.55 * (1 - v) ** 0.8) * (1 + 1.5 * (lump - 1));
-		const uv = [u * 5, band(LEAVES, 1 - v)];
-		return [Math.cos(a) * r, crown + y, Math.sin(a) * r, ...lean(a, 1.6 * cos), ...uv, shade];
-	};
-	return [trunk(crown, 0.03), { at, grids }];
 }
 
 /** The parts' grids at one level, as arrays for geometry.fromArrays. */
@@ -167,11 +134,6 @@ function error(parts: Part[], level: number) {
 	return worst;
 }
 
-/** The parts of a tree of this kind, 1 high. */
-export function partsOf(kind: Kind): Part[] {
-	return 'tiers' in kind ? firParts(kind) : broadleafParts(kind);
-}
-
 /** Parts at each of their four levels: the arrays, and the error of each level after the base. */
 export function partLevels(parts: Part[]) {
 	let last = 0;
@@ -181,17 +143,14 @@ export function partLevels(parts: Part[]) {
 	});
 }
 
-/** A tree 1 high at each of its four levels: its arrays, and its error after the base level. */
-export const treeLevels = (kind: Kind) => partLevels(partsOf(kind));
-
 /**
  * The costliest mesh of a kind, or of a plant's own parts, which names the three coarser ones with
  * their errors. Every row of an instance batch of it then picks its own level. The levels are set
  * by hand: a plant's material bends its vertices, which the planner's levels do not allow for, and
  * the parts' own grids give each level's exact error.
  */
-export function meshOf(geometry: Geometry, kind: Kind | Part[]) {
-	return meshOfLevels(geometry, partLevels(Array.isArray(kind) ? kind : partsOf(kind)));
+export function meshOf(geometry: Geometry, kind: Fir | Part[]) {
+	return meshOfLevels(geometry, partLevels(Array.isArray(kind) ? kind : firParts(kind)));
 }
 
 /** A plant's costliest mesh from its levels' arrays, which names the coarser ones with their errors. */
@@ -207,32 +166,12 @@ function meshOfLevels(
 	return base?.mesh ?? geometry.box();
 }
 
-/** The widest a tree of this kind reaches from its trunk, and its outline at height y. */
-export const reach = (kind: Kind) => ('tiers' in kind ? kind.width : kind.width * 1.3);
-export function outline(kind: Kind, y: number, jag: number) {
-	if (!('tiers' in kind)) {
-		const t = (y - kind.crown) / ((1 - kind.crown) * (y < kind.crown ? 0.6 : 1));
-		return Math.abs(t) < 1 ? kind.width * Math.sqrt(1 - t * t) * (0.85 + 0.25 * jag) : 0;
-	}
-	const { tiers, low, width, droop } = kind;
-	const h = (1.8 * (1 - low)) / tiers;
-	let widest = 0;
-	for (let k = 0; k < tiers; k++) {
-		const tip = low + h + ((1 - low - h) * k) / (tiers - 1);
-		const radius = width * (1 - (0.85 * k) / tiers);
-		if (y > tip || y < tip - h - droop * radius * jag) continue;
-		const v = Math.min((tip - y) / h, 1) ** (1 / 1.2);
-		widest = Math.max(widest, radius * v ** 0.9 * (0.7 + 0.3 * jag));
-	}
-	return widest;
-}
-
 /**
  * The bark, needles and leaves texture, 256 texels square. Each band repeats across u: furrowed
- * bark, or a birch's pale bark with its dark bands and patches; one branch of needles, its stem up
+ * bark; one branch of needles, its stem up
  * the middle and its needles slanting out; clumps of leaves.
  */
-export function woodTexture(size = 256, bark: 'furrowed' | 'birch' = 'furrowed') {
+export function woodTexture(size = 256) {
 	const data = new Uint8Array(size * size * 4).fill(255);
 	math.seed(5);
 	const grain = Float32Array.from({ length: size * size }, () => math.randFloat(0.8, 1.2));
@@ -244,18 +183,8 @@ export function woodTexture(size = 256, bark: 'furrowed' | 'birch' = 'furrowed')
 			const [u, v, g] = [x / size, (y + 0.5) / size, grain[y * size + x] as number];
 			let rgb: number[];
 			if (v < NEEDLES[0]) {
-				if (bark === 'birch') {
-					const lenticel = frac(v * 45 + 0.3 * Math.sin(u * TURN * 3)) < 0.14;
-					const dash = lenticel && Math.sin(u * TURN * 3 + v * 50) > -0.2;
-					const patch = Math.sin(u * TURN * 2 + v * 19) * Math.sin(v * 41 + u * TURN) > 0.62;
-					const foot = smooth(0.1, 0.02, v);
-					const dark = dash || patch ? 0.16 : 1 - 0.7 * foot;
-					const warm = 0.9 + 0.1 * Math.sin(u * TURN + v * 23);
-					rgb = [226 * warm, 208, 182 / warm].map((c) => c * dark * (0.82 + 0.18 * g));
-				} else {
-					const furrow = 0.5 + 0.5 * Math.sin(u * TURN * 7 + 1.8 * Math.sin(v * 40 + u * TURN * 2));
-					rgb = [96, 78, 62].map((c) => c * (0.35 + 0.65 * furrow ** 1.5) * g);
-				}
+				const furrow = 0.5 + 0.5 * Math.sin(u * TURN * 7 + 1.8 * Math.sin(v * 40 + u * TURN * 2));
+				rgb = [96, 78, 62].map((c) => c * (0.35 + 0.65 * furrow ** 1.5) * g);
 			} else if (v < LEAVES[0]) {
 				const along = (v - NEEDLES[0]) / (NEEDLES[1] - NEEDLES[0]);
 				const side = Math.abs(u - 0.5);
@@ -288,18 +217,3 @@ export function woodTexture(size = 256, bark: 'furrowed' | 'birch' = 'furrowed')
 		}
 	return { width: size, height: size, data };
 }
-
-/**
- * The bush of the understory: a broad crown, low enough that it reaches the ground, sampled on
- * coarser grids than a tree's, because a bush covers few pixels.
- */
-export const BUSH: Broadleaf = {
-	crown: 0.22,
-	width: 0.42,
-	grids: [
-		[14, 7],
-		[8, 4],
-		[5, 3],
-		[4, 2],
-	],
-};

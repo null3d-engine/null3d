@@ -13,10 +13,9 @@
 // The light that reaches each point of a cloud is the sun's through the air at that point's own
 // height, so the earth's shadow climbs the towers after sunset, and through the cloud toward the
 // sun. A few reads close to the point find the cloud there, and a stored map holds the rest of the
-// way, with the shares of the sky's and the ground's light that reach the point (see `fs_light`).
-// Two lobes of scattering give a bright rim toward the sun and a glow away from it, and the light
-// scattered many times lights the inside. The air between the camera and the clouds hazes them
-// toward the sky's own color.
+// way. Two lobes of scattering give a bright rim toward the sun and a glow away from it, and the
+// light scattered many times lights the inside. The sky's and the ground's light fall on every
+// point alike, and the air between the camera and the clouds hazes them toward the sky's own color.
 //
 // The draw is the physical sky's volumetric cloud draw's, and it shares the camera's history
 // with it (see null3d::cloud_volume): the same history read by direction, and the same noise
@@ -152,30 +151,19 @@ const LIGHT_GROWTH: f32 = 1.6;
 /// than the one before it by the factor.
 const STORED_FROM: f32 = 0.25;
 const STORED_CELLS: f32 = 0.7;
-const NEAR_READS: u32 = 2u;
+const NEAR_READS: u32 = 1u;
 const NEAR_GROWTH: f32 = 1.6;
-/// How far a point's reads look for the shade of the smallest lumps, in kilometres, and how far
-/// along the view, in kilometres, that shade starts to fade and is gone.
-const LUMP_SHADE: f32 = 0.05;
-const LUMPS_FADE: f32 = 30.0;
-const LUMPS_GONE: f32 = 40.0;
 /// How far the stored light reaches from the camera to each side, in kilometres, a little past the
 /// march. Its cells grow with the distance: `LIGHT_BEND` is how far they go into the hyperbolic
 /// sine, and `LIGHT_NEAR` the reach over the sine there.
 const LIGHT_BEND: f32 = 3.5;
 const LIGHT_NEAR: f32 = 62.0 / 16.542627;
-/// The directions that the store takes the sky's light from, by their lengths upward and aside, the
-/// reads along each and how far in kilometres they go, and the share of a cloud's depth that hides
-/// the sky: light that scatters in the cloud goes on.
-const SKY_WAYS: u32 = 4u;
-const SKY_UP: f32 = 0.66;
-const SKY_ASIDE: f32 = 0.7513;
-const SKY_READS: u32 = 3u;
-const SKY_REACH: f32 = 0.56;
-const SKY_THROUGH: f32 = 0.12;
-/// The share of the sky's and of the ground's light that a point keeps where the clouds hide all of it.
-const SKY_LEAST: f32 = 0.3;
-const GROUND_LEAST: f32 = 0.4;
+/// The shares of the sky's light from above and of the ground's light from below that a cloud takes
+/// everywhere. The stored field's cells are wider than the cloud's own lumps, so a share read from
+/// it changes from cell to cell across one surface and tints whole lobes; the ambient light stays
+/// even instead, and the march's own depth shades the folds.
+const SKY_SHARE: f32 = 0.8;
+const GROUND_SHARE: f32 = 0.7;
 /// The optical depth at which the light march stops, and the most that it counts: past it, almost no
 /// light survives, also of the light that scatters many times.
 const LIGHT_DEPTH_LIMIT: f32 = 60.0;
@@ -216,7 +204,7 @@ const DEPTH_GROWTH: f32 = 1.35;
 const SURFACE_DENSITY: f32 = 1.0;
 /// The share of a pixel's light that the slabs of one cloud gather before they read their shade, which
 /// costs far more than a read of the field. Thin slabs so share one read.
-const LEAST_SHADED: f32 = 0.1;
+const LEAST_SHADED: f32 = 0.3;
 
 /// The share of the light that scatters many times inside a cloud, as a multiple of the light
 /// that scatters once at a sphere's average: a thick cloud's lit side then stands as bright as a
@@ -863,9 +851,9 @@ fn depth_through(part: vec2f, p: vec3f, toward: vec3f, camera: vec3f, footprint:
 /// and coarser along the way, up to [`LIGHT_DEPTH_LIMIT`]. The steps grow along the way and together
 /// span the layer that the point stands in, up to `longest` kilometres: longer steps would jump over a
 /// thin layer from some points and hit it from others, which draws hard edges on its base. A march
-/// that stops early counts no more than one that goes on, so no edge shows between the two. With
-/// `layers`, each group of layers above takes one of the reads. `camera` is the camera's place relative
-/// to the planet's center, which the field's places count from.
+/// that stops early counts no more than one that goes on, so no edge shows between the two. Each
+/// group of layers above takes one of the reads. `camera` is the camera's place relative to the
+/// planet's center, which the field's places count from.
 fn depth_toward(
     p: vec3f,
     toward: vec3f,
@@ -873,15 +861,10 @@ fn depth_toward(
     footprint: f32,
     steps: u32,
     longest: f32,
-    layers: bool,
 ) -> f32 {
     let bottom = values.air.ground.w;
     let r = length(p);
-    var way = light_way(r - bottom, r, dot(p, toward) / r);
-    if !layers {
-        way.next.y = 0.0;
-        way.third.y = 0.0;
-    }
+    let way = light_way(r - bottom, r, dot(p, toward) / r);
     let reads = steps - select(0u, 1u, way.next.y > 0.0) - select(0u, 1u, way.third.y > 0.0);
     // The steps grow by one ratio: the full growth for the whole reach, and 1 for a short one.
     let count = f32(reads);
@@ -959,26 +942,30 @@ fn slice_height(slice: f32) -> f32 {
     return 0.5 * (low + high);
 }
 
-/// The rows of the stored light's tiles, under the bubbles: six vertices for each row, so a draw names
-/// its rows by its first vertex and the count of them.
+/// The slices of the stored light, under the bubbles: six vertices for each slice, so a draw names its
+/// slices by its first vertex and the count of them. A slice is one tile at one height.
 @vertex
 fn vs_light(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
     let corner = vertex % 6u;
     let right = corner == 1u || corner == 2u || corner == 4u;
     let under = corner == 2u || corner == 4u || corner == 5u;
-    let row = f32(vertex / 6u) + select(0.0, 1.0, under);
-    let y = (BUBBLE_ROWS * BUBBLE_TILE + row * LIGHT_TILE) / STORE_FULL * 2.0 - 1.0;
-    // The first row of texels lies at the top of the target on WebGPU, and at its bottom on WebGL2.
+    let slice = vertex / 6u;
+    let column = f32(slice % u32(LIGHT_COLUMNS));
+    let tile_row = f32(slice / u32(LIGHT_COLUMNS));
+    let x = (column * LIGHT_TILE + select(0.0, LIGHT_TILE, right)) / STORE_WIDTH * 2.0 - 1.0;
+    let y = (BUBBLE_ROWS * BUBBLE_TILE + tile_row * LIGHT_TILE + select(0.0, LIGHT_TILE, under))
+        / STORE_FULL * 2.0 - 1.0;
+    // The target's first row of tiles lies at its top on WebGPU, and at its bottom on WebGL2; the
+    // columns run from the left on both.
 #ifdef WEBGL2
-    return vec4f(select(-1.0, 1.0, right), y, 0.5, 1.0);
+    return vec4f(x, y, 0.5, 1.0);
 #else
-    return vec4f(select(-1.0, 1.0, right), -y, 0.5, 1.0);
+    return vec4f(x, -y, 0.5, 1.0);
 #endif
 }
 
 /// The stored light: at each place round the camera, in `r` the logarithm of the optical depth
-/// toward the stronger of the sun and the moon, and in `g` and `b` the shares of the sky's and of
-/// the ground's light that come through the clouds.
+/// toward the stronger of the sun and the moon.
 @fragment
 fn fs_light(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let at = position.xy - vec2f(0.0, BUBBLE_ROWS * BUBBLE_TILE);
@@ -993,19 +980,8 @@ fn fs_light(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let camera = vec3f(0.0, bottom + values.layered.z, 0.0);
     let footprint = 0.5 * sqrt(light_cell(across.x) * light_cell(across.y));
     let toward = stronger_light(r, p / r);
-    let depth = depth_toward(p, toward, camera, footprint, LIGHT_STEPS, LIGHT_REACH, true);
-    var open = 0.0;
-    var under = 0.0;
-    for (var k = 0u; k < SKY_WAYS; k++) {
-        let turn = 2.0 * PI * (f32(k) + 0.125) / f32(SKY_WAYS);
-        let d = vec3f(cos(turn) * SKY_ASIDE, SKY_UP, sin(turn) * SKY_ASIDE);
-        let up = depth_toward(p, d, camera, footprint, SKY_READS, SKY_REACH, false);
-        let e = vec3f(d.x, -d.y, d.z);
-        let down = depth_toward(p, e, camera, footprint, SKY_READS, SKY_REACH, false);
-        open += exp(-up * SKY_THROUGH);
-        under += exp(-down * SKY_THROUGH);
-    }
-    return vec4f(log2(1.0 + depth), vec2f(open, under) / f32(SKY_WAYS), 1.0);
+    let depth = depth_toward(p, toward, camera, footprint, LIGHT_STEPS, LIGHT_REACH);
+    return vec4f(log2(1.0 + depth), 0.0, 0.0, 1.0);
 }
 #endif
 
@@ -1030,8 +1006,8 @@ fn stored_light(across: vec2f, h: f32) -> vec4f {
 /// The optical depth from `p`, relative to the planet's center, toward the unit direction `toward` of
 /// the light that the store holds: a few reads find the cloud close to the point, which the store is
 /// too coarse to hold, and the store gives the rest of the way. `camera` and `footprint` are as
-/// [`depth_toward`] takes them, and `lumps` is the share of the lumps' shade to count.
-fn depth_near(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, lumps: f32) -> f32 {
+/// [`depth_toward`] takes them.
+fn depth_near(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32) -> f32 {
     let bottom = values.air.ground.w;
     let r = length(p);
     let way = light_way(r - bottom, r, dot(p, toward) / r);
@@ -1040,13 +1016,6 @@ fn depth_near(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, lumps: f32
     let reach = max(STORED_FROM, STORED_CELLS * cell);
     let end = min(reach, way.own.y);
     var depth = 0.0;
-    if lumps > 0.0 {
-        // One read close by sees every size of lump, so each lump shades the fold beside it. It adds to
-        // the first stride over the same way, which makes the folds stand out.
-        let at = p + toward * (LUMP_SHADE * 0.5);
-        let close = density_at((at - camera).xz, length(at) - bottom, footprint, 0.0, 2u);
-        depth += close.density * min(LUMP_SHADE, end) * lumps;
-    }
     var travelled = 0.0;
     var stride = end * (NEAR_GROWTH - 1.0) / (pow(NEAR_GROWTH, f32(NEAR_READS)) - 1.0);
     for (var k = 0u; k < NEAR_READS; k++) {
@@ -1130,8 +1099,7 @@ fn cloud_light(ray: CloudRay, lights: CloudLights, t: f32, extinction: f32) -> v
     let up = p / r;
     let sun_light = light_at(lights.sun, values.sun.w, r, up);
     let moon_light = light_at(lights.moon, values.moon.w, r, up);
-    let lumps = 1.0 - smoothstep(LUMPS_FADE, LUMPS_GONE, t);
-    let depth = depth_near(p, stronger_light(r, up), ray.camera, ray.pixel * t, lumps);
+    let depth = depth_near(p, stronger_light(r, up), ray.camera, ray.pixel * t);
     // Light scattered once, through the cloud toward the light, and light scattered many times,
     // which the cloud lets through more readily and spreads evenly. Little of the light scattered
     // many times leaves the thin edge that faces the light.
@@ -1140,10 +1108,9 @@ fn cloud_light(ray: CloudRay, lights: CloudLights, t: f32, extinction: f32) -> v
     let many = (0.8 * exp(-depth * 0.18) + 0.2 * exp(-depth * 0.03)) * powder * (MANY_SCATTERING / (4.0 * PI));
     let direct = sun_light * (lights.sun_phase * once + many)
         + moon_light * (lights.moon_phase * once + many);
-    let shares = stored_light(ray.d.xz * t, r - values.air.ground.w).yz;
     return direct
-        + lights.zenith * (SKY_TOP * mix(SKY_LEAST, 1.0, shares.x))
-        + lights.under * (SKY_BELOW * mix(GROUND_LEAST, 1.0, shares.y));
+        + lights.zenith * (SKY_TOP * SKY_SHARE)
+        + lights.under * (SKY_BELOW * GROUND_SHARE);
 }
 /// Adds the light of the slabs that wait in `sum`, from one read of the shade at their middle.
 fn shade_waiting(ray: CloudRay, lights: CloudLights, sum: ptr<function, CloudSum>) {
@@ -1620,7 +1587,7 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
     let pixel = pixel_width(direction);
-    let clouds = with_glow(cloud_stored(in.clip.xy), direction, pixel);
+    let clouds = with_glow(cloud_stored(in.clip.xy / frame.target_size.xy), direction, pixel);
     return blended(clouds, direction, in.clip.xy);
 }
 #endif

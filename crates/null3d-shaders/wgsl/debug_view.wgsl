@@ -496,7 +496,7 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     }
     let linear = tint(level, hidden, in.clip.xy);
 #else
-    // A levels view's keys always carry the fading bit, so this build never draws.
+    // The levels view's builds always read the level codes, so this build never draws.
     let linear = vec3f(0.0);
 #endif
 #else

@@ -820,6 +820,28 @@ impl LevelRule {
         (view * view).clamp(card.floor, 1.0)
     }
 
+    /// The factor by which a source's culling sphere grows in a view that may keep fewer cards
+    /// than the mesh's fixed floor, as the culling shader grows its frustum bound (`Survivor.bound`
+    /// in `cull.wgsl`): 1 for a view that keeps the camera's floor, or a bucket without leaf cards.
+    /// The share the growth reads is the bucket's own keep, no more than the share of its cards
+    /// that its level holds ([`LevelLink::card_share`]).
+    #[inline(always)]
+    pub fn card_bound_grow(
+        &self,
+        link: &LevelLink,
+        scale: f32,
+        distance: impl Into<Distances>,
+        bias: f32,
+    ) -> f32 {
+        if !self.lower_cards || !link.card.on() || self.cards <= 0.0 {
+            return 1.0;
+        }
+        let keep = self
+            .keep_share(&link.card, scale, distance, bias)
+            .min(link.card_share());
+        (CARD_GROW * (link.card.floor / keep.max(1.0e-4)).sqrt()).max(1.0)
+    }
+
     /// The keep share of a far map or a mirror, with `card` the mesh's cards at `scale` and
     /// `at` the view's distances. The view's own share, and the camera's for a far cascade, pick
     /// the current cards; the view may grow them until their outer edge moves by one of its own

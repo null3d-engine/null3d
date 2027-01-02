@@ -83,7 +83,7 @@ The command-line tool and the Vite plugin put no code in a page. Their packages 
 
 ## The example add-ons
 
-[`examples/addons/`](https://github.com/null3d-engine/null3d/tree/main/examples/addons) holds aurora, car-paint, facades, lens-kit, screens, traffic-lanes and weather. No package publishes them. Each builds on the engine's public API and implements its techniques in its own code, so it carries the engine's license and no third-party notice.
+[`examples/addons/`](https://github.com/null3d-engine/null3d/tree/main/examples/addons) holds aurora, car-paint, facades, ground-marks, lens-kit, screens, traffic-lanes and weather. No package publishes them. Each builds on the engine's public API and implements its techniques in its own code, so it carries the engine's license and no third-party notice.
 
 ## The demos' night sky
 

@@ -1,164 +1,217 @@
-// The particles demo's scenery: grass strewn with fallen leaves, a ring of stones around leaning
-// logs, birches in autumn colors round the glade and dark firs behind them, all made in code.
-import { math, type SketchContext } from '@null3d/engine';
+// The particles demo's scenery: a clearing in a birch wood in autumn, on scanned leaf litter and
+// moss. Birches in gold and rust stand round it with dark beeches behind them, ferns have turned
+// brown, and a ring of stones holds the fire's logs. Two fallen trunks serve as seats.
+import { math, type PerspectiveCamera, type SketchContext, type Vec3Like } from '@null3d/engine';
+import { createTerrain } from '@null3d/terrain';
+import type { Wind } from '@null3d/wind';
+import { type Stand, standPart } from '../lib/blender-models';
+import { loadFlora } from '../lib/flora';
+import { Noise } from '../lib/procedural';
+import { loadGardenScans } from '../lib/scans';
+import { createSway } from '../lib/sway';
+import { GROUND_LAYERS, groundMaps, mossyStone, scatter, standRocks, standWood } from '../lib/wild';
 
-/** The fallen leaves' colors on the ground, as sRGB numbers. */
-const FALLEN = [0xb25218, 0x966220, 0xcc922c, 0x76361a];
-/** Texels along a side of the ground's texture. */
-const SIZE = 256;
+const { smoothstep } = math;
+const noise = new Noise(17);
 
-/** RGBA texels of one sRGB color, each darkened by a random grain down to `low`. */
-function grained(width: number, height: number, color: number, low: number): Uint8Array {
-	const data = new Uint8Array(width * height * 4).fill(255);
-	for (let i = 0; i < width * height; i++) {
-		const grain = math.randFloat(low, 1);
-		data.set([(color >> 16) * grain, ((color >> 8) & 255) * grain, (color & 255) * grain], i * 4);
-	}
-	return data;
+/** The colors that turn green leaves to gold, orange and rust, as linear factors. */
+const AUTUMN = [
+	[3.1, 1.6, 0.4],
+	[3.4, 1.2, 0.35],
+	[2.7, 0.8, 0.35],
+	[2.1, 1.65, 0.5],
+] as const;
+/** The height of a birch's crown over its foot, for a size of 1, and the crown's reach, in meters. */
+const CROWN = 6;
+export const CROWN_REACH = 2.6;
+
+/** The ground: level in the clearing, where the leaves settle, and rolling under the wood. */
+const ground = (x: number, z: number) =>
+	3.2 * noise.fbm2(x * 0.05, z * 0.05, 3) * smoothstep(Math.hypot(x, z), 14, 34);
+
+/** Trodden gravel round the fire, moss in patches, and fallen leaves over the rest. */
+function layers(x: number, z: number, out: number[]): void {
+	const patch = noise.fbm2(x * 0.3, z * 0.3, 4);
+	const fire = 1 - smoothstep(Math.hypot(x, z) + 0.9 * patch, 1, 2);
+	const moss = smoothstep(patch, 0.05, 0.2) * (1 - fire);
+	out[0] = moss;
+	out[1] = Math.max(1 - moss - fire, 0);
+	out[2] = 0;
+	out[3] = fire;
 }
 
-/**
- * Arrays for one lump of a crown: a ball of bumps of two sizes, smooth-shaded, whose vertex colors
- * darken the hollows and vary at random in brightness and hue, as clustered leaves do.
- */
-function lump(rows = 18, columns = 28) {
-	const [positions, colors, indices] = [[] as number[], [] as number[], [] as number[]];
-	const [a, b, c] = [math.randFloat(0, 6), math.randFloat(0, 6), math.randFloat(0, 6)];
-	const ring = (j: number, i: number) => 1 + (j - 1) * columns + (i % columns);
-	for (let j = 0; j <= rows; j++)
-		for (let i = 0; i < (j === 0 || j === rows ? 1 : columns); i++) {
-			const [theta, phi] = [(j / rows) * Math.PI, (i / columns) * Math.PI * 2];
-			const [x, y, z] = [
-				Math.sin(theta) * Math.cos(phi),
-				Math.cos(theta),
-				Math.sin(theta) * Math.sin(phi),
-			];
-			const big = Math.sin(2.3 * x + a) + Math.sin(2.9 * y + b) + Math.sin(2.6 * z + c);
-			const small = Math.sin(9 * x + b) * Math.sin(8 * y + c) * Math.sin(10 * z + a);
-			const r = 1 + 0.07 * big + 0.06 * small;
-			positions.push(x * r, y * r, z * r);
-			const shade = (0.72 + 0.09 * big + 0.2 * small) * math.randFloat(0.75, 1.1);
-			colors.push(shade, shade * math.randFloat(0.8, 1.2), shade * 0.9);
-		}
-	const bottom = positions.length / 3 - 1;
-	for (let i = 0; i < columns; i++) {
-		indices.push(0, ring(1, i + 1), ring(1, i), bottom, ring(rows - 1, i), ring(rows - 1, i + 1));
-		for (let j = 1; j < rows - 1; j++) {
-			const [p, q, s, t] = [ring(j, i), ring(j, i + 1), ring(j + 1, i), ring(j + 1, i + 1)];
-			indices.push(p, q, s, q, t, s);
-		}
-	}
-	return { positions, colors, indices, computeNormals: true };
+/** The glade in the demo's frame. */
+export interface Glade {
+	/** The middles of the birches' crowns, from which the leaves fall. */
+	readonly crowns: readonly (readonly [x: number, y: number, z: number])[];
+	readonly ready: Promise<void>;
+	update(eye: Vec3Like): void;
 }
 
-/**
- * Makes the glade, and returns the middles of the birches' crowns. `crown` is the top of the birch by
- * the fire, as x, height and z.
- */
-export function glade(
+/** Makes the glade. Its plants sway in `wind`. */
+export async function createGlade(
 	ctx: SketchContext,
-	crown: readonly [number, number, number],
-): (readonly [x: number, y: number, z: number])[] {
-	const { scene, geometry, materials, textures } = ctx;
-	const lumps = [lump(), lump(), lump()].map((arrays) => geometry.fromArrays(arrays));
-	// Grass with grain, strewn with fallen leaves that have darker midribs.
-	math.seed(7);
-	const data = grained(SIZE, SIZE, 0x3e4a26, 0.7);
-	for (let k = 0; k < 170; k++) {
-		const [x, y, color] = [math.randInt(0, SIZE), math.randInt(0, SIZE), FALLEN[k % 4] as number];
-		const [length, cos, sin] = [4 + (k % 5), Math.cos(k), Math.sin(k)];
-		for (let dy = -length; dy <= length; dy++)
-			for (let dx = -length; dx <= length; dx++) {
-				// Along the leaf and across it: a leaf is a little under half as wide as it is long.
-				const u = (dx * cos + dy * sin) / length;
-				const v = (dy * cos - dx * sin) / (length * 0.45);
-				if (u * u + v * v > 1) continue;
-				const shade = Math.abs(v) < 0.15 ? 0.7 : 1 - 0.25 * u * u;
-				const at = (((y + dy + SIZE) % SIZE) * SIZE + ((x + dx + SIZE) % SIZE)) * 4;
-				data.set([(color >> 16) * shade, ((color >> 8) & 255) * shade, (color & 255) * shade], at);
-			}
+	camera: PerspectiveCamera,
+	wind: Wind,
+): Promise<Glade> {
+	const sway = createSway(ctx, { wind, swayDistance: 40 });
+	const [scans, flora] = await Promise.all([
+		loadGardenScans(ctx),
+		loadFlora(ctx, sway, ['birch', 'beech', 'fern', 'autumn-clump', 'shrub'], { closeBark: true }),
+	]);
+	const terrain = createTerrain(ctx, {
+		size: 320,
+		height: ground,
+		resolution: 384,
+		splat: layers,
+		splatResolution: 1024,
+		maps: groundMaps(scans),
+		layers: [...GROUND_LAYERS],
+		variation: { scale: 9, brightness: 0.25 },
+		maxLevel: 5,
+		camera,
+	});
+	// The camera looks in from +x and +z, so that side stays open.
+	const open = (x: number, z: number) => smoothstep(x * 0.6 + z * 0.8, 1.5, 4.5);
+	const wood = { from: [-60, -60], to: [60, 60], ground } as const;
+	const trees = scatter({
+		...wood,
+		seed: 12,
+		tries: 900,
+		chance: (x, z) => 0.6 * smoothstep(Math.hypot(x, z), 6, 7.5) * (1 - open(x, z)),
+		size: [0.75, 1.25],
+		sink: 0.1,
+		room: 7,
+	});
+	const near: Stand[] = [
+		{ x: -3.6, y: -0.1, z: -3.6, yaw: 0.4, size: 0.72 },
+		{ x: -4.7, y: -0.1, z: -2.6, yaw: 2.6, size: 0.86 },
+		{ x: 1.9, y: -0.1, z: -5.6, yaw: 4.4, size: 0.95 },
+	];
+	const birches = [...near, ...trees.filter(({ shape }) => shape % 5 > 0)];
+	const beeches = trees.filter(({ shape }) => shape % 5 === 0);
+	const turned = ({ yaw }: Stand) => AUTUMN[Math.floor(yaw * 7) % 4] ?? AUTUMN[0];
+	const dark = ({ yaw }: Stand) =>
+		yaw > 3 ? ([1.9, 0.6, 0.35] as const) : ([2.4, 0.95, 0.4] as const);
+	for (const [name, stands, tint] of [
+		['birch', birches, turned],
+		['beech', beeches, dark],
+	] as const) {
+		const [bark, leaves] = flora.parts(name);
+		if (!bark || !leaves) throw new Error(`The ${name} needs its wood and its leaves`);
+		standPart(ctx, bark.part, stands, bark.material, true, true);
+		standPart(ctx, leaves.part, stands, leaves.material, true, tint);
 	}
-	const sampling = { colorSpace: 'srgb', wrap: 'repeat', mipmaps: true, anisotropy: 8 } as const;
-	const map = textures.fromData({ width: SIZE, height: SIZE, data, ...sampling });
-	scene.createMesh({
-		mesh: geometry.circle({ radius: 120, segments: 64 }),
-		material: materials.standard({
-			map,
-			roughness: 0.95,
-			doubleSided: true,
-			uvTransform: { repeat: [60, 60] },
+
+	const floor = { from: [-22, -22], to: [22, 14], ground } as const;
+	const away = (x: number, z: number, from: number) =>
+		smoothstep(Math.hypot(x, z), from, from + 1.2) * (1 - 0.8 * open(x, z));
+	flora.stand(
+		'fern',
+		scatter({
+			...floor,
+			seed: 4,
+			tries: 1000,
+			chance: (x, z) =>
+				0.55 * away(x, z, 3.2) * smoothstep(noise.fbm2(x * 0.2, z * 0.2, 3), -0.1, 0.1),
+			size: [0.35, 0.8],
+			room: 1.0,
 		}),
-		rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
-		receiveShadows: true,
-	});
-	const look = (color: string, roughness = 0.9, flatShading = false) =>
-		materials.standard({ color, roughness, flatShading });
-	const solid = { castShadows: true, receiveShadows: true };
-	// A ring of stones around leaning logs.
-	const pebble = geometry.sphere({ radius: 0.2, widthSegments: 10, heightSegments: 8 });
-	const stone = { mesh: pebble, material: look('#6b6660', 0.8), ...solid };
-	for (let k = 0; k < 11; k++) {
-		const [a, s] = [(k / 11) * Math.PI * 2, 0.8 + ((k * 7) % 11) * 0.04];
-		const position = [Math.cos(a) * 0.85, 0.06, Math.sin(a) * 0.85] as const;
-		scene.createMesh({ ...stone, position, scale: [s, 0.6 * s, s] });
-	}
-	const log = geometry.cylinder({ radiusTop: 0.09, radiusBottom: 0.09, height: 1.1 });
-	const wood = { mesh: log, material: look('#4a3424'), position: [0, 0.22, 0] as const, ...solid };
-	for (const t of [0.4, -0.5, 1.6]) {
-		scene.createMesh({ ...wood, rotation: [0.58 * Math.cos(t), 0, 0.58 * Math.sin(t), 0.81] });
-	}
-	// Birch bark: pale, with short dark streaks across the trunk.
-	const bark = grained(32, 128, 0xdcd6c8, 0.85);
-	for (let k = 0; k < 60; k++) {
-		const [x, y, length] = [math.randInt(0, 32), math.randInt(0, 127), math.randInt(3, 10)];
-		for (let dx = 0; dx < length; dx++) bark.set([42, 38, 34], (y * 32 + ((x + dx) % 32)) * 4);
-	}
-	const streaks = textures.fromData({ width: 32, height: 128, data: bark, ...sampling });
-	// Birches all round the glade's edge but on the camera's side, and layered firs further out.
-	const stem = geometry.cylinder({ radiusTop: 0.1, radiusBottom: 0.18, height: 1 });
-	const birch = materials.standard({
-		map: streaks,
-		roughness: 0.7,
-		uvTransform: { repeat: [1, 2] },
-	});
-	const trunk = { mesh: stem, material: birch, ...solid };
-	const crowns = ['#c0641c', '#c99a26', '#9c3d16', '#b8501a'].map((color) =>
-		materials.standard({ color, roughness: 0.85, vertexColors: true }),
+		{ tint: ({ yaw }) => (yaw > 2.4 ? [3.2, 0.95, 0.5] : [1.5, 0.95, 0.6]), reach: 28 },
 	);
-	const cone = geometry.cone({ radius: 1, height: 1, radialSegments: 12 });
-	const fir = { mesh: cone, material: look('#1e3a22', 0.9, true), ...solid };
-	const bole = { mesh: stem, material: wood.material, ...solid };
-	const birches: (readonly [number, number, number])[] = [];
-	for (let i = 0; i < 34; i++) {
-		const [a, r, height] = [
-			math.randFloat(1.75, 6.35),
-			math.randFloat(6.5, 14),
-			math.randFloat(3.4, 6),
-		];
-		const [x, h, z] = i === 0 ? crown : [Math.cos(a) * r, height, Math.sin(a) * r];
-		birches.push([x, h, z]);
-		scene.createMesh({ ...trunk, position: [x, h / 2, z], scale: [1, h, 1] });
-		for (let k = 0; k < 5; k++) {
-			const [c, s, size] = [Math.cos(k * 1.9 + i), Math.sin(k * 1.9 + i), 1.1 - k * 0.12];
-			const position = [x + c * 0.8, h + Math.sin(k * 2.7) * 0.5, z + s * 0.8] as const;
-			const [mesh, material] = [lumps[(i + k) % 3], crowns[(i * 3 + k) % 4]] as const;
-			const rotation = [0, Math.sin(i + k), 0, Math.cos(i + k)] as const;
-			const shape = { mesh, material, position, rotation, ...solid } as const;
-			scene.createMesh({ ...shape, scale: [size, size * 0.8, size] });
-		}
-		const [b, far, tall] = [
-			math.randFloat(1.9, 6.1),
-			math.randFloat(15, 28),
-			math.randFloat(5, 10),
-		];
-		const [fx, fz] = [Math.cos(b) * far, Math.sin(b) * far];
-		scene.createMesh({ ...bole, position: [fx, tall * 0.1, fz], scale: [1.4, tall * 0.2, 1.4] });
-		// Three tiers that narrow toward the top.
-		for (let k = 0; k < 3; k++) {
-			const width = tall * (0.34 - k * 0.08);
-			const position = [fx, tall * (0.36 + k * 0.2), fz] as const;
-			scene.createMesh({ ...fir, position, scale: [width, tall * 0.42, width] });
-		}
-	}
-	return birches;
+	flora.stand(
+		'autumn-clump',
+		scatter({
+			...floor,
+			seed: 9,
+			tries: 170,
+			chance: (x, z) => 0.5 * away(x, z, 4),
+			size: [0.5, 1.1],
+			sink: 0.05,
+			room: 2,
+		}),
+	);
+	flora.stand(
+		'shrub',
+		scatter({
+			...floor,
+			seed: 14,
+			tries: 220,
+			chance: (x, z) => 0.45 * away(x, z, 6),
+			size: [0.7, 1.4],
+			sink: 0.16,
+			room: 2,
+		}),
+		{ tint: () => [2.2, 0.8, 0.5] },
+	);
+
+	// The fire's ring of stones, its burning logs, and two trunks to sit on.
+	const stone = mossyStone(ctx, scans, { color: [0.13, 0.12, 0.11] });
+	const ring = Array.from({ length: 12 }, (_, k) => {
+		const a = (k / 12) * Math.PI * 2;
+		const size = 0.17 + ((k * 7) % 5) * 0.014;
+		return { x: Math.cos(a) * 0.86, y: 0.03, z: Math.sin(a) * 0.86, yaw: k * 2.1, size, shape: k };
+	});
+	const strewn = scatter({
+		...floor,
+		seed: 7,
+		tries: 100,
+		chance: (x, z) => 0.4 * away(x, z, 2.6),
+		size: [0.12, 0.55],
+		sink: 0.3,
+		room: 2.0,
+	});
+	standRocks(
+		ctx,
+		mossyStone(ctx, scans, { top: { scan: 'moss', color: [0, 0, 0], amount: 0 } }),
+		ring,
+	);
+	standRocks(ctx, stone, strewn);
+	const bark = mossyStone(ctx, scans, {
+		color: [0.085, 0.062, 0.045],
+		relief: 1.2,
+		hue: 0.2,
+		tile: 1.1,
+		top: { scan: 'moss', color: [0.06, 0.09, 0.018], amount: 0.6 },
+	});
+	const charred = mossyStone(ctx, scans, {
+		color: [0.022, 0.017, 0.014],
+		tile: 0.7,
+		relief: 1.6,
+		top: { scan: 'moss', color: [0, 0, 0], amount: 0 },
+	});
+	standWood(ctx, 'logs', bark, [
+		{ x: -2.1, y: 0.14, z: 0.9, yaw: 1.05, size: 3.1 },
+		{ x: 0.7, y: 0.13, z: -2.3, yaw: 0.2, size: 2.8 },
+	]);
+	standWood(
+		ctx,
+		'logs',
+		charred,
+		[0.4, 1.7, 2.9, 4.1, 5.3].map((yaw) => ({
+			x: -Math.cos(yaw) * 0.3,
+			y: 0.24,
+			z: Math.sin(yaw) * 0.3,
+			yaw,
+			size: 1,
+			lean: 0.5,
+		})),
+	);
+	standWood(
+		ctx,
+		'roots',
+		bark,
+		near.map((stand) => ({ ...stand, y: 0.02, size: stand.size * 0.6 })),
+	);
+	return {
+		crowns: birches
+			.filter(({ x, z }) => Math.hypot(x, z) < 15)
+			.map(({ x, y, z, size }) => [x, y + CROWN * size, z]),
+		ready: terrain.ready,
+		update(eye) {
+			terrain.update(eye);
+			wind.update();
+			sway.update();
+		},
+	};
 }

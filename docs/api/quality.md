@@ -236,7 +236,7 @@ Some textures never drop levels: those that the sketch made from images or data,
 - After the [texture memory](#texture-memory) budget drops mip levels or asks for them again.
 - After the geometry memory limit drops a mesh's finest level of detail, or brings one back.
 
-A step of the [budgets](#budgets-for-the-sketchs-own-systems) calls their `onScale` functions, not these handlers. Keep handlers cheap: they run when quality changes, not every frame. The [forest demo](https://github.com/null3d-engine/null3d/blob/main/examples/forest/sketch.ts) follows the events.
+A step of the [budgets](#budgets-for-the-sketchs-own-systems) calls their `onScale` functions, not these handlers. Keep handlers cheap: they run when quality changes, not every frame. The [instancing demo](https://github.com/null3d-engine/null3d/blob/main/examples/instances/sketch.ts) follows the events.
 
 ## Related pages
 

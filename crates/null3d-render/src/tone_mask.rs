@@ -21,8 +21,8 @@ const VISIBLE_BIAS: DepthBias = DepthBias {
     slope_bits: 0,
 };
 
-/// The key of the tone mask's pipeline for an object that draws with `pipeline`: the same vertices
-/// and skinning, into the mask, with the depth test and no depth write. A surface that the scene
+/// The key of the tone mask's pipeline for an object that draws with `pipeline`: the same vertices,
+/// skinning and morph targets, into the mask, with the depth test and no depth write. A surface that the scene
 /// passes draw without a depth test is the one that shows, so the mask marks it without one too. It
 /// keeps no other permutation bit, since the mask's template reads the instance as the mesh
 /// templates do.
@@ -32,7 +32,10 @@ pub(crate) const fn tone_key(pipeline: DrawKey) -> DrawKey {
     DrawKey {
         template: template::TONE_MASK,
         permutation: pipeline.permutation
-            & (permutation::SKIN | permutation::INSTANCE_INDEX | permutation::CARDS),
+            & (permutation::SKIN
+                | permutation::MORPH
+                | permutation::INSTANCE_INDEX
+                | permutation::CARDS),
         vertex_format: pipeline.vertex_format,
         state: state_flags::CULL_NONE | state_flags::NO_DEPTH_WRITE | lines | test,
         bias: VISIBLE_BIAS,

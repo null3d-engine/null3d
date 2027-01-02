@@ -407,6 +407,16 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: { min: 0, max: 64, whole: true },
 	},
+	// The share of the render size that the volumetric clouds' history targets and passes take: 1
+	// draws them at the render size, and 0.5 at half each way. A smaller target costs less to march
+	// and keep, and the sky scales the clouds back up to the picture. The environment maps' cloud
+	// steps keep their own size, as the flat layer does. A change makes the histories' textures
+	// again.
+	cloudResolution: {
+		presets: [1, 1, 1, 1],
+		changes: 'live',
+		values: [0.5, 1],
+	},
 	// Software occlusion culling on WebGL2: the job workers draw the objects marked as blockers
 	// into a small depth buffer, and hide what lies wholly behind them. Off on every preset: on
 	// phones and tablets it cost the job workers several times what it saved in drawing (D-22). A
@@ -869,6 +879,13 @@ export interface QualitySettings {
 	 * 16 steps, and draws them only from a start above 0, because it picks its tier's shaders then.
 	 */
 	cloudSteps: number;
+	/**
+	 * The share of the render size that the volumetric clouds' history targets and passes take:
+	 * 1 draws them at the render size, and 0.5 at half each way. A smaller target costs less to
+	 * march and to keep, and the sky scales the clouds back up to the picture. It changes during
+	 * play.
+	 */
+	cloudResolution: number;
 	/**
 	 * Whether the frame-budget governor runs. When frames take too long, it lowers the settings one
 	 * step at a time: a sketch's budget and the render scale in turn, a budget's step first, so a
