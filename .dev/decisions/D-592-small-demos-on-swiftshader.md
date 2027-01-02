@@ -44,7 +44,7 @@ and the anisotropy cap, and lowers contact shadows to four steps on WebGL2 and n
 | `relief` | `preset=low`, `choice=parallax:On` | The displaced hills and boulders, the brick wall's parallax relief (the demo's own `?choice=parallax:On` turns parallax on past Low's preset), its surface masks and the bump-mapped caps. Low drops ambient occlusion |
 | `particles` | `preset=low` | The flame, the lit smoke, the embers with their lights, the fireflies and the leaves. Low turns soft particles off, so the smoke meets the ground without the depth fade |
 | `character` | `preset=low` | The Knight's blended walk, the sword swing, the snow cover, the boot prints and the capsule shadow. Low turns ambient occlusion off, which the capsule shadow does not need |
-| `walk-and-fly` | `preset=low` | The controls, the temple, the braziers and the embers' lights. Low turns volumetric fog and point light shadows off, so the lit fog and the brazier shadows draw at High and Ultra on the real GPU alone |
+| `walk-and-fly` | `preset=low` | The controls, the temple, the braziers and the embers' lights, and the olive trees, cypresses and holm oaks within 50 m of the camera, with the rocks, in a cutoff with no fade band. Low leaves out the juniper, the moss cushions and the ferns, which draw above Low. Low turns volumetric fog and point light shadows off, so the lit fog and the brazier shadows draw at High and Ultra on the real GPU alone |
 | `morph-flowers` | `preset=low` | The tulips' morph targets, each weight and the light through the petals. Low's preset changes do not touch them |
 | `sound` | `preset=low` | The sound, the rain streaks, the wet moor and the wet standing stones. Low's preset changes do not touch them |
 | `vegetation-wind` | `preset=low` | Every plant, the wind, the gusts and the grass backlight. Low draws fewer grass blades at the preset's share and drops ambient occlusion |
@@ -76,6 +76,44 @@ no lighter preset keep their High picture on SwiftShader.
 - The other demos' SwiftShader times have no recorded figure here. CI records each test's time in
   `tests/shard-times.json`, and `bun run test:browser-times --write --add --run <id>` writes them
   from a run.
+
+### The walk-and-fly demo's Low scenery
+
+The walk-and-fly demo's interaction test (`tests/image/demo-interaction.spec.ts`) drives the demo at
+Low on SwiftShader and waits on sketch time. Its last wait asks for 1.5 s of sketch time. That is
+six frames at the 0.25 s step cap, inside one wait of 60 s.
+
+With the full scenery, the demo drew 227 trees, 203 rocks, 296 junipers, 74 moss cushions and 12
+ferns. Of the trees, 211 stand within 120 m of the camera's place in the held picture. The rocks
+and the juniper drew within that distance.
+
+On an M3 Max's SwiftShader a frame took 0.55 to 0.65 s. Main's demo took 0.08 s a frame. The page
+started in 42.5 to 46.5 s, where main's started in 16.6 s.
+
+The failure values and test totals imply a frame of about 10 to 12 s when flying on a slow CI
+runner. This is inferred, not timed. The six frames then pass the 60 s wait, and the test failed in
+two of five runs.
+
+`tests/shard-times.json` records the interaction test at 46 s on main. On the branch its three
+passing runs took 110.4 s, 207.3 s and 222 s. Its two failing runs took 266.9 s and 269.3 s.
+
+The demo now draws the same plants on every preset, and Low decides how many draw, as D-591's rule
+asks. The juniper, the moss cushions and the ferns draw above Low only. The trees and rocks draw
+within 50 m of the camera at Low. High and the presets above Low draw every plant as before.
+
+Every Low draws the reduced scene, on SwiftShader, on a phone and for a visitor who picks Low. The
+phone's Low look, start and frame rate are not measured.
+
+The 50 m cutoff has no fade band at Low, because `lodFade` is off there. A tree leaves and returns
+abruptly as the camera moves or flies. The hidden plants still load and are placed at Low, so
+their share of the start is still paid.
+
+On the same M3 Max's SwiftShader, at this change's commit, the test's frames took 0.21 to 0.30 s
+and the page started in 30.6 s. The Low picture moves 1.47 per cent of its pixels, the far trees
+and the undergrowth. That picture is the held frame inside the temple, not a view from fly height.
+
+The real-GPU references on WebGPU, WebGL2 and compatibility mode stay byte-identical. The three
+SwiftShader references of `demo-walk-and-fly` are redrawn by CI's next run.
 
 ### The hero shadow's three SwiftShader pictures
 
@@ -120,9 +158,9 @@ and the devices keep the High picture, and the SwiftShader pictures are owed to 
 
 ## Consequences
 
-- CI's next drawn run draws the SwiftShader references of these demos at their lighter presets, and
-  its browser jobs record their times. Refresh the times with
-  `bun run test:browser-times --write --add --run <id>`, and accept the pictures with
+- CI's next drawn run draws the SwiftShader references of these demos at their lighter presets,
+  `demo-walk-and-fly`'s three among them, and its browser jobs record their times. Refresh the
+  times with `bun run test:browser-times --write --add --run <id>`, and accept the pictures with
   `bun run images:review --ci <run> --accept <demo>`. The real-GPU references keep the High look.
 - Each demo's real-GPU reference changes only through the technique pass of D-591.
 - A demo added to the list later needs its own section here or a record of its own, as D-88 asks.

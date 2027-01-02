@@ -1,8 +1,15 @@
 // The ruined temple of the first-person demo, at the edge of a dry wood. Its steps, its floor and its
 // walls wear scanned stone, worn round at the edges and patched with moss. Fluted columns stand in
-// two rows, some of them broken, with their drums on the floor. Olive trees and cypresses stand
-// round it, and shrubs and grass grow in the cracks.
-import { type MeshArrays, math, type PerspectiveCamera, type SketchContext } from '@null3d/engine';
+// two rows, some of them broken, with their drums on the floor. Olive trees, cypresses and holm oaks
+// stand round it, and shrubs and grass grow in the cracks; at Low the trees and rocks within 50 m
+// of the camera draw alone.
+import {
+	type InstanceBatch,
+	type MeshArrays,
+	math,
+	type PerspectiveCamera,
+	type SketchContext,
+} from '@null3d/engine';
 import { createWind } from '@null3d/wind';
 import { Builder } from '../lib/builder';
 import { loadFlora } from '../lib/flora';
@@ -21,6 +28,8 @@ export const BRAZIERS = [
 	[-1.7, 5],
 	[1.7, 5],
 ] as const;
+/** The distance within which Low draws the trees and rocks, in meters. */
+const LOW_REACH = 50;
 const noise = new Noise(31);
 
 /** A block whose edges are worn: each corner steps back by its own amount. */
@@ -99,7 +108,7 @@ function shaft(height: number, broken: boolean, seed: number): MeshArrays {
 
 /** Builds the temple and what grows round it. Gives the step of the plants in the wind. */
 export async function createTemple(ctx: SketchContext, camera: PerspectiveCamera) {
-	const { scene, geometry, materials } = ctx;
+	const { scene, geometry, materials, quality } = ctx;
 	const wind = createWind(ctx, { camera, box: 60, air: { speed: 1.6 } });
 	const sway = createSway(ctx, { wind, swayDistance: 50 });
 	const [town, garden, flora] = await Promise.all([
@@ -225,12 +234,12 @@ export async function createTemple(ctx: SketchContext, camera: PerspectiveCamera
 		room: 7,
 	});
 	const kinds = ['olive', 'cypress', 'holm-oak', 'cypress'] as const;
-	for (const name of ['olive', 'cypress', 'holm-oak'] as const)
-		flora.stand(
-			name,
-			trees.filter(({ shape }) => kinds[shape % 4] === name),
-		);
-	standRocks(
+	const treesOf = (name: (typeof kinds)[number]) =>
+		trees.filter(({ shape }) => kinds[shape % 4] === name);
+	const olive = flora.stand('olive', treesOf('olive'));
+	const cypress = flora.stand('cypress', treesOf('cypress'));
+	const holmOak = flora.stand('holm-oak', treesOf('holm-oak'));
+	const rocks = standRocks(
 		ctx,
 		mossyStone(ctx, garden, { color: [0.26, 0.22, 0.165], hue: 0.3 }),
 		scatter({
@@ -242,9 +251,8 @@ export async function createTemple(ctx: SketchContext, camera: PerspectiveCamera
 			sink: 0.3,
 			room: 2,
 		}),
-		{ reach: 120 },
 	);
-	flora.stand(
+	const juniper = flora.stand(
 		'juniper',
 		scatter({
 			...lie,
@@ -255,12 +263,11 @@ export async function createTemple(ctx: SketchContext, camera: PerspectiveCamera
 			sink: 0.08,
 			room: 2.6,
 		}),
-		{ reach: 120 },
 	);
 	// Moss in cushions, and ferns, where the floor meets the bases and in the corners.
 	const inside = { from: [-5.2, -12], to: [5.2, 12.2], ground: () => FLOOR - 0.01 } as const;
 	const beside = (x: number) => math.smoothstep(Math.abs(x), 2.6, 3.2);
-	flora.stand(
+	const mossBeds = flora.stand(
 		'moss-cushion',
 		scatter({
 			...inside,
@@ -272,7 +279,7 @@ export async function createTemple(ctx: SketchContext, camera: PerspectiveCamera
 			room: 0.5,
 		}),
 	);
-	flora.stand(
+	const ferns = flora.stand(
 		'fern',
 		scatter({
 			...inside,
@@ -283,6 +290,28 @@ export async function createTemple(ctx: SketchContext, camera: PerspectiveCamera
 			room: 0.6,
 		}),
 	);
+	// At every preset the same plants stand, and the preset decides how many draw. Low draws the
+	// trees and rocks within 50 m of the camera and leaves the undergrowth out, so a phone or a
+	// software GPU keeps its frames and its start short. Low draws no fade band at the cutoff, so a
+	// tree leaves and returns abruptly as the camera moves. A preset change during play shows or
+	// hides the plants again.
+	const ranged: [readonly InstanceBatch[], number][] = [
+		[olive, Number.POSITIVE_INFINITY],
+		[cypress, Number.POSITIVE_INFINITY],
+		[holmOak, Number.POSITIVE_INFINITY],
+		[rocks, 120],
+		[juniper, 120],
+	];
+	// The juniper is undergrowth: Low hides it, and above Low it draws within 120 m like the rocks.
+	const undergrowth = [...juniper, ...mossBeds, ...ferns];
+	const fit = () => {
+		const low = quality.preset === 'low';
+		for (const [batches, far] of ranged)
+			for (const batch of batches) batch.setDrawRange(0, low ? LOW_REACH : far);
+		for (const batch of undergrowth) batch.setActiveCount(low ? 0 : batch.count);
+	};
+	fit();
+	quality.onChange(fit);
 
 	// The braziers: a bronze bowl on a stem, with coals in it.
 	const bronze = materials.standard({ color: '#6b4a2a', metalness: 1, roughness: 0.38 });
