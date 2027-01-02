@@ -103,6 +103,11 @@ describe('partsWithout', () => {
 		expect([...partsWithout(PARTS.join())]).toEqual([...PARTS]);
 	});
 
+	it('accepts the effects of parts.ts beside the parts', () => {
+		expect([...partsWithout('ao')]).toEqual([]);
+		expect([...partsWithout('town,ao,sky-fog')]).toEqual(['town']);
+	});
+
 	it('refuses a word that names no part', () => {
 		expect(() => partsWithout('town,tree')).toThrow('no part "tree"');
 	});

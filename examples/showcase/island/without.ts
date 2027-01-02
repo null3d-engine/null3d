@@ -1,5 +1,6 @@
 // The parts of the scene that a cost run leaves out, by the address's `?without=`.
 import type { InstanceBatch, Mesh, SketchContext } from '@null3d/engine';
+import { PARTS as EFFECT_WORDS } from './parts';
 
 /**
  * The parts that `?without=` takes, with commas between them:
@@ -11,7 +12,9 @@ import type { InstanceBatch, Mesh, SketchContext } from '@null3d/engine';
  *   pools' water and the cloth. The people and the vehicles stay.
  * - `sea`: the sea with its mirror, the surf and the foam.
  *
- * The land and the sky always draw.
+ * The effects of `parts.ts` (`ao`, `sky-fog` and the rest) are also accepted, and leave out their
+ * own effect alone as the Creek's do; they are not parts of the scene. The land and the sky always
+ * draw.
  */
 export const PARTS = ['trees', 'scrub', 'grass', 'town', 'sea'] as const;
 export type Part = (typeof PARTS)[number];
@@ -21,8 +24,11 @@ export function partsWithout(words: string | null): ReadonlySet<Part> {
 	const out = new Set<Part>();
 	for (const word of (words ?? '').split(',').filter(Boolean)) {
 		const part = PARTS.find((name) => name === word);
-		if (!part) throw new Error(`island: ?without= has no part "${word}". Use ${PARTS.join(', ')}.`);
-		out.add(part);
+		if (part) out.add(part);
+		else if (!EFFECT_WORDS.some((name) => name === word))
+			throw new Error(
+				`island: ?without= has no part "${word}". Use ${PARTS.join(', ')} or ${EFFECT_WORDS.join(', ')}.`,
+			);
 	}
 	return out;
 }
