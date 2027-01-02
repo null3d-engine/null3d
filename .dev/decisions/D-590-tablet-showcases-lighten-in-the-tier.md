@@ -58,7 +58,19 @@ their town's code-built forms in clusters of 64 rows, each visible cluster drawi
 its mesh whatever the number of rows; at a 1-row form such as the square's fountain, 63 of the 64
 instances draw nothing. The next build lists a one-row static batch by its row, draws the Creek's
 water mirror as the sky alone and stands every other tree of each kind, and leaves the Island's
-wall-top loose stones out at a tier start (decision 10). Its tablet figures are owed.
+wall-top loose stones out at a tier start (decision 10).
+
+The plan run at `f8a2a31f72` (run 20270102-110748) had every page settle with no GPU loss and
+within its memory limit. Both WebGPU pages passed: Creek at 9.84 frames a second and 125.4 MiB, the
+Island at 5.01 and 322.7 MiB (0.01 over its floor, within noise). Both WebGL2 pages still missed:
+Creek 6.01 against 8 and the Island 4.05 against 5. The WebGL2 triangle cuts were large (Creek
+1,346,069 to 686,934, the Island 2,723,756 to 1,699,231) and the rates rose only 5.12 to 6.01 and
+3.94 to 4.05, so a counted triangle is not the WebGL2 cost. The tablet's own thread figures say
+where the time is not: the sketch worker took 16.7 ms a frame on the Creek and 36.3 ms on the
+Island (its cull 8.7 and 28.8 ms), and the render worker's replay 3.4 and 6.8 ms (its p95 317 ms
+on the Island as it waits on the GPU). The frame intervals are 161 and 234 ms, and the GPU finish
+latency reads 316 and 473 ms, so both WebGL2 pages wait on the GPU. Its next cuts are measured next
+(decision 11).
 
 Summary: after the first AAA look and the second pass, the Adreno 619 refused the water add-on's
 WebGPU pipeline with E1307 on the Creek and the Island alike, and both scenes drew far under their
@@ -105,7 +117,8 @@ BrowserStack Automate, running the `small-tablet` plan. The record files are in
 `ef854a534e`, `20270101-150019` at `fef9ff5f6c`, `20270101-152149` at `cfbc0f3da6` and
 `20270101-155331` at `c08ea58c16`, `20270101-170234` at `207ab4f6d2`, `20270101-175108` at `4312317f02`, `20270101-182716` at
 `f39465275f`, `20270101-193400` and `20270101-194630` at `c5ef7ed286`, `20270101-201131` at
-`f7d17067ca`, `20270102-035730` at `b01f6c5041` and `20270102-062046` at `9cb9752d2c`. The cost and diagnostic pages quoted in this record (runs
+`f7d17067ca`, `20270102-035730` at `b01f6c5041`, `20270102-062046` at `9cb9752d2c` and
+`20270102-110748` at `f8a2a31f72`. The cost and diagnostic pages quoted in this record (runs
 135955, 140147, 140349 and 140601 at `00770dee13`; 181247 at `4312317f02`; 183921, 184125 and
 184332 at `94507f0285`) were single-page cost sessions with no record files; their figures come
 from the run folders.
@@ -126,6 +139,7 @@ from the run folders.
 | `f7d17067ca` (candidate cuts reverted; plain-tier fixes, scans not loaded) | no E1307, 5.89 fps, scene settled 34.5 s after its first frame, 133.5 MiB (76.0 textures, 57.5 buffers) | no E1307, 3.70 fps, scene settled 24.8 s after its first frame, 142.5 MiB | no E1307, 2.80 fps, scene settled 6.7 s after its first frame, 354.9 MiB (156.8 textures, 198.1 buffers), 168 pipelines, first frame 153.1 s | no E1307, 2.63 fps, scene settled 35.5 s after its first frame, 388.5 MiB (197.5 textures, 191.0 buffers), 86 pipelines |
 | `b01f6c5041` (coarser tier detail: engine settings deep, tier planting, tier-start detail) | no E1307, **pass**, 8.36 fps, 127.3 MiB, 557,611 triangles, 419 draws, first frame 29.4 s, settled 31.4 s | no E1307, 4.95 fps, 138.0 MiB, 1,659,310 triangles, 149 draws | no E1307, 3.39 fps, 310.0 MiB, 1,143,439 triangles, 1,166 draws, 168 pipelines, first frame 141.7 s | no E1307, 2.60 fps, 362.3 MiB, 2,492,177 triangles, 837 draws |
 | `9cb9752d2c` (tier lip walls, sea mirror and cliff rock) | no E1307, **pass**, 8.70 fps, 126.1 MiB, 562,324 triangles, 436.5 draws, first frame 30.3 s, settled 34.3 s | no E1307, 5.12 fps, 138.5 MiB, 1,346,069 triangles, 171 draws, first frame 25.8 s, settled 24.0 s | no E1307, 4.90 fps, 325.4 MiB, 995,463 triangles, 1,225.5 draws, 168 pipelines, first frame 151.8 s, GPU 187.2 ms | no E1307, 3.94 fps, 366.6 MiB, 2,723,756 triangles, 832 draws, first frame 83.7 s, settled 46.5 s |
+| `f8a2a31f72` (one-row WebGL2 row listing, cliff error divided, tier mirror, trees and stones cuts) | no E1307, **pass**, 9.84 fps, 125.4 MiB, 417,713 triangles, 400 draws, GPU 82.4 ms (prepass 48.2, later 28.2), first frame 29.9 s, settled 32.6 s | no E1307, 6.01 fps, 137.8 MiB, 686,934 triangles, 143 draws, render scale 0.38, first frame 25.3 s, settled 23.4 s | no E1307, **pass**, 5.01 fps, 322.7 MiB, 1,106,775 triangles, 1,216.5 draws, GPU 184.5 ms (prepass 111.1, later 50.7), first frame 148.3 s, settled 6.0 s | no E1307, 4.05 fps, 366.2 MiB, 1,699,231.5 triangles, 840 draws, first frame 82.6 s, settled 46.4 s |
 
 The `f17592adbd` and `fa249e0323` WebGL2 pages ran after the WebGPU refusals in the same browser
 session, and the session lost the GPU once, so their rates do not stand as clean measurements.
@@ -307,7 +321,7 @@ Island held 414.4 MiB at the refusal in its own session at `f17592adbd`, more th
 held when the pipeline built at `3f2ddf2ed9`.
 
 How the data was produced: the thirteen builds ran the `small-tablet` plan through BrowserStack
-Automate on the tablet (seventeen runs, the last at `9cb9752d2c` run 20270102-062046), and eight
+Automate on the tablet (eighteen runs, the last at `f8a2a31f72` run 20270102-110748), and eight
 diagnostic pages ran on the same tablet: four Creek WebGPU cost pages at `00770dee13`, three at
 `94507f0285` and the Island prepass page `20270101-181247` at `4312317f02`. The shader sizes come from `compileMaterial` of the Vite shader
 compiler on this computer. The buffer capture and the prepass and pipeline measurements on a
@@ -558,8 +572,10 @@ Rejected:
 - The wasm size check after the merge of main `e2cc352657` passes with its raised budgets: the
   threaded WebGPU core is 582.7 KB Brotli of 584 KB, the threaded WebGL2 core 568.5 of 569, the
   single WebGPU core 582.1 of 584 and the single WebGL2 core 567.8 of 569.
-- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus, and a run of the further
-  tier-start cuts and the WebGL2 culling fix above. At `9cb9752d2c` (run 20270102-062046) every
+- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus. At `f8a2a31f72` (run
+  20270102-110748) every page settled without a GPU loss and within its memory limit, both WebGPU
+  pages passed (Creek 9.84 fps and 125.4 MiB; Island 5.01 and 322.7), and both WebGL2 pages missed
+  (Creek 6.01 against 8, the Island 4.05 against 5). At `9cb9752d2c` (run 20270102-062046) every
   page settled without a GPU loss and within its memory limit, the Creek passed on WebGPU at 8.70
   fps and 126.1 MiB, and the Creek WebGL2 page drew 5.12 fps and the Island 4.90 and 3.94 against
   8 and 5. At `b01f6c5041` (run 20270102-035730) every page settled without a GPU
