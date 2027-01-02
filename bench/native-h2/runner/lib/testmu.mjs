@@ -115,6 +115,9 @@ export function testMuCapabilities(phone, appUrl, names, { region, launch } = {}
 	};
 }
 
+/** The maker, the GPU and the driver. A maker's name can end with a comma and its legal form. */
+const GLES_PARTS = /^(.+?(?:, (?:Ltd|Inc|LLC)\b\.?)?), (.+?), (OpenGL ES.*?)\s*$/;
+
 /** The GPU of an open phone with its driver, as the system names it, or null when it names none. */
 export async function gpuOf(client, session) {
 	const answer = await client
@@ -123,8 +126,8 @@ export async function gpuOf(client, session) {
 	const text = typeof answer === 'string' ? answer : JSON.stringify(answer);
 	const gles = /GLES: ([^\n]+)/.exec(text)?.[1];
 	if (!gles) return null;
-	const [vendor, renderer, ...driver] = gles.split(',').map((part) => part.trim());
-	return { vendor, renderer, driver: driver.join(', ') };
+	const [, vendor, renderer, driver] = GLES_PARTS.exec(gles) ?? [null, '', gles.trim(), ''];
+	return { vendor, renderer, driver };
 }
 
 /** The bytes of every file in a zip archive, in the order of its list. */

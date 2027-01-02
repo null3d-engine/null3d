@@ -650,6 +650,28 @@ describe('a phone that floods its log', () => {
 	});
 });
 
+test.each([
+	[
+		'Samsung Electronics Co., Ltd., ANGLE (Samsung Xclipse 940) on Vulkan 1.3.231, OpenGL ES 3.2 ANGLE git hash: 131b',
+		['Samsung Electronics Co., Ltd.', 'ANGLE (Samsung Xclipse 940) on Vulkan 1.3.231'],
+		'Xclipse 940',
+	],
+	[
+		'Qualcomm, Adreno (TM) 660, OpenGL ES 3.2 V@0530.0 (GIT@45aa, Iccd, 1631)',
+		['Qualcomm', 'Adreno (TM) 660'],
+		'Adreno 660',
+	],
+])('the GPU is read from the system line %#', async (line, [vendor, renderer], gpu) => {
+	const { service } = fakeService({
+		[`POST /session/${ID}/execute/sync`]: ({ body }) =>
+			value((body as { script: string }).script === 'lambda-adb' ? `GLES: ${line}\n` : DEVICE),
+	});
+	const session = await service.open('lt://APP1', PHONE, NAMES);
+	const facts = await session.facts();
+	expect(facts.gpu).toMatchObject({ vendor, renderer });
+	expect(wrongPhone({ ...PHONE, brand: 'Motorola', gpu }, facts)).toEqual([]);
+});
+
 test('the GPU that the phone names must fit the table and the engine in each run', () => {
 	const phone = { ...PHONE, brand: 'Motorola', gpu: 'PowerVR BXM-8-256' };
 	const facts = (renderer: string) => ({ ...DEVICE, gpu: { renderer } });
