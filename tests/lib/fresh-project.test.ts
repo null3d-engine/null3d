@@ -14,6 +14,7 @@ import {
 	packedIn,
 	planOf,
 	SHADERS_FROM_SOURCE_ENV,
+	sitePageState,
 } from '../fresh-project.ts';
 
 const MADE: string[] = [];
@@ -59,6 +60,40 @@ describe('the runs of the fresh-project test', () => {
 		expect(packedIn(folder)).toEqual([
 			{ ...pkg, tarball: join(folder, 'null3d-engine-1.2.3.tgz') },
 		]);
+	});
+});
+
+describe('sitePageState', () => {
+	/** A page whose start ends with `state`, or never ends. It records the limits it is given. */
+	function pageThat(state?: string) {
+		const limits: unknown[] = [];
+		const page = {
+			goto: async (_url: string, options?: { timeout?: number }) => {
+				limits.push(options?.timeout);
+				return null;
+			},
+			waitForFunction: (_check: unknown, _arg: unknown, options?: { timeout?: number }) => {
+				limits.push(options?.timeout);
+				return state === undefined
+					? new Promise(() => {})
+					: Promise.resolve({ jsonValue: async () => state });
+			},
+		} as unknown as Parameters<typeof sitePageState>[0];
+		return { page, limits };
+	}
+
+	it('tells how the page started', async () => {
+		const { page } = pageThat('running');
+		expect(await sitePageState(page, 'http://site/', 'demo=a', [])).toBe('running');
+	});
+
+	it('names the page that is late, and no shorter limit of Playwright ends the wait', async () => {
+		const { page, limits } = pageThat();
+		const late = sitePageState(page, 'http://site/', 'compare=factory', ['a lost device'], 20);
+		await expect(late).rejects.toThrow(
+			/page \?compare=factory neither started nor failed within 0\.02 s; .*a lost device/,
+		);
+		expect(limits).toEqual([0, 0]);
 	});
 });
 
