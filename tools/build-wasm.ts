@@ -319,14 +319,6 @@ const CORE_CARGO_ARGS = [
 	'profile.release.opt-level=2',
 ];
 
-/**
- * wasm-opt's options of a core that ships. By default, wasm-opt moves each function with a single
- * caller into that caller, however large it is, and the long functions that result compress badly.
- * The limit keeps the large ones apart, which makes each core about 10 KB smaller after Brotli. The
- * small ones still move, because a frame calls some of them many times (D-510).
- */
-export const CORE_WASM_OPT_ARGS = ['-O3', '--one-caller-inline-max-function-size=100'];
-
 interface Variant {
 	name: (typeof CORE_BUILDS)[number];
 	rustflags: string;
@@ -870,7 +862,6 @@ export function variantKey(
 			`cargoArgs=${CORE_CARGO_ARGS.join(' ')}`,
 			`paths=${CORE_PATHS.join(' ')}`,
 			`quietPanic=${QUIET_PANIC}`,
-			`wasmOptArgs=${CORE_WASM_OPT_ARGS.join(' ')}`,
 			`wasmOptFeatures=${variant.wasmOptFeatures.join(' ')}`,
 			`keepNames=${keepNames ? '1' : '0'}`,
 			'target=wasm32-unknown-unknown',
@@ -1101,7 +1092,7 @@ async function buildVariant(
 		const wasm = join(staged, coreFile(path));
 		const work = log
 			.run(join(root, 'node_modules/.bin/wasm-opt'), [
-				...CORE_WASM_OPT_ARGS,
+				'-O3',
 				// wasm-opt drops the name section unless it keeps debug information.
 				...(keepNames ? ['--debuginfo'] : []),
 				...variant.wasmOptFeatures,
