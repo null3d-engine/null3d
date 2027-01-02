@@ -8,7 +8,6 @@ import {
 	memoryResetText,
 	mergedSummary,
 	noFramesTodo,
-	type PagesLeft,
 	refreshProblem,
 	refreshText,
 	summaryLine,
@@ -304,24 +303,18 @@ describe('the refresh rate guard', () => {
 describe('the pages that a cloud browser had no memory left for', () => {
 	const pages = (count: number) =>
 		Array.from({ length: count }, (_, i) => ({ id: `page-${i}` }) as PlanItem<Check>);
-	/** A new session that leaves this many pages, or none, and the failures it counts. */
-	const session = (left: number, failures: number) => ({
-		failures,
-		left: new Map<string, PagesLeft>(
-			left > 0 ? [['tmiphone17-safari', { items: pages(left), failed: 3 }]] : [],
-		),
+	/** A new session that leaves this many pages, or none. */
+	const session = (left: number) => ({
+		left: new Map(left > 0 ? [['tmiphone17-safari', pages(left)]] : []),
 	});
 	const finish = async (sessions: ReturnType<typeof session>[]) => {
 		const asked: number[] = [];
-		const result = await finishInNewSessions(
-			'tmiphone17-safari',
-			{ items: pages(12), failed: 3 },
-			async (items) => {
-				asked.push(items.length);
-				return sessions[asked.length - 1] as ReturnType<typeof session>;
-			},
-		);
-		return { asked, failures: result.failures, outcomes: result.outcomes.length };
+		const outcomes = await finishInNewSessions('tmiphone17-safari', pages(12), async (items) => {
+			asked.push(items.length);
+			return sessions[asked.length - 1] as ReturnType<typeof session>;
+		});
+		expect(outcomes).toHaveLength(asked.length);
+		return asked;
 	};
 
 	it('are those with no result and those that failed for lack of memory', () => {
@@ -337,30 +330,28 @@ describe('the pages that a cloud browser had no memory left for', () => {
 	});
 
 	it('run in one new session after another until none is left', async () => {
-		// The last session has one failure of its own, and the three for lack of memory are gone.
-		expect(await finish([session(5, 3), session(0, 1)])).toEqual({
-			asked: [12, 5],
-			failures: -2,
-			outcomes: 2,
-		});
+		expect(await finish([session(5), session(0)])).toEqual([12, 5]);
 	});
 
-	it('stop when a new session gets no further, and stay failed', async () => {
-		expect(await finish([session(5, 3), session(5, 3)])).toEqual({
-			asked: [12, 5],
-			failures: 0,
-			outcomes: 2,
-		});
+	it('stop when a new session gets no further', async () => {
+		expect(await finish([session(5), session(5)])).toEqual([12, 5]);
 	});
 });
 
 describe("a runner's result over several runs", () => {
-	const summary = (passed: string[], failed: string[], notRun = 0) => ({
+	const summary = (
+		passed: string[],
+		failed: string[],
+		notRun = 0,
+		skipped: string[] = [],
+		pageless = 0,
+	) => ({
 		pass: passed.length,
-		skip: 0,
-		fail: failed.length,
+		skip: skipped.length,
+		fail: failed.length + pageless,
 		passed,
 		failed,
+		skipped,
 		...(notRun > 0 && { notRun }),
 	});
 
@@ -371,6 +362,16 @@ describe("a runner's result over several runs", () => {
 			summary(['e'], []),
 		]);
 		expect(merged).toEqual(summary(['a', 'b', 'd', 'e'], ['c']));
+	});
+
+	it('counts a page that two runs skipped once, and still shows one that never ran', () => {
+		const merged = mergedSummary([summary(['a'], ['b'], 2, ['c']), summary(['b'], [], 0, ['c'])]);
+		expect(merged).toEqual(summary(['a', 'b'], [], 2, ['c']));
+	});
+
+	it('keeps a failure that belongs to no page, as a runner page that never started', () => {
+		const merged = mergedSummary([summary(['a'], ['b']), summary([], [], 0, [], 1)]);
+		expect(merged).toEqual(summary(['a'], ['b'], 0, [], 1));
 	});
 
 	it('counts the pages that no run reached', () => {

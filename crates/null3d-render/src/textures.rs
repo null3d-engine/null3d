@@ -864,6 +864,9 @@ pub struct TextureStore {
     unbudgeted: bool,
     /// True when the device takes compressed texels only in whole layers of a level.
     whole_compressed_layers: bool,
+    /// The texture whose whole layer did not fit in what the last frame's other uploads left of the
+    /// budget. Its layer goes up in the next frame, whatever goes up before it.
+    waited: Handle,
     /// True while the store keeps each texture's texels after its upload, so a new GPU device
     /// uploads them again (D-164). Off, the store frees them once no list can read them, which
     /// saves the memory of one more copy of each image.
@@ -917,6 +920,7 @@ impl TextureStore {
             budget: DEFAULT_UPLOAD_BUDGET,
             unbudgeted: false,
             whole_compressed_layers: false,
+            waited: Handle::NONE,
             keep_copies: false,
             hold_full_chains: false,
             apart: false,
@@ -2267,7 +2271,7 @@ impl TextureStore {
     }
 
     /// Uploads compressed texels in whole layers of a level (`whole`), for a device that refuses a
-    /// part of one. A layer larger than the budget then goes up alone in its frame.
+    /// part of one. A frame can then pass its budget by one layer.
     pub fn set_whole_compressed_layers(&mut self, whole: bool) {
         self.whole_compressed_layers = whole;
     }
@@ -2756,7 +2760,9 @@ impl TextureStore {
     /// Uploads waiting texels in the queue's order, by residency group and then in the order the
     /// textures got them, until the frame's budget is spent: a band of rows of blocks of one layer
     /// of one mip level at a time. Each frame uploads at least one row, or one whole layer where the
-    /// device takes no less, so a budget below it still makes progress. Notes each layer of a
+    /// device takes no less, so a budget below it still makes progress. A whole layer that other
+    /// uploads left no room for goes up in the next frame, so uploads in every frame cannot hold it
+    /// back. Notes each layer of a
     /// texture whose last rows went up, and whose GPU makes its mip levels, in [`Self::finished`].
     fn upload(&mut self, list: &mut DrawList, frame: u32) -> Result<(), RecordError> {
         self.finished.clear();
@@ -2768,6 +2774,7 @@ impl TextureStore {
         self.unbudgeted = false;
         let mut spent: u64 = 0;
         let mut spent_all = false;
+        let mut waited = std::mem::replace(&mut self.waited, Handle::NONE);
         for k in 0..self.queue.len() {
             if spent_all {
                 break;
@@ -2871,10 +2878,14 @@ impl TextureStore {
                     let left = budget.saturating_sub(spent);
                     let mut take = u64::from(band.rows_left).min(left / band.row_bytes) as u32;
                     if take < least {
-                        if spent > 0 {
+                        if spent > 0 && waited != handle {
+                            if whole {
+                                self.waited = handle;
+                            }
                             spent_all = true;
                             break;
                         }
+                        waited = Handle::NONE;
                         take = least;
                     }
                     let layer = slot.layer + band.layer;
@@ -4675,6 +4686,28 @@ mod tests {
         fill(&mut h.store, plain, 16, 4);
         let (commands, _) = h.frame();
         assert_eq!(boxes(&commands)[0][..3], [0, 0, 1]);
+    }
+
+    #[test]
+    fn a_whole_layer_goes_up_although_another_texture_uploads_in_every_frame() {
+        let mut h = Harness::with_capabilities(Capabilities::TEXTURE_ASTC);
+        h.store.set_whole_compressed_layers(true);
+        h.store.set_budget(128);
+        let live = h.store.create(data_desc(1, 1, 1)).unwrap();
+        fill(&mut h.store, live, 1, 1);
+        let texture = h.store.create(astc_desc(16, 8, 5)).unwrap();
+        h.store.set_residency(texture, 1).unwrap();
+        fill(&mut h.store, texture, 16, 8);
+        let mut writes = Vec::new();
+        for _ in 0..3 {
+            let (commands, _) = h.frame();
+            writes.push(ops(&commands, Op::WriteTexture).len());
+            fill(&mut h.store, live, 1, 1);
+        }
+        // The first frame has no room left for level 0. The second uploads it past the budget, and
+        // the third the four levels below it.
+        assert_eq!(writes, [1, 2, 5]);
+        assert_eq!(h.store.ready_layer(texture), Some(0));
     }
 
     #[test]

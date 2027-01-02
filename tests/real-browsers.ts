@@ -254,7 +254,7 @@ import {
 	skippedPathsText,
 } from './lib/gpu-paths.ts';
 import { HeatLog, type HeatSample, type HeatSummary, heatText, summarizeHeat } from './lib/heat.ts';
-import { clearCandidates } from './lib/images.ts';
+import { clearCandidate, clearCandidates } from './lib/images.ts';
 import { buildsForLoads, makeLoadBuild, prepareLoads } from './lib/load-server.ts';
 import { objectGrowthSummary } from './lib/object-growth.ts';
 import { occlusionS6Summary } from './lib/occlusion-s6.ts';
@@ -682,9 +682,14 @@ export interface RunnerSummary {
 	pass: number;
 	skip: number;
 	fail: number;
-	/** The pages that passed and the pages that failed, in the plan's order. */
+	/**
+	 * The pages that passed and the pages that failed, in the plan's order. `fail` also counts a
+	 * runner page that never started or got no frames, which is no page's failure.
+	 */
 	passed: string[];
 	failed: string[];
+	/** The pages that it skipped, in the plan's order. */
+	skipped: string[];
 	/** The browser that the runner page found itself in, with its version, when it started. */
 	browser?: string;
 	/** After a turn that ended early: the pages that never ran. */
@@ -708,7 +713,7 @@ export interface RunnerSummary {
  */
 export function summaryLine(
 	runner: string,
-	summary: Omit<RunnerSummary, 'passed' | 'failed'>,
+	summary: Omit<RunnerSummary, 'passed' | 'failed' | 'skipped'>,
 ): string {
 	const browser = summary.browser ? ` (${summary.browser})` : '';
 	const notRun = summary.notRun === undefined ? '' : `, ${summary.notRun} not run`;
@@ -1574,7 +1579,7 @@ export function planItems(options: Options): PlanItem<Check>[] | undefined {
  * Runs a fixed plan: each batch of runners, one browser per device, at most --parallel runners at
  * once, while the phone's heat is read. A runner's turn starts as soon as a place frees. Each cloud
  * runner's session ends with its turn, and is marked passed or failed once the run is judged. Judges
- * each result and prints a summary; returns the number of failures.
+ * each result and prints a summary.
  */
 async function runPlan(
 	options: Options,
@@ -1586,7 +1591,7 @@ async function runPlan(
 	planTurn: PlanTurn = 'first',
 ): Promise<PlanOutcome> {
 	const run = runName(options.plan);
-	const left = new Map<string, PagesLeft>();
+	const left = new Map<string, PlanItem<Check>[]>();
 	const reruns = new Map<string, { item: PlanItem<Check>; verdict: string[] }[]>();
 	const timed = TIMED_PLANS.has(options.plan);
 	const paths = withGpuPaths(items, options.missing, options.imageFaults);
@@ -1669,7 +1674,6 @@ async function runPlan(
 		);
 	}
 
-	let failures = 0;
 	const summary: Record<string, RunnerSummary> = {};
 	// For a device without both of three.js's renderers, the parity check falls back to these.
 	const storedPath = join(REPO_ROOT, STORED_BASELINES_FILE);
@@ -1698,6 +1702,7 @@ async function runPlan(
 			fail: 0,
 			passed: [],
 			failed: [],
+			skipped: [],
 			...(endedEarly && { notRun: 0, endedEarly }),
 			...(unreliableTiming && { unreliableTiming }),
 			...(braveShields !== undefined && { braveShields }),
@@ -1705,7 +1710,6 @@ async function runPlan(
 		summary[name] = counts;
 		if (!device) {
 			counts.fail++;
-			failures++;
 			console.log(`FAIL  ${name}: the runner page never started`);
 			continue;
 		}
@@ -1729,17 +1733,18 @@ async function runPlan(
 			braveShields,
 		};
 		// The images this runner saved for review in an earlier run are stale once this run is judged.
-		clearCandidates({ runner: name, device: imagesOf });
+		// A later turn replaces those of its own pages alone, and keeps what the turns before it saved.
+		const place = { runner: name, device: imagesOf };
+		if (planTurn === 'first') clearCandidates(place);
+		else
+			for (const { check } of plan.items)
+				if (check.kind === 'image') clearCandidate(check.run, place);
 		const nextSession = new Set(
 			endedEarly && endedEarly.only.length > 0 && runner.launch.kind === 'cloud'
 				? pagesLeft(plan.items, context.resultOf)
 				: [],
 		);
-		if (nextSession.size > 0)
-			left.set(name, {
-				items: [...nextSession],
-				failed: [...nextSession].filter(({ id }) => context.resultOf(id)).length,
-			});
+		if (nextSession.size > 0) left.set(name, [...nextSession]);
 		for (const item of plan.items) {
 			const result = readResult(run, name, item.id);
 			// The pages after a turn that the guard ended are listed once, in its message.
@@ -1772,6 +1777,7 @@ async function runPlan(
 			if (Object.keys(facts).length > 0) addToResult(run, name, item.id, facts);
 			if (verdict === 'skip') {
 				counts.skip++;
+				counts.skipped.push(item.id);
 				const imageFault = result && skippedForImages(result);
 				if (imageFault) {
 					counts.imageFault = imageFault;
@@ -1818,7 +1824,6 @@ async function runPlan(
 				.map(({ id, seconds }) => `${id} ${seconds} s`);
 			console.log(`slowest pages of ${name}: ${slowest.join(', ')}`);
 		}
-		failures += counts.fail;
 	}
 	writeFileSync(join(RUNS_DIR, run, 'summary.json'), JSON.stringify(summary, null, '\t'));
 	for (const { name } of runners) {
@@ -1868,96 +1873,86 @@ async function runPlan(
 	console.log(`results: ${runFolder(run)}`);
 	if (imageFailures > 0)
 		console.log('Review the new and changed images with their diffs: bun run images:review');
-	return { run, failures, reruns, left, summary };
+	return { run, reruns, left, summary };
 }
 
-/** A plan's run: its name, its failures, and the failed pages that run once more, by runner. */
+/** A plan's run: its name, the failed pages that run once more by runner, and each runner's result. */
 interface PlanOutcome {
 	run: string;
-	failures: number;
 	reruns: Map<string, { item: PlanItem<Check>; verdict: string[] }[]>;
 	/** For each cloud runner whose browser ran out of memory, the pages for a new session. */
-	left: Map<string, PagesLeft>;
+	left: Map<string, PlanItem<Check>[]>;
 	summary: Record<string, RunnerSummary>;
 }
 
 /**
  * One runner's result over all the runs that its pages took, oldest first: each page counts once, by
  * its last result. The first run holds every page, so what it did not run and no later run did is
- * still not run.
+ * still not run. `fail` adds the failures that belong to no page, such as a runner page that never
+ * started.
  */
 export function mergedSummary(runs: readonly RunnerSummary[]): RunnerSummary {
-	const verdicts = new Map<string, boolean>();
-	let skip = 0;
+	const verdicts = new Map<string, 'passed' | 'failed' | 'skipped'>();
+	let pageless = 0;
 	for (const run of runs) {
-		for (const id of run.passed) verdicts.set(id, true);
-		for (const id of run.failed) verdicts.set(id, false);
-		skip += run.skip;
+		for (const verdict of ['passed', 'failed', 'skipped'] as const)
+			for (const id of run[verdict]) verdicts.set(id, verdict);
+		pageless += run.fail - run.failed.length;
 	}
-	const ids = (wanted: boolean) =>
-		[...verdicts].filter(([, passed]) => passed === wanted).map(([id]) => id);
-	const passed = ids(true);
-	const failed = ids(false);
+	const ids = (wanted: 'passed' | 'failed' | 'skipped') =>
+		[...verdicts].filter(([, verdict]) => verdict === wanted).map(([id]) => id);
+	const passed = ids('passed');
+	const failed = ids('failed');
+	const skipped = ids('skipped');
 	const first = runs[0];
 	const planned = first
-		? first.passed.length + first.failed.length + first.skip + (first.notRun ?? 0)
+		? first.passed.length + first.failed.length + first.skipped.length + (first.notRun ?? 0)
 		: 0;
-	const notRun = planned - passed.length - failed.length - skip;
+	const notRun = planned - verdicts.size;
 	return {
 		pass: passed.length,
-		skip,
-		fail: failed.length,
+		skip: skipped.length,
+		fail: failed.length + pageless,
 		passed,
 		failed,
+		skipped,
 		...(notRun > 0 && { notRun }),
 	};
-}
-
-/** The pages that a session had no memory left for, and how many of them failed in it. */
-export interface PagesLeft {
-	items: PlanItem<Check>[];
-	failed: number;
 }
 
 /**
  * Runs the pages that a browser had no memory left for, in one new session after another, and
  * returns what each session gave. `runRest` runs pages in a new session. A cloud gives a session any
  * of its devices, and some browser releases run out of memory sooner than others, so this goes on
- * while each session leaves fewer pages than the one before. `failures` is the number of failures
- * that the new sessions add, less those of the pages that ran again.
+ * while each session leaves fewer pages than the one before.
  */
 export async function finishInNewSessions<
-	Outcome extends { failures: number; left: ReadonlyMap<string, PagesLeft> },
+	Outcome extends { left: ReadonlyMap<string, PlanItem<Check>[]> },
 >(
 	name: string,
-	first: PagesLeft,
+	first: PlanItem<Check>[],
 	runRest: (items: PlanItem<Check>[]) => Promise<Outcome>,
-): Promise<{ outcomes: Outcome[]; failures: number }> {
+): Promise<Outcome[]> {
 	const outcomes: Outcome[] = [];
-	let failures = 0;
-	let rest: PagesLeft | undefined = first;
+	let rest: PlanItem<Check>[] | undefined = first;
 	while (rest) {
 		console.log(
-			`\nNEW SESSION ${name}: its browser ran out of memory, and ${rest.items.length} pages are left: ${rest.items.map(({ id }) => id).join(', ')}`,
+			`\nNEW SESSION ${name}: its browser ran out of memory, and ${rest.length} pages are left: ${rest.map(({ id }) => id).join(', ')}`,
 		);
-		const outcome = await runRest(rest.items);
+		const outcome = await runRest(rest);
 		outcomes.push(outcome);
-		failures += outcome.failures - rest.failed;
 		const next = outcome.left.get(name);
-		const shorter: boolean = next !== undefined && next.items.length < rest.items.length;
+		const shorter: boolean = next !== undefined && next.length < rest.length;
 		if (next && !shorter)
-			console.log(
-				`${name}: a new session got no further, so ${next.items.length} pages stay undone`,
-			);
+			console.log(`${name}: a new session got no further, so ${next.length} pages stay undone`);
 		rest = shorter ? next : undefined;
 	}
-	return { outcomes, failures };
+	return outcomes;
 }
 
 /**
  * Runs each page whose failure a new runner page can clear once more, each in a new runner page, and
- * returns the new runs and how the number of failures changes: one less for each page that passed
- * the second time.
+ * returns the new runs.
  * Such a failure is memory that WebKit kept, in Safari or in any browser on iOS, or a worker whose
  * files did not load (`rerunsInNewTab`). Each rerun is printed, and recorded in the first run's
  * results as `reruns`, so a fault that a second run hides stays in the record.
@@ -1969,9 +1964,8 @@ async function rerunInNewTabs(
 	launches: Launches,
 	local: DevServer,
 	cloud?: CloudSessions,
-): Promise<{ outcomes: PlanOutcome[]; failures: number }> {
+): Promise<PlanOutcome[]> {
 	const outcomes: PlanOutcome[] = [];
-	let failures = 0;
 	for (const [name, pages] of outcome.reruns) {
 		const runner = runners.find((r) => r.name === name);
 		if (!runner) continue;
@@ -1981,18 +1975,18 @@ async function rerunInNewTabs(
 		const items = pages.map(({ item }) => ({ ...item, ownTab: true as const }));
 		const again = await runPlan(options, items, [runner], launches, local, cloud, 'again');
 		outcomes.push(again);
-		failures += again.failures - pages.length;
+		const failedAgain = again.summary[name]?.fail ?? pages.length;
 		const record = {
 			rerunIn: again.run,
 			pages: pages.map(({ item, verdict }) => ({ id: item.id, firstVerdict: verdict })),
-			failedAgain: again.failures,
+			failedAgain,
 		};
 		writeRunnerFile(outcome.run, name, 'reruns', record);
 		console.log(
-			`RERUN ${name}: ${pages.length - again.failures} of ${pages.length} passed in a new runner page, ${again.failures} failed again (run ${again.run})`,
+			`RERUN ${name}: ${pages.length - failedAgain} of ${pages.length} passed in a new runner page, ${failedAgain} failed again (run ${again.run})`,
 		);
 	}
-	return { outcomes, failures };
+	return outcomes;
 }
 
 /** One count that the phone-scale search tried on a runner. */
@@ -2210,7 +2204,7 @@ async function main(): Promise<void> {
 			`with <name> one of ${options.lan.map(slug).join(', ')}. A waiting page runs each new run when its turn comes.`,
 		);
 	}
-	let failures: number;
+	let failed: boolean;
 	try {
 		const names = builds.map(({ name }) => name);
 		if (names.length > 0)
@@ -2218,7 +2212,6 @@ async function main(): Promise<void> {
 		if (items) {
 			const outcome = await runPlan(options, items, runners, launches, local, cloud);
 			const outcomes = [outcome];
-			failures = outcome.failures;
 			for (const [name, first] of outcome.left) {
 				const runner = runners.filter((r) => r.name === name);
 				const rest = await finishInNewSessions(name, first, (pages) =>
@@ -2237,29 +2230,28 @@ async function main(): Promise<void> {
 						'rest',
 					),
 				);
-				outcomes.push(...rest.outcomes);
-				failures += rest.failures;
+				outcomes.push(...rest);
 			}
 			for (const each of [...outcomes]) {
-				const again = await rerunInNewTabs(each, options, runners, launches, local, cloud);
-				outcomes.push(...again.outcomes);
-				failures += again.failures;
+				outcomes.push(...(await rerunInNewTabs(each, options, runners, launches, local, cloud)));
 			}
+			failed = false;
 			for (const { name } of runners) {
 				const runs = outcomes.flatMap(({ summary }) => summary[name] ?? []);
-				if (runs.length < 2) continue;
 				const merged = mergedSummary(runs);
-				const failed = merged.failed.length > 0 ? `; failed: ${merged.failed.join(', ')}` : '';
-				console.log(`\nALL ${runs.length} RUNS ${summaryLine(name, merged)}${failed}`);
+				if (merged.fail > 0 || merged.notRun) failed = true;
+				if (runs.length < 2) continue;
+				const failedPages = merged.failed.length > 0 ? `; failed: ${merged.failed.join(', ')}` : '';
+				console.log(`\nALL ${runs.length} RUNS ${summaryLine(name, merged)}${failedPages}`);
 			}
-		} else failures = await runScale(options, runners, launches, local);
+		} else failed = (await runScale(options, runners, launches, local)) > 0;
 	} finally {
 		await cloud?.closeAll();
 		forgetCloud?.();
 		await local.stop();
 		await lan?.stop();
 	}
-	process.exit(failures > 0 ? 1 : 0);
+	process.exit(failed ? 1 : 0);
 }
 
 if (import.meta.main) {

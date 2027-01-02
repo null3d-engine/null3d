@@ -51,6 +51,9 @@ for (const { name, tier, query, mode } of RUNS)
 		// The page measures a fresh check, so a reused result means it took a stored one.
 		expect(result.reusedCheck).toBe(false);
 		expect(warmUpProblems(result, tier === 'webgl2' ? 'webgl2' : 'webgpu')).toEqual([]);
+		// The checker counts from the page's own setting, and a desktop turns the culling on.
+		if (tier === 'webgpu' && ['high', 'ultra'].includes(result.playPreset ?? ''))
+			expect(result.gpuOcclusion).toBe(true);
 	});
 
 // A warm-up waits for the thread that draws to build its pipelines. In a browser without
