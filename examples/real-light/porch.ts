@@ -60,13 +60,19 @@ export async function createPorch(
 	add(wall, 'rubble', { color: [0.42, 0.33, 0.235], hue: 0.55, relief: 1.5, foot });
 
 	const stone = new Builder();
+	// The stone frame reaches a little into each opening, so its faces never share a plane with the
+	// wall's cut faces at the reveals.
+	const reach = 0.01;
 	for (const [l, r, bottom, top] of [door, window]) {
 		stone
-			.box([l - 0.2, bottom, -0.3], [l, top, 0.045])
-			.box([r, bottom, -0.3], [r + 0.2, top, 0.045]);
-		stone.box([l - 0.26, top, -0.3], [r + 0.26, top + 0.24, 0.06]);
+			.box([l - 0.2, bottom, -0.3], [l + reach, top, 0.045])
+			.box([r - reach, bottom, -0.3], [r + 0.2, top, 0.045]);
+		stone.box([l - 0.26, top - reach, -0.3], [r + 0.26, top + 0.24, 0.06]);
 	}
-	stone.box([window[0] - 0.26, window[2] - 0.12, -0.3], [window[1] + 0.26, window[2], 0.13]);
+	stone.box(
+		[window[0] - 0.26, window[2] - 0.12, -0.3],
+		[window[1] + 0.26, window[2] + reach, 0.13],
+	);
 	stone.box([door[0] - 0.3, 0, -0.4], [door[1] + 0.3, 0.13, 0.38]);
 	// The low wall at the terrace's end, with a coping.
 	stone.box([5.4, 0.62, -1.4], [5.94, 0.74, 7]);
@@ -94,7 +100,9 @@ export async function createPorch(
 	});
 	const frame = new Builder();
 	for (const x of [2.05, 2.525, 3]) frame.box([x, 1, -0.29], [x + 0.05, 2.15, -0.24]);
-	for (const y of [1, 1.55, 2.1]) frame.box([2.05, y, -0.29], [3.05, y + 0.05, -0.245]);
+	// The crossbars sit between the uprights and a little further back, so no face is coplanar with
+	// an upright's.
+	for (const y of [1, 1.55, 2.1]) frame.box([2.1, y, -0.295], [3, y + 0.05, -0.245]);
 	add(frame, 'boards', { color: [0.3, 0.27, 0.22], tile: 1.1, hue: 0.2 });
 
 	add(new Builder().box([-9, -0.5, -0.5], [5.46, 0, 9]), 'flags', {
