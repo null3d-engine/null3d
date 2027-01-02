@@ -337,6 +337,15 @@ impl SortedView {
         &self.offsets
     }
 
+    /// A number that differs when the view draws other runs of rows. A frame that draws fewer rows
+    /// may upload nothing, so the overlays tell by it that their picture changed.
+    pub(crate) fn stamp(&self) -> u64 {
+        let words = (self.draws.iter()).flat_map(|draw| [draw.bucket, draw.first, draw.count]);
+        words.fold(0xcbf2_9ce4_8422_2325, |stamp, word| {
+            (stamp ^ u64::from(word)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
     /// Forgets the rows and their draws, for a frame whose view has no camera or no blended rows.
     fn clear(&mut self) {
         self.sorted.clear();
@@ -392,6 +401,8 @@ pub(crate) struct SortedLayout {
     transmits: bool,
     /// The layers that some bucket has a pipeline of.
     needs: SortedNeeds,
+    /// True while a pair of an overlay draws with a material that may read the frame's time.
+    reads_clock: bool,
     /// The pairs that the layout takes.
     kind: SortedKind,
     /// The layers whose objects a redraw layout draws again: those that decals skip.
@@ -411,6 +422,8 @@ enum SortedKind {
     Decals,
     /// Opaque pairs, which draw again after the decals over their own pixels.
     Redraws,
+    /// The pairs on an overlay's layers, opaque and blended, for the pass after the final pass.
+    Overlay,
 }
 
 impl SortedKind {
@@ -420,6 +433,8 @@ impl SortedKind {
             Self::Transparent => pipeline.sorts(),
             Self::Decals => pipeline.decal(),
             Self::Redraws => !pipeline.leaves_opaque(),
+            // The layout finds the pipelines of an overlay's pairs itself, and only those.
+            Self::Overlay => true,
         }
     }
 
@@ -453,6 +468,20 @@ impl SortedLayout {
         Self {
             kind: SortedKind::Redraws,
             layer_filter: 0,
+            ..Self::default()
+        }
+    }
+
+    /// True while a custom material that may read the frame's time draws on an overlay.
+    pub(crate) fn reads_clock(&self) -> bool {
+        self.reads_clock
+    }
+
+    /// The layout of the overlays: every pair on their layers that an overlay draws, which the
+    /// views of the scene leave out.
+    pub(crate) fn overlays() -> Self {
+        Self {
+            kind: SortedKind::Overlay,
             ..Self::default()
         }
     }
@@ -579,9 +608,12 @@ impl SortedLayout {
                 return None;
             }
             let pipeline = kind.pipeline(pipeline);
-            let receives = decals || object & flags::RECEIVE_SHADOWS != 0;
-            let pipeline = settings.receiving(pipeline, receives);
-            let pipeline = settings.area_key(pipeline);
+            let pipeline = if kind == SortedKind::Overlay {
+                pipeline
+            } else {
+                let receives = decals || object & flags::RECEIVE_SHADOWS != 0;
+                settings.area_key(settings.receiving(pipeline, receives))
+            };
             // An object that draws again after the decals keeps the build that it drew with before
             // them.
             let pipeline = match kind {
@@ -601,12 +633,26 @@ impl SortedLayout {
         let keeps_mirror = |key: &SortedKey| {
             key.0.culls_faces() || (key.0.blends_both_faces() && !material_single_pass(key.4))
         };
+        let overlay = kind == SortedKind::Overlay;
         let pair_key = |slot: usize| {
+            // An object on an overlay's layer belongs to the overlays alone.
+            // An overlay poses no mesh, so a skinned or morphed one draws nothing there.
+            if scene.in_overlay(slot) != overlay
+                || overlay && (scene.skins()[slot] | scene.morphs()[slot]) != 0
+            {
+                return None;
+            }
             let mesh = scene.meshes()[slot];
-            let material = settings.drawn_material(scene.materials()[slot]);
             let mirrored = scene.mirrored().get(slot as u32);
-            let pipeline = (settings.pipeline_of(mesh, material))
-                .map(|pipeline| pipeline.with_mirror(mirrored));
+            let (material, pipeline) = if overlay {
+                let material = scene.materials()[slot];
+                let pipeline = settings.overlay_pipeline_of(mesh, material, false);
+                (material, pipeline)
+            } else {
+                let material = settings.drawn_material(scene.materials()[slot]);
+                (material, settings.pipeline_of(mesh, material))
+            };
+            let pipeline = pipeline.map(|pipeline| pipeline.with_mirror(mirrored));
             key_of(pipeline, mesh, material, resident, scene.flags()[slot]).map(|key| {
                 let keeps = keeps_mirror(&key);
                 mark_mirrored(key, mirrored && keeps)
@@ -621,6 +667,10 @@ impl SortedLayout {
         let scene_key = |slot: usize| {
             let key = pair_key(slot)?;
             if let Some(id) = vertex_draws.draw_of(slot as u32) {
+                // A vertex draw names its point of the frame itself.
+                if overlay {
+                    return None;
+                }
                 return Some((key.0, key.1, key.2, key.3, key.4, VERTEX_DRAW_GROUP | id));
             }
             if matches!(
@@ -650,7 +700,19 @@ impl SortedLayout {
         };
         // Instance batches receive shadows as their shadow bits say.
         let batch_keys = |index: usize, batch: &InstanceBatch| -> Option<BatchBucketKeys> {
-            let (material, pipeline) = settings.drawn_batch_pipeline_of(batch);
+            if batches.in_overlay(batch) != overlay {
+                return None;
+            }
+            let (material, pipeline) = if overlay {
+                let (mesh, material) = (batch.mesh(), batch.material());
+                let values = batch.has_row_values();
+                (
+                    material,
+                    settings.overlay_pipeline_of(mesh, material, values),
+                )
+            } else {
+                settings.drawn_batch_pipeline_of(batch)
+            };
             let mirror = batch_row_mirror(batch);
             let pipeline = pipeline.map(|pipeline| pipeline.with_mirror(mirror == RowMirror::All));
             let key = key_of(
@@ -695,8 +757,11 @@ impl SortedLayout {
             .any(|&((pipeline, ..), _)| pipeline.transmits());
         let (mut total, mut largest, mut most_parts) = (0u32, 0u32, 1u32);
         self.needs = SortedNeeds::default();
+        self.reads_clock = false;
         for &((pipeline, textures, _, mesh, material, group), count) in key_counts.iter() {
             let slot = meshes.mesh(mesh - 1).expect("keys name known meshes");
+            self.reads_clock |= overlay
+                && matches!(settings.materials().shading(material - 1), Ok(s) if s.reads_clock());
             let sides = faces(pipeline, material);
             let (back, front) = match sides {
                 Some((back, front)) => (pipelines.id(back.in_pass(targets)), front),
@@ -1032,6 +1097,7 @@ impl SortedLayout {
                         layers: scene_layers,
                     },
                     orders: Some(&self.orders),
+                    order: 0.0,
                 };
             }
             let batch = batches
@@ -1045,6 +1111,7 @@ impl SortedLayout {
                     layers: SetLayers::All(batch.layers()),
                 },
                 orders: None,
+                order: batch.render_order(),
             }
         };
         let view = CullView {
@@ -1063,7 +1130,9 @@ impl SortedLayout {
         let [a, b, c, d] = frame.frustum.planes()[5];
         let near = match self.kind {
             SortedKind::Transparent => [a, b, c, d],
-            SortedKind::Decals => [0.0; 4],
+            // An overlay's rows follow their render order alone, and ties keep the order of their
+            // objects, then of their batches and rows.
+            SortedKind::Decals | SortedKind::Overlay => [0.0; 4],
             // The plane turned around sorts nearest first, so the redraw shades the least.
             SortedKind::Redraws => [-a, -b, -c, -d],
         };

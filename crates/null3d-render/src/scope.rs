@@ -126,6 +126,8 @@ pub const CLOUDS: u32 = 55;
 pub const MOTION_BLUR: u32 = 56;
 /// Draws the capsule shadows over the camera's ambient occlusion.
 pub const CAPSULE_SHADOWS: u32 = 57;
+/// Draws the overlays over the finished picture, in a render pass of its own.
+pub const OVERLAYS: u32 = 58;
 
 /// A scope of `kind` for a step by its place, such as the fourth step of bloom's chain.
 pub fn of(kind: u32, index: u32) -> u32 {

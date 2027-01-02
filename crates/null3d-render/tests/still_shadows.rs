@@ -661,6 +661,8 @@ fn custom(world: &mut World, row_values: bool, features: u32) -> u32 {
         caster: true,
         object_ids: false,
         shapes_depth: false,
+        unlit: false,
+        reads_clock: true,
     });
     let materials = world.renderer.settings_mut().materials_mut();
     materials.create(shading, features, [1.0; 4]).unwrap()
@@ -1182,6 +1184,8 @@ fn a_far_level_that_sways_draws_every_level_among_the_moving_casters() {
                 caster: true,
                 object_ids: false,
                 shapes_depth: false,
+                unlit: false,
+                reads_clock: true,
             });
             materials.create(shading, features, [1.0; 4]).unwrap()
         }

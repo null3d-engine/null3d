@@ -369,6 +369,42 @@ variants.webgl2 = { defs = ["MOMENT_COLOUR", "WEBGL2", "MAP"], permutations = ["
 [first_use.sprites]
 shaders = ["sprite", "sprite_map"]
 
+# The basic material and sprites on an overlay, which draws on the canvas after the final pass, from
+# the files above. The OVERLAY def writes the color that the display shows: encoded as sRGB, with no
+# exposure, curve, fog, vignette or dither. The canvas has one sample and no fading levels of
+# detail, so these builds have neither, and one build serves the HDR path and the 8-bit path.
+[shaders.overlay_unlit]
+file = "unlit.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { defs = ["OVERLAY"], permutations = ["VERTEX_COLOR", "ALPHA_MASK", "ROW_VALUES"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "OVERLAY"], permutations = ["DRAW_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "ROW_VALUES"], targets = ["glsl"] }
+
+[shaders.overlay_unlit_map]
+file = "unlit_map.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { defs = ["OVERLAY"], permutations = ["VERTEX_COLOR", "ALPHA_MASK", "ROW_VALUES"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "OVERLAY"], permutations = ["DRAW_INDEX", "VERTEX_COLOR", "ALPHA_MASK", "ROW_VALUES"], targets = ["glsl"] }
+
+[shaders.overlay_sprite]
+file = "sprite.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { defs = ["OVERLAY"], permutations = ["ALPHA_MASK"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "OVERLAY"], permutations = ["DRAW_INDEX", "ALPHA_MASK"], targets = ["glsl"] }
+
+[shaders.overlay_sprite_map]
+file = "sprite.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { defs = ["MAP", "OVERLAY"], permutations = ["ALPHA_MASK"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "MAP", "OVERLAY"], permutations = ["DRAW_INDEX", "ALPHA_MASK"], targets = ["glsl"] }
+
+# A page downloads the overlay templates with its first overlay.
+[first_use.overlays]
+shaders = ["overlay_unlit", "overlay_unlit_map", "overlay_sprite", "overlay_sprite_map"]
+
 # Particles of the particles add-on: a quad for each 32-byte record, which the vertex shader moves
 # in closed form to the particle's age, and colours by its curves over life. The plain builds draw
 # a soft round dot; the MAP builds read a frame of a flipbook atlas from the material's map.

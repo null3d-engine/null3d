@@ -34,6 +34,8 @@ fn custom(textures: u32) -> Shading {
         caster: false,
         object_ids: false,
         shapes_depth: false,
+        unlit: false,
+        reads_clock: true,
     })
 }
 

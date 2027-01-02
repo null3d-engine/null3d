@@ -86,6 +86,11 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		untilBuilt: 'Until its shaders are built, each effect draws a pass of its own',
 	},
 	sprites: { group: 'Meshes and animation', downloads: 'with the first sprite batch' },
+	overlays: {
+		group: 'Engine passes',
+		downloads: 'with the first overlay (`scene.createOverlay`)',
+		untilBuilt: "An overlay's objects draw nothing until their shaders are built",
+	},
 	cards: {
 		group: 'Meshes and animation',
 		downloads:

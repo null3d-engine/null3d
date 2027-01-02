@@ -134,7 +134,7 @@ use crate::cells::{self, CELL_SIZE, CellCoords, CellPosition, CellTable, ORIGIN_
 use crate::error::{CoreError, Resource};
 use crate::handle::{Handle, SlotAllocator};
 use crate::jobs::JobSystem;
-use crate::layers::DEFAULT_LAYERS;
+use crate::layers::{DEFAULT_LAYERS, shares_layer};
 use crate::math::{self, Affine, Affine64, IDENTITY_ROTATION, IDENTITY64};
 use crate::memory::{MemoryRegister, MemoryUse, area, vec_bytes};
 use crate::shared::SharedMut;
@@ -651,6 +651,8 @@ pub struct SceneStorage {
     /// Counts the transform updates that wrote world output, so readers can tell whether the
     /// world arrays changed since they last read them.
     world_version: u32,
+    /// The layers of the overlays (see [`Self::set_overlay_layers`]).
+    overlay_layers: u32,
 }
 
 impl SceneStorage {
@@ -722,6 +724,7 @@ impl SceneStorage {
             child_list: vec![0; rows],
             frame: 0,
             world_version: 0,
+            overlay_layers: 0,
         }
     }
 
@@ -1218,6 +1221,46 @@ impl SceneStorage {
         &self.rows_changed
     }
 
+    /// True when the last update wrote another world row for an object that the scene's own views
+    /// draw: one on no layer of an overlay.
+    pub fn scene_rows_changed(&self) -> bool {
+        if self.overlay_layers == 0 {
+            return self.rows_changed.any();
+        }
+        self.rows_changed
+            .iter_ones()
+            .any(|slot| !self.in_overlay(slot as usize))
+    }
+
+    /// True when the last update wrote another world row for an object of an overlay.
+    pub fn overlay_rows_changed(&self) -> bool {
+        self.overlay_layers != 0
+            && self
+                .rows_changed
+                .iter_ones()
+                .any(|slot| self.in_overlay(slot as usize))
+    }
+
+    /// The layers of the overlays, each of which draws the objects on its layers after the scene's
+    /// picture is finished. 0 while the scene has none.
+    pub fn overlay_layers(&self) -> u32 {
+        self.overlay_layers
+    }
+
+    /// Sets the layers of every overlay together. An object on one of them draws in the overlay
+    /// alone, so a change moves objects between the renderer's tables, as a change of structure
+    /// does.
+    pub fn set_overlay_layers(&mut self, mask: u32) {
+        if std::mem::replace(&mut self.overlay_layers, mask) != mask {
+            self.note_structure_change();
+        }
+    }
+
+    /// True when the object in `slot` belongs to an overlay, so no view of the scene draws it.
+    pub fn in_overlay(&self, slot: usize) -> bool {
+        shares_layer(self.layers[slot], self.overlay_layers)
+    }
+
     /// The slots whose world transform mirrors their mesh: the determinant of its 3 x 3 part is
     /// negative, so each triangle's winding on the screen reverses.
     pub fn mirrored(&self) -> &Bitset {
@@ -1402,9 +1445,7 @@ impl SceneStorage {
         let mut orphans_possible = false;
         for (i, command) in commands.iter().enumerate() {
             if !command.keeps_structure() {
-                self.structure_changed = true;
-                self.structure_epoch = self.structure_epoch.wrapping_add(1);
-                self.presence_epoch = self.presence_epoch.wrapping_add(1);
+                self.note_structure_change();
             }
             match self.apply_one(command, &mut orphans_possible) {
                 Ok(()) => {}
@@ -1429,8 +1470,16 @@ impl SceneStorage {
         first_error.map_or(Ok(()), Err)
     }
 
+    /// Marks the scene's structure as changed, for the readers of the flag and of both epochs.
+    fn note_structure_change(&mut self) {
+        self.structure_changed = true;
+        self.structure_epoch = self.structure_epoch.wrapping_add(1);
+        self.presence_epoch = self.presence_epoch.wrapping_add(1);
+    }
+
     /// True when a command that changes the scene's structure applied since the last call: any
-    /// command but a visibility or layer change. The renderer then rebuilds its tables.
+    /// command but a visibility change, or a layer change that leaves the object in the scene's
+    /// views or in its overlay. The renderer then rebuilds its tables.
     pub fn take_structure_changed(&mut self) -> bool {
         std::mem::take(&mut self.structure_changed)
     }
@@ -1652,6 +1701,10 @@ impl SceneStorage {
             - u32::from(before != DEFAULT_LAYERS);
         if before != mask {
             self.presence_epoch = self.presence_epoch.wrapping_add(1);
+        }
+        let overlay = self.overlay_layers;
+        if shares_layer(before, overlay) != shares_layer(mask, overlay) {
+            self.note_structure_change();
         }
         before != mask
     }
@@ -3950,6 +4003,51 @@ mod tests {
         // A destroyed object's slot starts again from the defaults.
         scene.apply_commands(&[Command::destroy(h)], 3).unwrap();
         assert_eq!(scene.render_orders()[slot], 0.0);
+    }
+
+    #[test]
+    fn an_object_on_an_overlays_layers_moves_apart_from_the_scenes_objects() {
+        const MENU: u32 = 1 << 8;
+        let jobs = JobSystem::new(0);
+        let mut scene = SceneStorage::with_capacity(8);
+        let (rock, a) = object(&mut scene, [0.0; 3], Handle::NONE, SHOWN);
+        let (title, b) = object(&mut scene, [1.0; 3], Handle::NONE, SHOWN);
+        scene
+            .apply_commands(&[a, b, Command::set_layers(title, MENU)], 1)
+            .unwrap();
+        scene.update_transforms(&jobs);
+        scene.take_structure_changed();
+        assert!(!scene.overlay_rows_changed(), "no overlay exists yet");
+
+        // The renderer's tables change with the overlays' layers, and not when they stay.
+        scene.set_overlay_layers(MENU);
+        assert!(scene.take_structure_changed());
+        scene.set_overlay_layers(MENU);
+        assert!(!scene.take_structure_changed());
+        let slot = |handle| scene.resolve(handle).unwrap() as usize;
+        assert_eq!(
+            [scene.in_overlay(slot(rock)), scene.in_overlay(slot(title))],
+            [false, true]
+        );
+
+        // The transforms keep a row for each parity, so an object that moved settles two frames on.
+        let mut moved = |frame, handle, position| {
+            if let Some(handle) = handle {
+                scene.set_position(handle, position).unwrap();
+            }
+            scene.begin_frame(frame);
+            scene.update_transforms(&jobs);
+            [scene.scene_rows_changed(), scene.overlay_rows_changed()]
+        };
+        for frame in 2..5 {
+            moved(frame, None, [0.0; 3]);
+        }
+        assert_eq!(moved(5, None, [0.0; 3]), [false, false]);
+        assert_eq!(moved(6, Some(title), [2.0; 3]), [false, true]);
+        for frame in 7..10 {
+            moved(frame, None, [0.0; 3]);
+        }
+        assert_eq!(moved(10, Some(rock), [3.0; 3]), [true, false]);
     }
 
     #[test]

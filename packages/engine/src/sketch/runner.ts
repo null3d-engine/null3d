@@ -5191,6 +5191,8 @@ export class SketchRunner {
 		if (DEV) {
 			const unmarked = this.context.scene.unmarkedRows?.check();
 			if (unmarked) this.report(unmarked);
+			const undrawn = this.context.scene.checkOverlays();
+			if (undrawn) this.report(undrawn);
 		}
 		// The lighting check reads the scene as the frame's update left it, once the setup has built
 		// it. A frame with no change compares a count and the length of a list.

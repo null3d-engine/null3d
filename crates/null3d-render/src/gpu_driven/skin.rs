@@ -575,7 +575,8 @@ impl Skinning {
         self.computed = 0;
         let rows = scene.capacity() as usize + 1;
         for slot in 0..rows {
-            if !scene.created().get(slot as u32) {
+            // Overlays draw no skinned or morphed object, so nothing skins one on their layers.
+            if !scene.created().get(slot as u32) || scene.in_overlay(slot) {
                 continue;
             }
             let skin = skin_of(scene, animations, meshes, slot).map(|(joint_base, _)| joint_base);

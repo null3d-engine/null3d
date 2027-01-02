@@ -1660,6 +1660,7 @@ export const FILES = {
 				baseColor: false,
 				objectIds: false,
 				sceneDepth: false,
+				readsTime: false,
 				alpha: false,
 				shapesDepth: false,
 			};

@@ -203,6 +203,12 @@ fn push_frame_group(
     keeps: impl Fn(u32) -> bool,
 ) -> Result<(), RecordError> {
     let entry = |binding: u32, kind: u32, id: u32| [binding, kind, id, 0, 0];
+    // An overlay has no list of probes, and its surfaces read none, so it binds the camera's.
+    let list_owner = if view.is_camera() {
+        view
+    } else {
+        ViewId::CAMERA
+    };
     let entries: [[u32; 5]; FRAME_ENTRIES] = [
         entry(0, resource_kind::BUFFER, ids::frame(view)),
         entry(1, resource_kind::BUFFER, ids::MATERIALS),
@@ -232,7 +238,7 @@ fn push_frame_group(
             probes::LIST_BINDING,
             resource_kind::BUFFER,
             SHARED.probe_lists,
-            view.index() as u32 * probes::LIST_STRIDE,
+            list_owner.index() as u32 * probes::LIST_STRIDE,
             probes::LIST_BYTES,
         ],
     ];

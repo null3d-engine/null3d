@@ -70,6 +70,8 @@ pub(super) struct Transparent {
     captured: Vec<Vec<u8>>,
     /// The id of the first view's instance buffer. The other views' follow it.
     first_buffer: u32,
+    /// The first view, whose place among the lists above is 0.
+    first_view: ViewId,
 }
 
 impl Default for Transparent {
@@ -81,6 +83,12 @@ impl Default for Transparent {
 impl Transparent {
     /// The passes of views whose instance buffers take ids from `first_buffer` on.
     pub(super) fn with_buffers(first_buffer: u32) -> Self {
+        Self::of_views(first_buffer, ViewId::CAMERA)
+    }
+
+    /// The passes of the views from `first_view` on, whose instance buffers take ids from
+    /// `first_buffer` on.
+    pub(super) fn of_views(first_buffer: u32, first_view: ViewId) -> Self {
         Self {
             views: Vec::new(),
             buffers: Vec::new(),
@@ -89,7 +97,18 @@ impl Transparent {
             capture: false,
             captured: Vec::new(),
             first_buffer,
+            first_view,
         }
+    }
+
+    /// The place of `view` in the lists.
+    fn place(&self, view: ViewId) -> usize {
+        view.index() - self.first_view.index()
+    }
+
+    /// The rows of `view` as the frame sorted them.
+    pub(super) fn sorted(&self, view: ViewId) -> &SortedView {
+        &self.views[self.place(view)]
     }
 
     /// Starts or stops keeping a copy of each view's written instances, which a test compares
@@ -104,7 +123,9 @@ impl Transparent {
     /// The instances that the last recorded frame wrote for `view`, or nothing when the frame
     /// wrote none or the copy is off.
     pub(super) fn captured(&self, view: ViewId) -> &[u8] {
-        self.captured.get(view.index()).map_or(&[], Vec::as_slice)
+        self.captured
+            .get(self.place(view))
+            .map_or(&[], Vec::as_slice)
     }
 
     /// Forgets what each view's instance buffer holds, so the next frame writes every row again.
@@ -116,7 +137,7 @@ impl Transparent {
 
     /// The id of a view's instance buffer.
     fn buffer(&self, view: ViewId) -> u32 {
-        self.first_buffer + view.index() as u32
+        self.first_buffer + self.place(view) as u32
     }
 
     /// The most bytes that one frame's instances take in its arena.
@@ -220,18 +241,18 @@ impl Transparent {
         batches: &BatchTable,
         parity: usize,
     ) -> Result<(), RecordError> {
-        let buffer = self.buffer(view);
+        let (buffer, place) = (self.buffer(view), self.place(view));
         if self.capture
-            && let Some(captured) = self.captured.get_mut(view.index())
+            && let Some(captured) = self.captured.get_mut(place)
         {
             captured.clear();
         }
-        let sorted = &self.views[view.index()];
+        let sorted = &self.views[place];
         let items = sorted.items();
         if items.is_empty() {
             return Ok(());
         }
-        let written = &mut self.written[view.index()];
+        let written = &mut self.written[place];
         // The offsets compare as the bits that the write adds, so a frame skips only where it
         // would write the same bytes.
         if written.holds
@@ -297,7 +318,7 @@ impl Transparent {
         written.items.extend_from_slice(items);
         written.offsets.copy_from(sorted.offsets());
         if self.capture
-            && let Some(captured) = self.captured.get_mut(view.index())
+            && let Some(captured) = self.captured.get_mut(place)
         {
             // SAFETY: the arena block holds these bytes until the frame is replayed, and nothing
             // writes them after the loop above.
@@ -332,7 +353,7 @@ impl Transparent {
         scene: u32,
         particles: &ParticlePass,
     ) -> Result<(), RecordError> {
-        let draws = self.views[view.index()].draws();
+        let draws = self.views[self.place(view)].draws();
         if draws.is_empty() {
             return Ok(());
         }

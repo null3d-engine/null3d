@@ -69,7 +69,7 @@ export default defineSketch(async ({ post }) => {
 | Field | What a full-screen effect takes |
 | --- | --- |
 | `kind` | `'fullscreen'`. Any other kind throws E1223. |
-| `frame` | `'resolve'`. No public pass draws an add-on's effect after the tone curve, so another frame point throws E1223. |
+| `frame` | `'resolve'`. An effect draws before the tone curve, so another frame point throws E1223. An [overlay](overlays.md) draws objects after it. |
 | `band` | `'before'`, `'normal'` or `'after'`. It places the pass among the sketch's other effects, whose orders the band's ranges keep in that order. |
 | `order` | The place inside the band. A lower number runs first. |
 | `reads` | `'sceneColor'`, and `'sceneDepth'` when the WGSL reads the depth. Another resource throws E1223. |

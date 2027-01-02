@@ -603,6 +603,37 @@ export default defineSketch(({ scene, geometry, materials, page }) => {
 
 UI libraries need the DOM, so they live on the page. Each change sends one message, and the sketch keeps the value until the next one. Docs: `guides/ui-overlays`, `api/page`.
 
+### A menu that the engine draws
+
+Use HTML for forms, long text and anything that a screen reader must read. Use an overlay for a game's own menus, scores and icons. It draws over the finished picture at the canvas's own pixels, so its text stays sharp at every render scale and keeps its sRGB colors.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+const MENU = 1 << 8;
+
+export default defineSketch(({ scene, geometry, materials, textures }) => {
+  scene.setActiveCamera(scene.createPerspectiveCamera({ position: [0, 2, 8], target: [0, 0, 0] }));
+  const overlay = scene.createOverlay({ layers: MENU });   // one unit is one CSS pixel; the origin is the top left; y points up
+  const canvas = new OffscreenCanvas(256, 64);
+  const paint = canvas.getContext('2d')!;
+  paint.font = '24px sans-serif';
+  paint.fillStyle = '#ffffff';
+  paint.fillText('New game', 16, 40);
+  const label = scene.createMesh({
+    mesh: geometry.plane({ width: 256, height: 64 }),
+    material: materials.unlit({ map: textures.fromCanvas(canvas, { mipmaps: false }), alphaMode: 'blend' }),
+    position: [148, -52, 0],                                // y is negative inside the canvas
+    layers: MENU,
+  });
+  label.setRenderOrder(1);                                  // lower orders draw first; there is no depth test
+  overlay.setEnabled(true);                                 // false hides the menu and keeps its objects out of the scene
+  return {};
+});
+```
+
+Draw long lists and words as rows of one instance batch with `colors` and `values`, over an atlas that the sketch paints. An overlay draws unlit materials and custom materials with `fn unlit`. Lit materials, lines and particles draw nothing there (E1227). Keep the scene cheap under a sharp menu with `quality.set({ maxPixelRatio: 3, maxRenderScale: 0.5 })`, and measure the full-size canvas on the phone. Docs: `api/overlays`, `guides/phones#a-sharp-interface-over-a-softer-scene`.
+
 ## 10. Day and night: sun, sky and environment
 
 ```ts

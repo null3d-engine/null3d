@@ -66,6 +66,7 @@ function recorder(held = false) {
 				baseColor: false,
 				objectIds: false,
 				sceneDepth: false,
+				readsTime: false,
 				alpha: false,
 				shapesDepth: false,
 				permutations: 99,

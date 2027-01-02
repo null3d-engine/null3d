@@ -943,6 +943,23 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 60,
 	},
 	{
+		name: 'drawn-menu',
+		group: 'Motion and interaction',
+		sketch: new URL('./drawn-menu/sketch.ts', import.meta.url),
+		code: 'drawn-menu/',
+		title: 'Menus drawn over the scene',
+		scene: 'Paint shop',
+		summary:
+			'A car turns on a stand in a dark paint shop, and the engine draws a game menu over the finished picture: a see-through panel with a list of paints that scrolls, a price that counts, and buttons that set the render scale. The list repaints the car. At a lower scale the car gets softer, and the text keeps its sharp edges and exact colors.',
+		controls: [
+			{ keys: ['↑', '↓'], does: 'Pick a paint' },
+			{ keys: ['R'], does: 'Change the render scale of the scene' },
+			{ keys: ['Click'], does: 'Pick a paint or a render scale in the menu' },
+		],
+		hold: 2.3,
+		timeoutSeconds: 60,
+	},
+	{
 		name: 'picking',
 		group: 'Motion and interaction',
 		sketch: new URL('./picking/sketch.ts', import.meta.url),

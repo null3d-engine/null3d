@@ -361,6 +361,8 @@ pub(crate) const MOTION_TARGET: &str = "motionVectors";
 const MOTION_VIEW_PASS: &str = "MotionView";
 /// The pass that draws decals over the camera's opaque objects, from the scene's depth so far.
 const DECALS_PASS: &str = "Decals";
+/// The pass that draws the overlays over the finished picture, on the canvas.
+const OVERLAYS_PASS: &str = "Overlays";
 /// The pass that draws the objects that decals skip again, after the decal pass.
 const DECAL_REDRAW_PASS: &str = "DecalRedraw";
 /// The color target of the camera's depth prepass while ambient occlusion splits it from the
@@ -576,6 +578,9 @@ pub(crate) enum Role {
     /// A pass that takes the scene color to the canvas, beside the resolve pass. The graph records
     /// it itself.
     Canvas(CanvasStep),
+    /// Draws the overlays over the finished picture, in the render pass that the final pass opened
+    /// on the canvas, or in one of their own after a resolve.
+    Overlays,
 }
 
 /// A name for a view's pass or resource: `camera` for the camera's view, and `other` followed by
@@ -700,6 +705,8 @@ pub(crate) struct FrameGraph {
     /// The words of the frame's list that differ between a frame that blends a still view and one
     /// that does not, in order, which the still comparison leaves out.
     word_marks: Vec<Range<usize>>,
+    /// The words of the overlays' uploads before those, which join them.
+    upload_marks: Vec<Range<usize>>,
     /// The custom effects that the sketch runs, with their passes.
     effects: EffectChain,
     /// The full-screen passes' GPU objects.
@@ -752,6 +759,10 @@ pub(crate) struct FrameGraph {
     /// True when the device draws into one-sample targets of 16-bit floats, which the blended layers
     /// need.
     float16_targets: bool,
+    /// True while an overlay exists, shown or hidden, so the graph declares the overlays' pass.
+    overlays_wanted: bool,
+    /// True in a frame with an overlay that draws something.
+    overlays_draw: bool,
     /// True while some object is a decal.
     decals_wanted: bool,
     /// True while objects on the layers that decals skip draw again after them.
@@ -904,6 +915,7 @@ impl FrameGraph {
             scale: RenderScale::FULL,
             two_step_report: [0; 5],
             word_marks: Vec::with_capacity(WORD_MARKS),
+            upload_marks: Vec::new(),
             effects: EffectChain::new(
                 ids.effects,
                 scene_color.is_hdr(),
@@ -934,6 +946,8 @@ impl FrameGraph {
             motion_view: MotionView::new(ids.motion),
             motion_declared: false,
             float16_targets: true,
+            overlays_wanted: false,
+            overlays_draw: false,
             decals_wanted: false,
             redraws_wanted: false,
             decals_declared: false,
@@ -1386,6 +1400,29 @@ impl FrameGraph {
             self.redraws_wanted = redraws;
             self.declared = false;
         }
+    }
+
+    /// What the overlays' pipelines draw into: the canvas alone, with one sample and no depth. Each
+    /// build writes the display's color itself, so the pass sets no bit for it.
+    pub(crate) const fn overlay_targets() -> PassTargets {
+        PassTargets {
+            color_format: format::CANVAS,
+            depth_format: format::NONE,
+            samples: 1,
+            permutation: 0,
+            mask_format: format::NONE,
+        }
+    }
+
+    /// Turns the overlays' pass on while an overlay exists (`on`), and says whether one draws
+    /// something in the frame that comes (`draws`). The passes are declared again only when `on`
+    /// changes, so a menu that opens and closes keeps the plan.
+    pub(crate) fn set_overlays(&mut self, on: bool, draws: bool) {
+        if on != self.overlays_wanted {
+            self.overlays_wanted = on;
+            self.declared = false;
+        }
+        self.overlays_draw = on && draws;
     }
 
     /// Turns the light depth reduction on while the camera's grid lists a light, for the next
@@ -2956,6 +2993,18 @@ impl FrameGraph {
             output,
         });
         self.enable_outputs();
+        if self.overlays_wanted {
+            // The pass reads the target of every view that a texture shows, as the camera's
+            // passes do, so a panel can show one. It writes the canvas alone, as the final pass
+            // does, so it joins that pass's render pass.
+            let mut pass = Pass::new(OVERLAYS_PASS, PassKind::Scene).size(Size::Canvas);
+            for (index, view) in views.iter().enumerate().skip(1) {
+                if !view.is_removed() && view.target().shown {
+                    pass = pass.reads(named[index].color.clone());
+                }
+            }
+            self.add(pass.writes(CANVAS), Role::Overlays);
+        }
         self.views = views.len();
         self.declared = true;
     }
@@ -3352,8 +3401,15 @@ impl FrameGraph {
         self.canvas_passes.still.set(still, eligible);
     }
 
+    /// Gives the words that the frame's list holds already and that only overlays read, in order,
+    /// so the still comparison leaves them out too. Call it before [`FrameGraph::record`].
+    pub(crate) fn set_upload_marks(&mut self, marks: &[Range<usize>]) {
+        self.upload_marks.clear();
+        self.upload_marks.extend_from_slice(marks);
+    }
+
     /// The words of the last recorded frame's list that differ between a frame that blends a still
-    /// view and one that does not, in order.
+    /// view and one that does not, and those that only overlays read, in order.
     pub(crate) fn word_marks(&self) -> &[Range<usize>] {
         &self.word_marks
     }
@@ -4549,6 +4605,7 @@ impl FrameGraph {
     ) -> Result<(), RecordError> {
         let mut marks = std::mem::take(&mut self.word_marks);
         marks.clear();
+        marks.append(&mut self.upload_marks);
         let recorded = self.record_steps(
             list,
             clear,
@@ -4753,7 +4810,7 @@ impl FrameGraph {
                     // still comparison whole: its render pass's load operations may differ too.
                     let swapped_step = passes
                         .iter()
-                        .all(|&pass| matches!(self.roles[pass.index()], Role::Canvas(_)));
+                        .all(|&pass| on_canvas(self.roles[pass.index()]));
                     let step_start = list.len();
                     // The two-step pass reads the meter's texel in its first step, so the meter
                     // records before that step.
@@ -4798,7 +4855,7 @@ impl FrameGraph {
                         let role = self.roles[pass.index()];
                         // Where the final pass and its still build share a step with other passes,
                         // the frame records one of them, and the still comparison leaves out which.
-                        let swapped = matches!(role, Role::Canvas(_));
+                        let swapped = on_canvas(role);
                         if swapped && !self.draws(role) {
                             continue;
                         }
@@ -4880,6 +4937,7 @@ impl FrameGraph {
             Role::Canvas(step) => self.canvas_passes.draws(step, self.two_step_runs()),
             Role::Step(step, pass) => self.steps.draws(step, pass),
             Role::Clouds(step) => self.clouds.draws(step),
+            Role::Overlays => self.overlays_draw,
             Role::Screen(step) => self.screen.draws(step, self.screen_frame()),
             // A resting bounce light needs no copy of its own.
             Role::TransmissionCopy => {
@@ -4941,6 +4999,7 @@ impl FrameGraph {
             Role::Motion => (P::Motion, 0),
             Role::MotionView => (P::MotionView, 0),
             Role::Canvas(step) => (step.label(), 0),
+            Role::Overlays => (P::Overlays, 0),
         };
         pass_role::label(code, place)
     }
@@ -5692,7 +5751,15 @@ fn role_scope(role: Role) -> u32 {
         Role::Motion => scope::MOTION,
         Role::MotionView => scope::MOTION_VIEW,
         Role::Canvas(step) => step.scope(),
+        Role::Overlays => scope::OVERLAYS,
     }
+}
+
+/// True for a pass that draws on the canvas alone: the final pass, its still build, and the
+/// overlays over them. What it records changes no accumulated color, so the still comparison leaves
+/// it out.
+fn on_canvas(role: Role) -> bool {
+    matches!(role, Role::Canvas(_) | Role::Overlays)
 }
 
 /// The pass, optional when it belongs to a view other than the camera's, so it runs only while a

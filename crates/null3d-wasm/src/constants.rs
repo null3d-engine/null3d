@@ -133,6 +133,14 @@ pub mod shading {
     /// The bit of a custom shading whose WGSL reads an instance's index or an object's id, which
     /// the frame builders then keep in the table of object ranges.
     pub const CUSTOM_OBJECT_IDS: u32 = 1 << 31;
+    /// A bit of `createMaterial`'s `extras`: the camera's one-sample layer draws the material's
+    /// blended surfaces while the scene has more than one sample.
+    pub const EXTRA_SINGLE_LAYER: u32 = 1;
+    /// A bit of the extras: a custom material's WGSL declares `fn unlit`, so an overlay draws it.
+    pub const EXTRA_UNLIT: u32 = 1 << 1;
+    /// A bit of the extras: a custom material's WGSL never reads the frame's time, so an overlay
+    /// that draws it rests while nothing else changes.
+    pub const EXTRA_TIMELESS: u32 = 1 << 2;
 }
 
 /// The map slots that `setMaterialMap` takes, in the order of a material's row, then the maps that
@@ -562,6 +570,9 @@ pub mod camera_target {
     pub const SHADOWS: u32 = 1;
     /// The camera of a scene pass's view: this number plus the view's place, from 1.
     pub const PASS_VIEWS: u32 = 2;
+    /// The camera of an overlay: this number plus the overlay's place, from 1. It lies past the
+    /// place of every view.
+    pub const OVERLAYS: u32 = 1 << 8;
 }
 
 /// How a depth prepass that a screen step splits from the opaque pass starts the stand-in color
@@ -1308,6 +1319,9 @@ pub fn typescript() -> String {
                 ("CUSTOM_CASTER", shading::CUSTOM_CASTER),
                 ("CUSTOM_OBJECT_IDS", shading::CUSTOM_OBJECT_IDS),
                 ("CUSTOM_SHAPES_DEPTH", shading::CUSTOM_SHAPES_DEPTH),
+                ("EXTRA_SINGLE_LAYER", shading::EXTRA_SINGLE_LAYER),
+                ("EXTRA_UNLIT", shading::EXTRA_UNLIT),
+                ("EXTRA_TIMELESS", shading::EXTRA_TIMELESS),
             ],
         ),
         // The row flags that a material may change after its creation.
@@ -1802,6 +1816,7 @@ pub fn typescript() -> String {
                 ("VIEW", camera_target::VIEW),
                 ("SHADOWS", camera_target::SHADOWS),
                 ("PASS_VIEWS", camera_target::PASS_VIEWS),
+                ("OVERLAYS", camera_target::OVERLAYS),
             ],
         ),
         (
@@ -1882,6 +1897,7 @@ pub fn typescript() -> String {
                 ("CLOUDS", null3d_render::scope::CLOUDS),
                 ("MOTION_BLUR", null3d_render::scope::MOTION_BLUR),
                 ("CAPSULE_SHADOWS", null3d_render::scope::CAPSULE_SHADOWS),
+                ("OVERLAYS", null3d_render::scope::OVERLAYS),
             ],
         ),
         // The draw list's codes that `createTexture` takes, so the sketch thread needs no import of

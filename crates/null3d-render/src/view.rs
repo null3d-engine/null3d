@@ -38,6 +38,7 @@ use crate::effects::{EFFECT_FLOATS, EffectMaps};
 use crate::frame_data::FrameUniform;
 use crate::graph::{RenderScale, Size};
 use crate::mirror::Mirror;
+use crate::overlay::MAX_OVERLAYS;
 use crate::shadow_tiles::MAX_TILES;
 use crate::shadows::MAX_CASCADES;
 
@@ -47,8 +48,11 @@ pub const MAX_VIEWS: usize = 32;
 /// The most views of every kind: the views of cameras, then the cascades of the directional
 /// light's shadows, then the tiles of the point and spot lights' shadow atlas, which cull and draw
 /// as views do, then the view of the outline effect's mask, then the view of the subsurface blur's
-/// skin pass, the motion view, and the view of the tone mask.
-pub const MAX_VIEW_IDS: usize = MAX_VIEWS + MAX_CASCADES + MAX_TILES + 4;
+/// skin pass, the motion view, the view of the tone mask, and the views of the overlays.
+pub const MAX_VIEW_IDS: usize = SCENE_VIEW_IDS + MAX_OVERLAYS;
+
+/// The views of every kind that draw the scene, whose ids come before the overlays'.
+pub(crate) const SCENE_VIEW_IDS: usize = MAX_VIEWS + MAX_CASCADES + MAX_TILES + 4;
 
 /// The first id of the shadow atlas's tiles.
 const FIRST_TILE: usize = MAX_VIEWS + MAX_CASCADES;
@@ -77,6 +81,11 @@ impl ViewId {
     /// material keeps its color as the display shows it, into the blue channel of the outline
     /// mask, after the motion view.
     pub const TONE: ViewId = ViewId((FIRST_TILE + MAX_TILES + 3) as u16);
+
+    /// The view of the overlay at `place` (see [`crate::overlay`]), after every view of the scene.
+    pub const fn overlay(place: usize) -> Self {
+        Self((SCENE_VIEW_IDS + place) as u16)
+    }
 
     /// The view's place in the list, from 0.
     pub const fn index(self) -> usize {

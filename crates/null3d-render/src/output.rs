@@ -213,6 +213,9 @@ impl OutputUniform {
     /// [`encode_radiance`], in place of the display's color. The probe's filter decodes it back
     /// into light, so a surface that reflects the probe takes the tone curve once.
     pub const CAPTURE_RADIANCE: u32 = 5;
+    /// The tone-mapping code of an overlay's frame (see [`crate::overlay`]): a custom material
+    /// writes its own color encoded as sRGB, with no curve, vignette or dither.
+    pub const OVERLAY: u32 = 6;
 
     /// Sets the size the scene drew at, in pixels. Each side keeps its low 16 bits, which hold any
     /// texture size a GPU makes.

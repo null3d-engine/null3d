@@ -144,6 +144,9 @@ import {
 	SHADING_CUSTOM_SHAPES_DEPTH,
 	SHADING_CUSTOM_TEXTURE_SHIFT,
 	SHADING_CUSTOM_TRANSMISSION,
+	SHADING_EXTRA_SINGLE_LAYER,
+	SHADING_EXTRA_TIMELESS,
+	SHADING_EXTRA_UNLIT,
 	SHADING_LINE,
 	SHADING_LIT,
 	SHADING_SPRITE,
@@ -3173,6 +3176,11 @@ interface CompiledMaterial extends CompiledWgsl, TemplateKeys {
 	readonly objectIds?: boolean;
 	/** True when the WGSL reads the copy of the scene's depth through `sceneDepth`. */
 	readonly sceneDepth?: boolean;
+	/**
+	 * False when the WGSL never reads the frame's time, so an overlay that draws the material rests
+	 * while nothing else changes. Without the field, it may read it.
+	 */
+	readonly readsTime?: boolean;
 	/** The functions that the WGSL declares for the engine to call, such as `surface`. */
 	readonly functions: readonly string[];
 	/** True when the WGSL sets or reads the surface's alpha. */
@@ -6346,7 +6354,8 @@ export class Materials {
 	 * Creates a material in the engine core, with its standard options and the feature bits
 	 * `extra` and its layers, and returns its id. `sway` is the distance from the camera out to
 	 * which a custom material's vertex offset moves, in meters, or 0 for every distance.
-	 * `singleLayer` draws its blended surfaces in the camera's one-sample layer.
+	 * `extras` holds `SHADING_EXTRA_*` bits, such as the one that draws its blended surfaces in the
+	 * camera's one-sample layer.
 	 */
 	private createId(
 		shading: number,
@@ -6355,7 +6364,7 @@ export class Materials {
 		layered = hasLayers(options),
 		extra = 0,
 		sway = 0,
-		singleLayer = false,
+		extras = 0,
 	): {
 		id: number;
 		owners: SlotOwners;
@@ -6417,7 +6426,8 @@ export class Materials {
 		if (options.alphaMode === 'blend' && options.blending === 'weighted')
 			this.shaders.need('weighted');
 		// So do the one-sample layer's steps.
-		if (singleLayer && options.alphaMode === 'blend') this.shaders.need('single_layer');
+		if (extras & SHADING_EXTRA_SINGLE_LAYER && options.alphaMode === 'blend')
+			this.shaders.need('single_layer');
 		if (features & MATERIAL_FEATURE_DECAL) this.shaders.need('decals');
 		if (bumps(options)) this.shaders.need('bump');
 		if (options.displacementMap) this.shaders.needDisplacement(options.parallax === true);
@@ -6438,7 +6448,7 @@ export class Materials {
 				constant,
 				slopeScale,
 				sway,
-				singleLayer ? 1 : 0,
+				extras,
 			),
 			call,
 		);
@@ -6722,7 +6732,9 @@ export class Materials {
 				(alpha || compiled.functions.includes('coverage') ? MATERIAL_FEATURE_CASTER_COVERAGE : 0) |
 				(options.castsStill ? MATERIAL_FEATURE_STILL_CASTER : 0),
 			options.swayDistance ?? 0,
-			(options as InternalShaderOptions).singleLayer === true,
+			((options as InternalShaderOptions).singleLayer ? SHADING_EXTRA_SINGLE_LAYER : 0) |
+				(compiled.functions.includes('unlit') ? SHADING_EXTRA_UNLIT : 0) |
+				(compiled.readsTime === false ? SHADING_EXTRA_TIMELESS : 0),
 		);
 		// The copy of the opaque depth draws with the particle depth shaders, so the file loads
 		// with the material, before its first frame.

@@ -171,6 +171,7 @@ export default defineSketch(async (ctx) => {
 | `scene.createOrthographicCamera({ height, near, far, position, target, layers })` | OrthographicCamera | Or left, right, top, bottom in place of height |
 | `scene.setActiveCamera(camera)` | | The camera the canvas shows |
 | `scene.createView({ camera, rect })` | SceneView | Draws the scene again from `camera` into a rectangle of the canvas, after the camera's view and in the same frame: a split screen or a picture in picture. `rect` is `[x, y, width, height]` as fractions from the canvas's top-left. `view.setCamera`, `view.setRect` (a layout change, not every frame), `view.destroy()`. `view.screenToRay`, `view.worldToScreen`, `view.contains` and `scene.viewAt(x, y)` pick in its image (`guides/multiple-views`) |
+| `scene.createOverlay({ layers, camera })` | Overlay | Draws the objects on `layers` over the finished picture, at the canvas's pixels and in their own sRGB colors. Without `camera`, one unit is one CSS pixel from the top left, with y up. `setRenderOrder` orders meshes, batches and sprites. `setEnabled`, `setCamera`, `destroy`. Up to 4 |
 | `scene.createDirectionalLight(opts)`, `createPointLight`, `createSpotLight`, `createHemisphereLight`, `createAmbientLight` | Light | Section 7 |
 | `scene.setBackground('#rrggbb')` or `scene.setBackground(texture)` | | Any color input (section 20), or a texture that fills the view behind every object, stretched to the view's shape |
 | `scene.setBackground({ sky: { sunPosition, turbidity, rayleigh, mieCoefficient, mieDirectionalG, cloudCoverage, time } })` | | The Preetham daylight model with a sun disc and clouds; `api/environment` lists each setting and its default. Clouds move with `time` times `cloudSpeed`; `cloudCoverage: 0` draws none. To change their speed during play, keep `cloudSpeed` fixed and add `dt` times the speed factor to `time`: a new `cloudSpeed` makes the clouds jump. The High and Ultra presets draw volumetric clouds from the same settings, and `quality.set({ cloudSteps })` reaches them on any preset. The governor does not lower those steps; a `quality.setBudget` whose scale sets fewer steps lets it. Lights nothing by itself: `assets.skyEnvironment()` lights with it |
@@ -235,7 +236,7 @@ obj.on('click', fn); obj.off('click', fn);  // also 'pointerdown', 'pointerup', 
 obj.animator();                      // section 12
 ```
 
-Meshes also have these calls. `setCastShadows` and `setReceiveShadows` are stored until shadows draw. `setRenderOrder` orders blended objects before their depth.
+Meshes also have these calls. `setCastShadows` and `setReceiveShadows` are stored until shadows draw. `setRenderOrder` orders blended objects before their depth. Instance, sprite, point and line batches have the call too.
 
 ```ts
 mesh.setMaterial(material);          mesh.setMesh(geometry);       // setMesh brings back the mesh's bounds

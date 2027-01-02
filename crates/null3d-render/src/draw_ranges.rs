@@ -233,12 +233,14 @@ impl DrawRanges {
         let ranged = |slot: usize| {
             scene.flags()[slot] & flags::CAST_SHADOWS != 0
                 && scene.meshes()[slot] != NO_MESH
+                && !scene.in_overlay(slot)
                 && !RowRanges::Rows(scene.draw_ranges()).range(slot).is_none()
         };
         let slots = scene.slots().high_water() as usize;
         let objects = scene.any_draw_range() && (0..slots).any(ranged);
         let batches = input.batches.iter().filter(|(_, batch)| {
             batch.shadows() & flags::CAST_SHADOWS != 0
+                && !input.batches.in_overlay(batch)
                 && !batch_ranges(input.batches, batch).is_none()
         });
         let objects = objects.then_some((None, None)).into_iter();

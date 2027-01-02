@@ -85,6 +85,7 @@ use null3d_render::morph::{ARRAY_VALUES, MAX_DELTA_TEXELS, MorphError, MorphTarg
 use null3d_render::motion_blur::{self, MotionBlur};
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
+use null3d_render::overlay::OverlayCamera;
 use null3d_render::patches::{PatchError, PatchTree};
 use null3d_render::physical_sky::{Atmosphere, StarMap};
 use null3d_render::pipelines::{BuildsAhead, DepthBias};
@@ -1628,7 +1629,8 @@ pub fn frame_rests() -> bool {
     with_engine(|e| {
         // A frame with a pick's read must draw, whatever the still view accumulated: a frame the
         // thread that draws takes without drawing it would never copy the ids back.
-        rests = !e.pick_recorded && e.renderer.still().rests();
+        // So must a frame whose overlays changed, which draw over the picture that rests.
+        rests = !e.pick_recorded && !e.renderer.overlays_changed() && e.renderer.still().rests();
         0
     });
     rests
@@ -2172,14 +2174,37 @@ pub fn reserve_batch_ranges(batch: u32) -> u32 {
     })
 }
 
+/// Sets the layers of a batch, as a 32-bit mask. A batch that joins or leaves an overlay moves
+/// between the draw tables, which are then built again.
 #[wasm_bindgen(js_name = setBatchLayers)]
 pub fn set_batch_layers(batch: u32, mask: u32) -> u32 {
-    with_engine(|e| match e.batches.get_mut(Handle::from_raw(batch)) {
-        Ok(batch) => {
-            batch.set_layers(mask);
-            0
+    with_engine(|e| {
+        let overlays = e.batches.overlay_layers();
+        match e.batches.get_mut(Handle::from_raw(batch)) {
+            Ok(batch) => {
+                let joined = (batch.layers() & overlays != 0) != (mask & overlays != 0);
+                batch.set_layers(mask);
+                e.structure_changed |= joined;
+                0
+            }
+            Err(error) => core_failure(error),
         }
-        Err(error) => core_failure(error),
+    })
+}
+
+/// Sets the render order of every row of a batch, the first call value: where the rows sort among
+/// the blended objects, or among the objects of an overlay. Rows of a lower order draw first.
+#[wasm_bindgen(js_name = setBatchRenderOrder)]
+pub fn set_batch_render_order(batch: u32) -> u32 {
+    with_engine(|e| {
+        let [order] = e.call_values();
+        match e.batches.get_mut(Handle::from_raw(batch)) {
+            Ok(batch) => {
+                batch.set_render_order(order);
+                0
+            }
+            Err(error) => core_failure(error),
+        }
     })
 }
 
@@ -3424,8 +3449,7 @@ pub fn mesh_format(mesh: u32) -> u32 {
 /// `bias_slope`, whose positive values push the surface away. A custom material whose vertex offset
 /// sways gives the distance from the camera out to which it moves, in meters, as `sway_distance`:
 /// past it the material's casters stand still, so far shadow cascades keep their layers. Zero sways
-/// at every distance. A `single_layer` that is not 0 draws the material's blended surfaces in the
-/// camera's one-sample layer while the scene has more than one sample.
+/// at every distance. `extras` holds the `shading::EXTRA_*` bits.
 #[wasm_bindgen(js_name = createMaterial)]
 #[allow(clippy::too_many_arguments)]
 pub fn create_material(
@@ -3438,7 +3462,7 @@ pub fn create_material(
     bias_constant: f32,
     bias_slope: f32,
     sway_distance: f32,
-    single_layer: u32,
+    extras: u32,
 ) -> u32 {
     let shading = match shading {
         shading::UNLIT => Shading::Unlit,
@@ -3462,6 +3486,8 @@ pub fn create_material(
             caster: custom & shading::CUSTOM_CASTER != 0,
             object_ids: custom & shading::CUSTOM_OBJECT_IDS != 0,
             shapes_depth: custom & shading::CUSTOM_SHAPES_DEPTH != 0,
+            unlit: extras & shading::EXTRA_UNLIT != 0,
+            reads_clock: extras & shading::EXTRA_TIMELESS == 0,
         }),
         _ => Shading::Lit,
     };
@@ -3477,7 +3503,7 @@ pub fn create_material(
             .set_sway(id, sway_distance)
             .map_err(material_failure)?;
         table
-            .set_single_layer(id, single_layer != 0)
+            .set_single_layer(id, extras & shading::EXTRA_SINGLE_LAYER != 0)
             .map_err(material_failure)?;
         // A wireframe draws each part's edge list, which the meshes keep from the first one on.
         if features & materials::feature::WIREFRAME != 0 {
@@ -4312,6 +4338,11 @@ fn set_camera<const N: usize>(
         let camera = Handle::from_raw(camera);
         if target == camera_target::SHADOWS {
             settings.set_shadow_camera(Some((camera, lens)));
+        } else if let Some(place) = target.checked_sub(camera_target::OVERLAYS + 1) {
+            // The scene keeps the lens of a destroyed overlay's camera out of the engine.
+            let _ = settings.overlays_mut().change(place, |overlay| {
+                overlay.camera = OverlayCamera::Object(camera, lens);
+            });
         } else if let Some(place) = target.checked_sub(camera_target::PASS_VIEWS) {
             let view = ViewId::from_place(place as usize);
             settings.set_view_camera(view, camera, lens);
@@ -4319,6 +4350,80 @@ fn set_camera<const N: usize>(
         } else {
             settings.set_camera(camera, lens);
             settings.set_layers(ViewId::CAMERA, layers);
+        }
+        0
+    })
+}
+
+// --- Overlays ---
+
+/// Tells the scene and the batches which layers the overlays draw, after an overlay came, went or
+/// took other layers. Their objects move between the draw tables, which are built again.
+fn sync_overlay_layers(e: &mut Engine) {
+    let layers = e.renderer.settings().overlays().layers();
+    if e.scene.overlay_layers() != layers {
+        e.scene.set_overlay_layers(layers);
+        e.batches.set_overlay_layers(layers);
+    }
+    e.structure_changed = true;
+}
+
+/// Makes an overlay of the objects on `layers`, which draws them over the finished picture, and
+/// returns its place, from 1, or 0 while `null3d_render::overlay::MAX_OVERLAYS` exist. Its camera
+/// measures in CSS pixels until `setPerspectiveCamera` or `setOrthographicCamera` gives it another,
+/// with `constants::camera_target::OVERLAYS` plus its place.
+#[wasm_bindgen(js_name = createOverlay)]
+pub fn create_overlay(layers: u32) -> u32 {
+    value_with_engine(|e| {
+        let overlays = e.renderer.settings_mut().overlays_mut();
+        let Ok(place) = overlays.create(layers, OverlayCamera::CssPixels) else {
+            return Ok(0);
+        };
+        sync_overlay_layers(e);
+        Ok(place + 1)
+    })
+}
+
+/// Shows or hides the overlay at `place`, from 1. A hidden overlay keeps its objects.
+#[wasm_bindgen(js_name = setOverlayEnabled)]
+pub fn set_overlay_enabled(place: u32, enabled: bool) -> u32 {
+    with_engine(|e| {
+        let overlays = e.renderer.settings_mut().overlays_mut();
+        // The scene calls for its live overlays alone.
+        let _ = overlays.change(place.wrapping_sub(1), |overlay| overlay.enabled = enabled);
+        0
+    })
+}
+
+/// Makes the overlay at `place`, from 1, measure in CSS pixels again, as it did when it was made.
+#[wasm_bindgen(js_name = clearOverlayCamera)]
+pub fn clear_overlay_camera(place: u32) -> u32 {
+    with_engine(|e| {
+        let overlays = e.renderer.settings_mut().overlays_mut();
+        let _ = overlays.change(place.wrapping_sub(1), |overlay| {
+            overlay.camera = OverlayCamera::CssPixels;
+        });
+        0
+    })
+}
+
+/// True when an overlay draws mesh `mesh` with material `material`, for the check of development
+/// builds.
+#[wasm_bindgen(js_name = drawsOnOverlay)]
+pub fn draws_on_overlay(mesh: u32, material: u32) -> bool {
+    value_with_engine(|e| {
+        let settings = e.renderer.settings();
+        Ok(u32::from(settings.draws_on_overlay(mesh, material)))
+    }) != 0
+}
+
+/// Removes the overlay at `place`, from 1. Its objects draw in the scene again.
+#[wasm_bindgen(js_name = destroyOverlay)]
+pub fn destroy_overlay(place: u32) -> u32 {
+    with_engine(|e| {
+        let overlays = e.renderer.settings_mut().overlays_mut();
+        if overlays.destroy(place.wrapping_sub(1)).is_ok() {
+            sync_overlay_layers(e);
         }
         0
     })

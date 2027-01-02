@@ -535,6 +535,8 @@ fn card_shading() -> Shading {
         caster: true,
         object_ids: false,
         shapes_depth: false,
+        unlit: false,
+        reads_clock: true,
     })
 }
 

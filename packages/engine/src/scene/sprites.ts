@@ -192,6 +192,7 @@ const NO_ROWS: SpriteRows = {
 export interface SpriteBatchRows extends PointerRows {
 	setActiveCount(count: number): void;
 	setLayers(mask: number): void;
+	setRenderOrder(order: number): void;
 	markDirty(start?: number, count?: number): void;
 	destroy(): void;
 }
@@ -298,6 +299,15 @@ export class SpriteBatch implements ViewHolder {
 	/** Puts every sprite on the layers of a 32-bit mask. A new mask needs no rebuild. */
 	setLayers(mask: number): void {
 		this.batch.setLayers(mask);
+	}
+
+	/**
+	 * Sets where the sprites draw among the blended objects, and on an overlay, lower first, as
+	 * `Mesh.setRenderOrder` does for a mesh. The default is 0. Sprites of one order draw farthest
+	 * first in the scene, and in their row order on an overlay. It allocates nothing.
+	 */
+	setRenderOrder(order: number): void {
+		this.batch.setRenderOrder(order);
 	}
 
 	/** Marks sprites of a static batch to update and upload. */
@@ -464,6 +474,15 @@ export class PointBatch {
 	/** Puts every point on the layers of a 32-bit mask. A new mask needs no rebuild. */
 	setLayers(mask: number): void {
 		this.sprites.setLayers(mask);
+	}
+
+	/**
+	 * Sets where the points draw among the blended objects, and on an overlay, lower first, as
+	 * `Mesh.setRenderOrder` does for a mesh. The default is 0. Points of one order draw farthest
+	 * first in the scene, and in their row order on an overlay. It allocates nothing.
+	 */
+	setRenderOrder(order: number): void {
+		this.sprites.setRenderOrder(order);
 	}
 
 	/** Marks points of a static batch to update and upload. */

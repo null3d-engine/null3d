@@ -355,6 +355,8 @@ export interface CoreGlue extends CoreErrors {
 	reserveBatchRanges(batch: number): number;
 	/** Sets the layer mask of every row of a batch, as an unsigned 32-bit number. */
 	setBatchLayers(batch: number, mask: number): number;
+	/** Sets the render order of every row of a batch, the first call value. */
+	setBatchRenderOrder(batch: number): number;
 	/** Sets whether every row of a batch casts and receives shadows, from an object's flag bits. */
 	setBatchShadows(batch: number, bits: number): number;
 	markBatchDirty(batch: number, start: number, count: number): number;
@@ -638,9 +640,9 @@ export interface CoreGlue extends CoreErrors {
 	 * A material with a linear color and opacity. `shading` is one of the `SHADING_*` codes, and
 	 * `features` holds `MATERIAL_FEATURE_*` bits, fixed from then on, as is the depth bias: three.js's
 	 * polygon offset units and factor. `swayDistance` is the distance from the camera out to which a
-	 * custom material's vertex offset moves, in meters, or 0 for every distance. A `singleLayer` of
-	 * 1 draws the material's blended surfaces in the camera's one-sample layer while the scene has
-	 * more than one sample, and 0 draws them in the transparent pass.
+	 * custom material's vertex offset moves, in meters, or 0 for every distance. `extras`
+	 * holds `SHADING_EXTRA_*` bits: one draws the material's blended surfaces in the camera's
+	 * one-sample layer while the scene has more than one sample, in place of the transparent pass.
 	 */
 	createMaterial(
 		shading: number,
@@ -652,7 +654,7 @@ export interface CoreGlue extends CoreErrors {
 		biasConstant: number,
 		biasSlope: number,
 		swayDistance: number,
-		singleLayer: number,
+		extras: number,
 	): number;
 	/**
 	 * Changes one value of a material, `param` (a `MATERIAL_PARAM_*` code), and keeps the others.
@@ -1024,6 +1026,20 @@ export interface CoreGlue extends CoreErrors {
 	setSceneViewRect(place: number): number;
 	/** Removes the view at `place`, from the next frame on. */
 	removeSceneView(place: number): number;
+	/**
+	 * Makes an overlay of the objects on `layers`, which measures in CSS pixels until a camera call
+	 * with `CAMERA_TARGET_OVERLAYS` plus its place gives it a lens. Returns its place from 1, or 0
+	 * when the scene has the most overlays already.
+	 */
+	createOverlay(layers: number): number;
+	/** Shows or hides the overlay at `place`, from the next frame on. */
+	setOverlayEnabled(place: number, enabled: boolean): number;
+	/** Makes the overlay at `place` measure in CSS pixels again. */
+	clearOverlayCamera(place: number): number;
+	/** Removes the overlay at `place`, whose objects draw in the scene again. */
+	destroyOverlay(place: number): number;
+	/** True when an overlay draws the mesh with the material, both by id. */
+	drawsOnOverlay(mesh: number, material: number): boolean;
 	/**
 	 * Gives the full-screen pass of a view place the uniforms at `effectValues` and the textures at
 	 * `effectTextures`, from the next frame on, or fails with the render graph's error.
@@ -1761,6 +1777,7 @@ export const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setBatchDrawRange',
 	'reserveBatchRanges',
 	'setBatchLayers',
+	'setBatchRenderOrder',
 	'setBatchShadows',
 	'markBatchDirty',
 	'splatChunksReserve',
@@ -1878,6 +1895,11 @@ export const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'addSceneView',
 	'setSceneViewRect',
 	'removeSceneView',
+	'createOverlay',
+	'setOverlayEnabled',
+	'clearOverlayCamera',
+	'destroyOverlay',
+	'drawsOnOverlay',
 	'setPassValues',
 	'setReflectionScale',
 	'setAreaLightCap',

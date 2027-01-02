@@ -326,6 +326,14 @@ const DOCS = {
 		],
 		see: ['guides/loading-screens', 'api/assets'],
 	},
+	E1227: {
+		title: 'Object cannot draw on an overlay',
+		cause:
+			'An object, an instance batch or another batch is on a layer of an overlay from scene.createOverlay(), and no overlay draws it. An overlay draws over the finished picture, where there is no light, so it draws nothing of a lit material. Development builds report each object once.',
+		see: ['api/overlays'],
+		example:
+			'E1227: "Panel" (slot 12) is on a layer of an overlay, which draws nothing of it: its material takes light, or an overlay does not draw its kind.',
+	},
 	E1301: {
 		title: 'No usable GPU path',
 		cause: 'The browser offers neither WebGPU nor WebGL2 for the way the engine was asked to draw.',

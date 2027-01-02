@@ -72,6 +72,7 @@ function material(variants: number): CompiledMaterial {
 		baseColor: true,
 		objectIds: false,
 		sceneDepth: false,
+		readsTime: false,
 		shapesDepth: false,
 		alpha: false,
 	};

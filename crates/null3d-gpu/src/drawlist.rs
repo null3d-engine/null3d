@@ -2274,6 +2274,15 @@ pub mod template {
     pub const PARTICLE_STRIP: u32 = 145;
     /// [`PARTICLE_STRIP`] lit by the scene, bound as [`PARTICLE_LIT`] is.
     pub const PARTICLE_STRIP_LIT: u32 = 146;
+    /// [`INSTANCED_UNLIT`] on an overlay, which draws on the canvas after the final pass: it writes
+    /// the color that the display shows, with no exposure, curve, fog, vignette or dither.
+    pub const OVERLAY_UNLIT: u32 = 147;
+    /// [`INSTANCED_UNLIT_MAP`] on an overlay.
+    pub const OVERLAY_UNLIT_MAP: u32 = 148;
+    /// [`SPRITE`] on an overlay.
+    pub const OVERLAY_SPRITE: u32 = 149;
+    /// [`SPRITE_MAP`] on an overlay.
+    pub const OVERLAY_SPRITE_MAP: u32 = 150;
     /// The motion debug view: one triangle over the scene color, which shows each pixel's whole
     /// motion, the camera's part from the depth and the surface's own from the motion target. It
     /// binds as a custom effect that reads depth does.
@@ -2545,7 +2554,7 @@ pub mod template {
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
-    pub const CUSTOM_FIRST: u32 = 147;
+    pub const CUSTOM_FIRST: u32 = 151;
     }
 
     /// True for a pipeline that draws into a second color target of `format::R16_FLOAT` beside its
@@ -2779,6 +2788,10 @@ pub mod groups {
         (template::TONE_MASK, MESH),
         (template::SPRITE, MESH),
         (template::SPRITE_MAP, MESH),
+        (template::OVERLAY_UNLIT, MESH),
+        (template::OVERLAY_UNLIT_MAP, MESH),
+        (template::OVERLAY_SPRITE, MESH),
+        (template::OVERLAY_SPRITE_MAP, MESH),
         (template::OCCLUSION_EARLY, own!(layout::CULL)),
         (template::OCCLUSION_LATE, own!(layout::CULL)),
         (template::CULL_ORDER, own!(layout::CULL)),
@@ -3897,7 +3910,7 @@ mod tests {
 
     #[test]
     fn engine_templates_have_unique_ids_below_the_custom_ones() {
-        assert_eq!(template::CUSTOM_FIRST, 147);
+        assert_eq!(template::CUSTOM_FIRST, 151);
         let mut ids: Vec<u32> = typescript_constants()
             .lines()
             .filter_map(|line| line.strip_prefix("export const TEMPLATE_"))

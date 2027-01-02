@@ -395,6 +395,17 @@
       "detect": "\\.renderOrder\\s*="
     },
     {
+      "id": "hud-scene",
+      "category": "Scene graph",
+      "three": "A second scene and an OrthographicCamera, drawn after renderer.clearDepth()",
+      "status": "changed",
+      "target": "scene.createOverlay({ layers })",
+      "notes": "Put the interface's objects in the same scene, on a layer of their own. They draw after the tone curve, at the canvas's own pixels. Without a camera, one unit is one CSS pixel.",
+      "details": "The origin is the canvas's top-left corner and y points up. Objects draw in the order of `setRenderOrder`, with no depth test. The materials must be unlit.",
+      "docs": "api/overlays",
+      "detect": "\\.clearDepth\\s*\\("
+    },
+    {
       "id": "frustum-culled",
       "category": "Scene graph",
       "three": "object.frustumCulled = false",
@@ -1204,7 +1215,7 @@
       "three": "material.toneMapped = false",
       "status": "changed",
       "target": "toneMapped: false in the material's options, fixed when the material is created",
-      "notes": "The material keeps its display color on both paths. The 8-bit path handles it in the material's shader; the HDR path's final pass reads a mask. For the exact color on a blended surface, use the 8-bit path with `hdr: false`.",
+      "notes": "The material keeps its display color on both paths. The 8-bit path handles it in the material's shader; the HDR path's final pass reads a mask. For the exact color on a blended surface, use an overlay (`scene.createOverlay`), or the 8-bit path with `hdr: false`.",
       "docs": "porting/threejs-postprocessing",
       "detect": "\\btoneMapped\\s*[:=]\\s*false"
     },

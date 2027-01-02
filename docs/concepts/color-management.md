@@ -163,7 +163,7 @@ Effects that need HDR color, such as bloom, move compatibility mode to HDR color
 
 ### Materials that keep their display color
 
-A material with `toneMapped: false` keeps its color as the display shows it. Use it for a panel, a sign or another object whose colors are set for the screen, such as a heads-up display in the world.
+A material with `toneMapped: false` keeps its color as the display shows it. Use it for a panel, a sign or another object whose colors are set for the screen, such as a heads-up display in the world. For a menu or a score over the whole picture, use an [overlay](../api/overlays.md), which keeps the colors of blended text too.
 
 ![Two rows of the same seven bright colors: the top row keeps its display color, the bottom row takes the tone curve.](../images/concepts/color-management/tone-mapped.webp)
 

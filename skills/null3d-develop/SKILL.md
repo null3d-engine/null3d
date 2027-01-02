@@ -211,7 +211,7 @@ Interaction:
 | Click or hover on objects | Present both: `obj.on('click', fn)` for a few objects where every object is pickable, and `camera.screenToRay` with `scene.raycast` and a layer mask to pick only units | `api/input`, `api/raycast`, `concepts/render-layers` |
 | Keys, pointer, touch, gamepad | `input.isDown`, `input.wasPressed`, `input.value`, `input.pointer`, `input.touches`, `input.actions.define` | `api/input` |
 | Rules a server replays | `@null3d/engine/math`, `createMath`, `input: false` | `guides/deterministic-simulation` |
-| HTML UI and settings panels | On the page, sending messages to the sketch | `guides/ui-overlays` |
+| HTML UI and settings panels | On the page, by messages; `scene.createOverlay` draws a menu | `guides/ui-overlays` |
 | Labels above objects | `ui.trackLabel` in the sketch, `engine.labels.bind` on the page | `api/ui` |
 | A product or marketing page | Fallback page first, stills and no loader, the canvas at `engine.settled`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
 | A scene on an existing website | Engine and sketch as one static folder; start before hydration (section 3) | `guides/existing-websites` |

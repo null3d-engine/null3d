@@ -21,6 +21,28 @@ flowchart LR
 
 </details>
 
+## Choose how to draw the interface
+
+There are three ways to show text and controls with a scene:
+
+| Way | Where it draws | Use it for |
+| --- | --- | --- |
+| HTML over the canvas | The browser, over the canvas | Forms, menus with long text, settings, labels that follow objects |
+| An [overlay](../api/overlays.md) | The engine, over the finished picture | A game's own menus, scores and icons, with the game's art and motion |
+| A texture on a surface ([In-world screens](screens.md)) | The engine, inside the scene | A monitor or a sign that the camera can move around |
+
+Choose HTML when one of these holds:
+
+- A screen reader must read the interface. An overlay is part of the canvas's picture, so it has no text for one.
+- The user selects, copies or types text. An overlay has no selection, no caret and no keyboard on a phone.
+- The browser must lay the text out, in every language and at the user's own text size.
+
+An overlay draws in the same frame as the scene, so nothing between them lags. Its text and its panels are rows of instance batches, and its look is the sketch's own. The sketch paints the letters, lays them out and finds what a press hits. Put the same meaning in HTML around the canvas, as [Accessibility](accessibility.md) shows.
+
+The [drawn menu demo](https://github.com/null3d-engine/null3d/tree/main/examples/drawn-menu) draws a paint shop's menu with an overlay. The [3D labels demo](https://github.com/null3d-engine/null3d/tree/main/examples/css3d-labels) draws HTML cards that turn with the scene. The [screens demo](https://github.com/null3d-engine/null3d/tree/main/examples/canvas-screen) paints screens on walls.
+
+## Messages and labels
+
 Labels that follow scene objects need no messages: the engine moves their elements through memory that its threads share. The sketch side is in [ui.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/ui.ts). The page side is in [labels.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/labels.ts), and its loop in [label-loop.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/label-loop.ts).
 
 ## HTML UI on the page
@@ -190,6 +212,7 @@ page.onMessage((type, data) => {
 
 - [Labels that follow objects](../api/ui.md): `ui.trackLabel` and `engine.labels.bind`.
 - [The 3D labels demo](https://github.com/null3d-engine/null3d/tree/main/examples/css3d-labels): cards that turn with a ring.
+- [Overlays](../api/overlays.md): menus and text that the engine draws.
 - [Messages between sketch and page](../api/page.md): `page.post`, `page.onMessage` and `engine.postToSketch`.
 - [Messages in both directions](https://github.com/null3d-engine/null3d/tree/main/examples/weighted-transparency): a page button sends a blend to the sketch, and the sketch reports back.
 - [Cameras](../api/cameras.md): `worldToScreen` places a single point on the canvas.

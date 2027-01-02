@@ -1135,7 +1135,7 @@ impl MovingCasters {
         self.batch_scale.clear();
         for (id, batch) in batches.iter() {
             let material = batch.material();
-            if batch.shadows() & flags::CAST_SHADOWS != 0 {
+            if batch.shadows() & flags::CAST_SHADOWS != 0 && !batches.in_overlay(batch) {
                 let mover = Mover::of(batch.is_dynamic(), material, moving(material));
                 self.batches.push((id, mover));
                 self.batch_scale.push((0.0, None));
@@ -1145,7 +1145,10 @@ impl MovingCasters {
         let materials = scene.materials();
         let high = scene.slots().high_water() as usize;
         for slot in 0..high {
-            if meshes[slot] != 0 && slot_flags[slot] & flags::CAST_SHADOWS != 0 {
+            if meshes[slot] != 0
+                && slot_flags[slot] & flags::CAST_SHADOWS != 0
+                && !scene.in_overlay(slot)
+            {
                 let material = materials[slot];
                 let mover = Mover::of(travels(scene, slot), material, moving(material));
                 let index = self.slots.len() as u32;
@@ -1291,6 +1294,7 @@ impl MovingCasters {
                 let crossed = scene.changed_cell(slot);
                 if scene.flags()[s] & flags::CAST_SHADOWS == 0
                     || scene.meshes()[s] == 0
+                    || scene.in_overlay(s)
                     || !(crossed || row_moved(worlds, s))
                 {
                     continue;

@@ -33,6 +33,8 @@ fn swaying() -> Shading {
         caster: true,
         object_ids: false,
         shapes_depth: false,
+        unlit: false,
+        reads_clock: true,
     })
 }
 

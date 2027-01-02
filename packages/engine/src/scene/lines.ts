@@ -297,6 +297,7 @@ const NO_POINTS: LinePoints = { positions: new Float32Array(0), colors: new Floa
 export interface LineBatchRows extends PointerRows {
 	setActiveCount(count: number): void;
 	setLayers(mask: number): void;
+	setRenderOrder(order: number): void;
 	markDirty(start: number, count: number): void;
 	destroy(): void;
 }
@@ -388,6 +389,14 @@ export class LineBatch implements ViewHolder {
 	/** Puts every segment on the layers of a 32-bit mask. A new mask needs no rebuild. */
 	setLayers(mask: number): void {
 		this.batch.setLayers(mask);
+	}
+
+	/**
+	 * Sets where the lines draw among the blended objects, lower first, as `Mesh.setRenderOrder` does
+	 * for a mesh. The default is 0. Segments of one order draw farthest first. It allocates nothing.
+	 */
+	setRenderOrder(order: number): void {
+		this.batch.setRenderOrder(order);
 	}
 
 	/**

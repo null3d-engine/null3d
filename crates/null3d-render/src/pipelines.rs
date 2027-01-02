@@ -56,6 +56,15 @@ pub struct PipelineKey {
 }
 
 impl PipelineKey {
+    /// True for a custom material's pipeline that draws an overlay's objects on the canvas: a
+    /// material's build that ends the picture itself, where no depth is attached.
+    fn on_overlay(&self) -> bool {
+        self.template >= template::CUSTOM_FIRST
+            && self.color_format == format::CANVAS
+            && self.depth_format == format::NONE
+            && self.permutation & permutation::TONE_MAP != 0
+    }
+
     /// Whether the pipeline draws parallax, for one of a displaced material that can draw both ways.
     pub fn parallax(&self) -> Option<bool> {
         (template::is_standard_maps(self.template)
@@ -444,6 +453,8 @@ impl DrawKey {
                 self.template,
                 template::SPRITE
                     | template::SPRITE_MAP
+                    | template::OVERLAY_SPRITE
+                    | template::OVERLAY_SPRITE_MAP
                     | template::LINE
                     | template::LINE_LIT
                     | template::PARTICLE
@@ -515,6 +526,49 @@ impl DrawKey {
             state,
             ..self
         }
+    }
+
+    /// The key of the pipeline that draws the pair on an overlay (see [`crate::overlay`]), over
+    /// the finished picture on the canvas, or `None` for a pair that an overlay does not draw: one
+    /// whose template takes the scene's light, its depth or what lies behind it. The engine's
+    /// unlit templates have builds of their own, which the overlay loads on first use. A custom
+    /// material draws with the builds that write display color, which it has for the 8-bit path.
+    ///
+    /// The canvas has one sample and no depth, so the pair tests and writes none, and a mask cuts
+    /// at its cutoff, also where the material asks for the alpha hash or for coverage.
+    pub const fn overlay(self) -> Option<DrawKey> {
+        let values = permutation::VERTEX_COLOR | permutation::ALPHA_MASK | permutation::ROW_VALUES;
+        let (template, permutation) = match self.template {
+            template::INSTANCED_UNLIT => (template::OVERLAY_UNLIT, self.permutation & values),
+            template::INSTANCED_UNLIT_MAP => {
+                (template::OVERLAY_UNLIT_MAP, self.permutation & values)
+            }
+            template::SPRITE => (
+                template::OVERLAY_SPRITE,
+                self.permutation & permutation::ALPHA_MASK,
+            ),
+            template::SPRITE_MAP => (
+                template::OVERLAY_SPRITE_MAP,
+                self.permutation & permutation::ALPHA_MASK,
+            ),
+            custom if custom >= template::CUSTOM_FIRST && !self.transmits() => {
+                (custom, self.permutation & values | permutation::TONE_MAP)
+            }
+            _ => return None,
+        };
+        let kept = state_flags::BLEND
+            | state_flags::CULL_NONE
+            | state_flags::CULL_FRONT
+            | state_flags::MIRRORED
+            | state_flags::LINE_LIST
+            | state_flags::NO_COLOR_WRITE;
+        Some(DrawKey {
+            template,
+            permutation,
+            vertex_format: self.vertex_format,
+            state: (self.state & kept) | state_flags::NO_DEPTH_TEST | state_flags::NO_DEPTH_WRITE,
+            bias: DepthBias::NONE,
+        })
     }
 
     /// The state of `depth`, the pair's depth key, for a pipeline that draws the depth with the pair's
@@ -1204,11 +1258,12 @@ impl PipelineCache {
     }
 
     /// True when a pipeline that the cache holds reads the frame's clock from the frame's values,
-    /// by [`reads_frame_clock`]. A frame of such a builder never reads as still.
+    /// by [`reads_frame_clock`]. A frame of such a builder never reads as still. A pipeline of an
+    /// overlay does not count: it draws over the finished picture, so it changes no still view.
     pub fn reads_clock(&self) -> bool {
-        self.keys
-            .iter()
-            .any(|key| key.template != RELEASED && reads_frame_clock(key.template))
+        self.keys.iter().any(|key| {
+            key.template != RELEASED && reads_frame_clock(key.template) && !key.on_overlay()
+        })
     }
 
     /// Notes that the thread that draws can never build the pipeline `id`, nor another one of its

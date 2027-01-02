@@ -1253,10 +1253,9 @@ impl ShadowTiles {
             }
             self.batches.clear();
             let casting = || {
-                input
-                    .batches
-                    .iter()
-                    .filter(|(_, batch)| batch.shadows() & flags::CAST_SHADOWS != 0)
+                input.batches.iter().filter(|(_, batch)| {
+                    batch.shadows() & flags::CAST_SHADOWS != 0 && !input.batches.in_overlay(batch)
+                })
             };
             if self.batches.try_reserve(casting().count()).is_err() {
                 self.forget_drawn();
@@ -1573,9 +1572,11 @@ fn faces_of(light: &LightShadow) -> u32 {
 type Updates<'a> = &'a dyn Fn(u32) -> u32;
 
 /// True when the object at scene slot `slot` casts shadows. Objects without a mesh, such as the
-/// lights themselves, draw nothing.
+/// lights themselves, draw nothing, and the objects of an overlay cast none.
 fn casts(scene: &SceneStorage, slot: usize) -> bool {
-    scene.flags()[slot] & flags::CAST_SHADOWS != 0 && scene.meshes()[slot] != NO_MESH
+    scene.flags()[slot] & flags::CAST_SHADOWS != 0
+        && scene.meshes()[slot] != NO_MESH
+        && !scene.in_overlay(slot)
 }
 
 /// A scene slot's caster in the frame `input`: its world matrix, bounding sphere, cell and

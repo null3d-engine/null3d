@@ -266,14 +266,17 @@ impl Casting {
         self.slots.clear();
         let high = scene.slots().high_water() as usize;
         for (slot, &material) in scene.materials().iter().enumerate().take(high) {
-            if slot_flags[slot] & flags::CAST_SHADOWS != 0 && meshes[slot] != NO_MESH {
+            if slot_flags[slot] & flags::CAST_SHADOWS != 0
+                && meshes[slot] != NO_MESH
+                && !scene.in_overlay(slot)
+            {
                 let ids = ids_of(meshes[slot], material);
                 self.slots.extend(ids.map(|id| (slot as u32, id)));
             }
         }
         self.batches.clear();
         for (handle, batch) in batches.iter() {
-            if batch.shadows() & flags::CAST_SHADOWS != 0 {
+            if batch.shadows() & flags::CAST_SHADOWS != 0 && !batches.in_overlay(batch) {
                 let ids = ids_of(batch.mesh(), batch.material());
                 self.batches.extend(ids.map(|id| (handle, id)));
             }
