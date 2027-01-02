@@ -73,6 +73,7 @@ The transcode also allocates the target format's size for each level. The transc
 | A level's declared decompressed bytes | The level's own texels at 16 bytes to a 4 x 4 block, or `itemBytes`, whichever is smaller | Every codec the engine loads stores whole blocks, and UASTC's 16 bytes a block is the largest of them. ETC1S data is 8 bytes a block, so the bound is generous for it |
 | The same, for BasisLZ data | Must be zero | `init` of the transcoder requires zero, and every ETC1S file writes zero |
 | The same, for Zstandard data | Must be given, and within the bound above | `init` requires it, and a Zstandard level holds exactly its texels' bytes |
+| The bytes of a level's UASTC or UASTC HDR data, once decompressed | At least the level's own texels at 16 bytes to a 4 x 4 block, or `itemBytes`, whichever is smaller | Every UASTC block takes 16 bytes, so a legitimate level holds them all. Without this bound, a 1,407-byte file that claims 140 layers makes the worker allocate 96 MiB for its output |
 | Each level's data range | Inside the file, at or after the header | The transcoder requires the same |
 | The high word of all three numbers, and the level count | Zero, so no count reaches 4 GiB; the level index must fit in the file | No texture the engine loads is that large, and a larger count cannot be indexed |
 

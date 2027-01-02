@@ -60,7 +60,7 @@ function mib(bytes) {
  * Reads a KTX2 file's header and level index, and throws a `Ktx2Refusal` for a file that the engine
  * does not load: one without ETC1S, UASTC or UASTC HDR data, a cube map or a 3D texture, or one
  * whose level index asks for more than its texels hold, or for more than `itemBytes`, the most
- * bytes that one texture may hold.
+ * bytes that one texture may hold, or whose UASTC data is too short for its size.
  *
  * @param {Uint8Array} file
  * @param {number} itemBytes
@@ -130,6 +130,11 @@ export function readKtx2Header(file, itemBytes) {
 			refuse(
 				`its level ${level} says it decompresses to ${mib(uncompressed)}, more than the ${mib(texels)} that its texels hold`,
 			);
+		// UASTC blocks all take the same bytes, so a level with fewer bytes than its texels take is
+		// broken. Zstandard data gives its bytes once decompressed, and plain data is those bytes.
+		const held = supercompression === SUPERCOMPRESSION_ZSTANDARD ? uncompressed : length;
+		if (codec !== 'etc1s' && held > 0 && held < texels)
+			refuse(`its level ${level} holds ${held} bytes of texels, and its size needs ${texels}`);
 		if (codec === 'etc1s' && uncompressed !== 0)
 			refuse(`its level ${level} gives an uncompressed length, and BasisLZ data holds none`);
 		if (supercompression === SUPERCOMPRESSION_ZSTANDARD && uncompressed === 0)

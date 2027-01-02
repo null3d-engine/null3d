@@ -219,8 +219,15 @@ describe('readKtx2Header', () => {
 		// BasisLZ data holds no such length, and Zstandard data must give one.
 		refuses(withWord(etc1s, LEVEL_0_UNCOMPRESSED, 4096), 'BasisLZ data holds none');
 		refuses(withWord(uastc, LEVEL_0_UNCOMPRESSED, 0), 'Zstandard data must give');
-		// A 64 x 64 texture's level 0 is 4 KiB of blocks, so a claim within that passes.
+		// A 64 x 64 texture's level 0 is 4 KiB of blocks, so that claim passes and a smaller one fails.
 		expect(readKtx2Header(claiming(uastc, 4096)).levels).toBe(7);
+		refuses(claiming(uastc, 4095), 'holds 4095 bytes of texels, and its size needs 4096');
+		// More layers or a wider side ask for more texels than the file's data holds.
+		refuses(withWord(uastc, 32, 140), 'its level 0 holds 4096 bytes of texels');
+		refuses(withWord(uastc, 20, 2048), 'its level 0 holds 4096 bytes of texels');
+		// Data with no supercompression is its texels, whatever its index says it decompresses to.
+		for (const claimed of [0, 4096])
+			refuses(withWord(claiming(uastc, claimed), 44, 0), 'and its size needs 4096');
 	});
 });
 
