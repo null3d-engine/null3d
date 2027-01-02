@@ -1,7 +1,7 @@
 // The impostors demo's boulders: one shape made in code, its merged cells for the middle distance and
 // its two octahedral pictures for the far cards. The bake draws the boulder from every side on the
 // CPU, so every GPU path shows the same card. The forest that they lie in is ../lib/pinewood.ts.
-import { type DirectionalLight, type Material, math, type SketchContext } from '@null3d/engine';
+import { type Material, math, type SketchContext } from '@null3d/engine';
 import {
 	bakeImpostorAtlas,
 	createImpostors,
@@ -142,10 +142,4 @@ function bounds(positions: Float32Array) {
 		max[k % 3] = Math.max(max[k % 3] as number, value);
 	});
 	return { min, max };
-}
-
-/** Turns the sun to the hour's angle, about the world's z axis. */
-export function turnSun(sun: DirectionalLight, hour: number): void {
-	const turn = hour * Math.PI;
-	sun.setRotation(0, 0, Math.sin(turn / 2), Math.cos(turn / 2));
 }

@@ -3,24 +3,31 @@
 // scene's own sun, so a card follows a moving sun as its model does. The trees' pictures come from
 // files that a build baked. The boulders between them are made in code and drawn three ways: an
 // instance batch near, one merged mesh per cell of ground in the middle, and cards from pictures that
-// the sketch bakes at its start. Press L for models in place of the trees' cards, and T to turn the sun.
+// the sketch bakes at its start. Press L for models in place of the trees' cards. Press T to sweep the
+// sun from morning to evening and back, and watch the far cards relight as the models do.
 import { defineSketch, timeOfDay, vec3 } from '@null3d/engine';
+import { followDay } from '../lib/day';
 import { interact, overLand } from '../lib/interact';
 import { createPinewood, flight, hills, WOOD } from '../lib/pinewood';
 import { reportLoading } from '../lib/progress';
-import { layBoulders, turnSun } from './forest';
+import { layBoulders } from './forest';
 
 /** Where the full models of the trees hand over to their cards, in meters. */
 const HAND_OVER = 130;
+/** The sun's path and the hour the demo opens at. */
+const PATH = { heading: -0.9, model: 'physical' } as const;
+const OPENING_HOUR = 15.5;
+/** The daylight hours that the sun sweeps between, and how fast it crosses them. */
+const [FIRST_HOUR, LAST_HOUR] = [7, 17];
+const HOURS_PER_SECOND = 1.2;
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, materials, post, input, time, page } = ctx;
 	reportLoading(ctx);
 	// The same afternoon as the levels of detail demo's, seen from higher up.
-	const day = timeOfDay(15.5, { heading: -0.9, model: 'physical' });
-	scene.setBackground({
-		atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, aerialPerspective: 3 },
-	});
+	const day = timeOfDay(OPENING_HOUR, PATH);
+	const sky = { atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, aerialPerspective: 3 } };
+	scene.setBackground(sky);
 	const skyLight = assets.skyEnvironment();
 	// No fog color, so the haze over the far wood takes the sky's color.
 	scene.setFog({
@@ -28,14 +35,15 @@ export default defineSketch(async (ctx) => {
 		heightFalloff: 0.03,
 		sunGlow: day.fog.sunGlow,
 	});
-	post.set({
+	const grade = {
 		exposure: day.exposure * 3.6,
 		bloom: { intensity: 0.14, threshold: 1 },
 		ao: { radius: 0.6 },
 		localExposure: {},
 		vignette: { intensity: 0.35 },
 		sharpen: 0.25,
-	});
+	};
+	post.set(grade);
 	const sun = scene.createDirectionalLight({
 		...day.light,
 		castShadows: true,
@@ -58,19 +66,39 @@ export default defineSketch(async (ctx) => {
 	await forest.ready;
 
 	let cardsOn = true;
-	// T sweeps the sun, and the cards' light follows it: the bake holds no sun at all.
+	// T sweeps the sun through the day, and the sky and the cards' light follow it: the bake holds
+	// no sun at all.
 	let sweeping = false;
-	let hour = 0.35;
+	let hour = OPENING_HOUR;
+	let towardsEvening = true;
 	scene.setEnvironment(await skyLight);
 	return {
 		onUpdate(dt) {
 			if (input.wasPressed('KeyT')) {
 				sweeping = !sweeping;
-				page.post('toast', `Sun sweep: ${sweeping ? 'on' : 'off'}`);
+				page.post(
+					'toast',
+					sweeping
+						? 'Sun sweep on: far cards relight with the sun, as the models do'
+						: 'Sun sweep paused',
+				);
 			}
 			if (sweeping) {
-				hour = (hour + dt * 0.03) % 1;
-				turnSun(sun, hour);
+				hour += (towardsEvening ? 1 : -1) * dt * HOURS_PER_SECOND;
+				if (hour >= LAST_HOUR) {
+					hour = LAST_HOUR;
+					towardsEvening = false;
+				} else if (hour <= FIRST_HOUR) {
+					hour = FIRST_HOUR;
+					towardsEvening = true;
+				}
+				timeOfDay(hour, PATH, day);
+				followDay(sun, day);
+				Object.assign(sky.atmosphere, day.atmosphere);
+				scene.setBackground(sky);
+				scene.setFog({ density: 0.002, heightFalloff: 0.03, sunGlow: day.fog.sunGlow });
+				grade.exposure = day.exposure * 3.6;
+				post.set(grade);
 			}
 			if (input.wasPressed('KeyL')) {
 				cardsOn = !cardsOn;

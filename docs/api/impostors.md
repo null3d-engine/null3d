@@ -30,7 +30,9 @@ A level of detail cuts the triangles but keeps one draw per object. An impostor 
 
 Far away, the object draws as one card that faces the eye. The card blends the three stored views nearest the camera. The light falls on it from the normals the bake stored, so a card follows the scene's sun. Many cards draw in one instance batch.
 
-The [impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors) draws the far trees of a pine wood as cards from pictures that a build baked. It draws the wood's boulders three ways by distance: as instances near, as one merged mesh for each cell of ground in the middle, and as cards that the page bakes at its start far out. Press L there to draw the far trees as models instead, and compare. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) draws its far trees as cards.
+The [impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors) draws the far trees of a pine wood as cards from pictures that a build baked. It draws the wood's boulders three ways by distance: as instances near, as one merged mesh for each cell of ground in the middle, and as cards that the page bakes at its start far out.
+
+Press T there to sweep the sun from morning to evening and back, and watch the far cards relight as the models do. Press L to draw the far trees as models instead, and compare. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) draws its far trees as cards.
 
 <details>
 <summary>Technical details: how a card's turn and light follow its mesh</summary>

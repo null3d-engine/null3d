@@ -1243,11 +1243,14 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Impostors',
 		scene: 'Pine wood three ways',
 		summary:
-			"The same wood and afternoon as the levels of detail demo, seen from higher up. Every tree past 130 m is one card that shows the model's own baked pictures and takes the scene's sun, so it follows a moving sun as its model does. The boulders are drawn three ways by distance: as instances near, as one merged mesh for each cell of ground in the middle, and far out as cards from pictures that the page bakes at its start.",
+			"The same wood and afternoon as the levels of detail demo, seen from higher up. Every tree past 130 m is one card that shows the model's own baked pictures and takes the scene's sun, so it follows a moving sun as its model does. T sweeps the sun from morning to evening and back, so the sky turns and the far cards relight as the models do, and L draws the far band as models in place of the cards. The boulders are drawn three ways by distance: as instances near, as one merged mesh for each cell of ground in the middle, and far out as cards from pictures that the page bakes at its start.",
 		assets:
 			'Shows far cards from pictures that a build baked, beside the models that they stand for.',
 		controls: [
-			{ keys: ['T'], does: 'Sweep the sun' },
+			{
+				keys: ['T'],
+				does: 'Sweep the sun from morning to evening: far cards relight as models do',
+			},
 			{ keys: ['L'], does: 'The far band as meshes or impostor cards' },
 		],
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
