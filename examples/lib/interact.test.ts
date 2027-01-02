@@ -1,8 +1,8 @@
 // The demos' interaction helper, fed input as the page writes it. With no input, as in hold mode,
 // it must leave the scripted camera and the scripted path exactly as they are. A drag past the
-// click limit or the wheel hands the camera over, with no jump. A demo that asks for a resume
-// takes the camera back after its idle time, easing onto the script without a jump. A hover or a
-// tap steers, and the steering eases back to the scripted path after the idle time.
+// click limit or the wheel hands the camera over, with no jump, and a demo that gives the camera
+// the keys hands it over at the first movement key. A hover or a tap steers, and the steering
+// eases back to the scripted path after the idle time.
 import { describe, expect, it } from 'bun:test';
 import { type SketchContext, vec3 } from '@null3d/engine';
 import { InputRing } from '../../packages/engine/src/page/input-ring';
@@ -78,13 +78,7 @@ class Demo {
 		} as unknown as SketchContext;
 		this.script();
 		if (tilt !== 0) this.camera.setRotation(Math.sin(tilt / 2), 0, 0, Math.cos(tilt / 2));
-		// A demo that asks the script to take the camera back gives the interaction its own script.
-		const script = options.resumeAfter === undefined ? options.script : () => this.script();
-		this.view = interact(context, this.camera as never, {
-			target: [...LOOK],
-			...options,
-			...(script && { script }),
-		});
+		this.view = interact(context, this.camera as never, { target: [...LOOK], ...options });
 	}
 
 	/** The scripted camera: it circles the point it looks at. */
@@ -278,75 +272,6 @@ describe('interact', () => {
 			distance(at, target),
 			4,
 		);
-	});
-
-	/** Where the demo's script puts the camera on this frame. */
-	const scripted = (demo: Demo): Camera => {
-		const expected = new Camera();
-		const radius = Math.hypot(EYE[2], EYE[0]);
-		expected.setPosition(Math.sin(demo.turn) * radius, EYE[1], Math.cos(demo.turn) * radius);
-		expected.lookAt(...LOOK);
-		return expected;
-	};
-
-	/** Drags and zooms the camera well away from where its script has it. */
-	const takeCamera = (demo: Demo): void => {
-		demo.step();
-		demo.pointer('down', 320, 180);
-		demo.pointer('move', 520, 180);
-		demo.step();
-		demo.pointer('up', 520, 180);
-		demo.wheel(-600);
-		demo.step();
-		expect(demo.view.userCamera).toBe(true);
-	};
-
-	it('eases the camera back to its script after the idle time, and the script moves it again', () => {
-		const demo = new Demo({ resumeAfter: 1, resumeTime: 0.5 });
-		takeCamera(demo);
-		// While the idle time has not passed, the user keeps the camera where it was left.
-		for (let frame = 0; frame < 50; frame++) demo.step();
-		expect(demo.view.userCamera).toBe(true);
-		const held = Float32Array.from(demo.camera.stored);
-		const gap = distance(held, scripted(demo).stored);
-		expect(gap).toBeGreaterThan(2);
-		// The idle time passes and the camera eases onto the script over its resume time.
-		let last = held;
-		let most = 0;
-		for (let frame = 0; frame < 50; frame++) {
-			demo.step();
-			const now = Float32Array.from(demo.camera.stored);
-			most = Math.max(most, distance(now, last));
-			last = now;
-		}
-		expect(demo.view.userCamera).toBe(false);
-		expect([...demo.camera.stored]).toEqual([...scripted(demo).stored]);
-		expect([...demo.camera.rotation]).toEqual([...scripted(demo).rotation]);
-		// No frame of the ease jumps: the largest step is well under the gap it closed.
-		expect(most).toBeLessThan(gap / 8);
-		// From then on the script moves the camera again, 2 m a second around its circle.
-		const back = Float32Array.from(demo.camera.stored);
-		for (let frame = 0; frame < 30; frame++) demo.step();
-		expect(distance(demo.camera.stored, back)).toBeGreaterThan(0.5);
-		expect(demo.view.userCamera).toBe(false);
-	});
-
-	it('keeps the camera with the user when a gesture comes as it eases back', () => {
-		const demo = new Demo({ resumeAfter: 0.5, resumeTime: 0.5 });
-		takeCamera(demo);
-		// The idle time passes and the ease starts, then the user's wheel takes the camera again.
-		for (let frame = 0; frame < 38; frame++) demo.step();
-		expect(demo.view.userCamera).toBe(true);
-		demo.wheel(-200);
-		demo.step();
-		// The wait starts again: the camera stays with the user for the next idle time.
-		for (let frame = 0; frame < 25; frame++) demo.step();
-		expect(demo.view.userCamera).toBe(true);
-		expect(distance(demo.camera.stored, scripted(demo).stored)).toBeGreaterThan(0.5);
-		// With no more input it eases back after the idle time and the ease.
-		for (let frame = 0; frame < 65; frame++) demo.step();
-		expect(demo.view.userCamera).toBe(false);
-		expect([...demo.camera.stored]).toEqual([...scripted(demo).stored]);
 	});
 
 	it('moves the camera with the keys and hands it over at the first key', () => {

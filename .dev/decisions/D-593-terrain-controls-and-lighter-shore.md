@@ -1,29 +1,29 @@
-# D-593: Terrain returns to its circle, and its far shore draws lighter
+# D-593: Terrain gets camera keys and draws a lighter far shore
 
-Status: decided and built. The demo's picture references and its docs shot await a redraw.
-Task: #977.
+Status: decided and built. The demo's picture references await a redraw. Task: #977.
 
-Summary: The Terrain demo gives the visitor the camera's keys and returns the camera to its slow
-circle after 4 seconds with no camera input, easing back over 1.5 seconds. The far shore draws less
-grass, fewer plants and boulders, and slightly coarser ground, so at High on a Mac's GPU the mean
-frame falls from 17.67 to 12.87 ms and the slowest from 35.73 to 14.00 ms. The engine grows a
+Summary: The Terrain demo gives the camera's keys to the visitor: W, A, S and D move the camera
+and turn it with Shift, and R and F raise and lower it. The automatic circle runs until the first
+gesture, and the camera stays with the visitor after it, as in the other demos. The far shore draws
+less grass, fewer plants and boulders, and slightly coarser ground, so at High on a Mac's GPU the
+mean frame falls from 17.67 to 12.87 ms and the slowest from 35.73 to 14.00 ms. The engine grows a
 leaf-card source's frustum bound as the culling shader does, so the lake's mirror view and a far
 shadow cascade drop no copy.
 
 ## Question
 
-How does the Terrain demo's camera go back to its automatic circle after the visitor moves it, and
-how much of the far shore can the demo leave out while the foreground keeps its look?
+How do the camera's keys join the Terrain demo's orbit controls without changing its automatic
+tour, and how much of the far shore can the demo leave out while the foreground keeps its look?
 
 ## Rule
 
 - The automatic circle stays the default, and the held picture keeps its camera and its foreground
   look.
-- The visitor owns the camera after the first camera gesture. When the visitor stops, the camera
-  eases back onto the circle over 1.5 seconds, after 4 seconds with no camera input. A gesture
-  during the ease takes the camera back at once.
+- The visitor owns the camera after the first camera gesture, for the rest of the visit. The
+  automatic path does not take it back. This is the owner's ruling, and it matches the other demos.
 - The camera has the orbit controls of the other demos, and the keys: W, A, S and D move it, and
-  turn it while Shift, Control or Meta is down. R and F raise and lower it.
+  turn it while Shift, Control or Meta is down. R and F raise and lower it. The first movement key
+  hands the camera over, as a drag does.
 - The lighter scene leaves out what lies far away: shorter draw ranges for the boulders and plants,
   fewer grass blades, a shorter grass draw distance, and coarser ground blocks. The foreground keeps
   its plants, rocks and terrain detail.
@@ -94,16 +94,17 @@ The foreground keeps its look: the shore's grass, birches, junipers, shrubs, flo
 stay as they were within the reach of the camera's circle, and the coarser ground blocks show only
 in the far hills. The far shore has less grass and fewer plants, which reads as distance haze over
 the hills. The base commit's flicker, small shadow patches that flipped between frames, came from
-the dropped copies; it is gone with the fix.
+the dropped copies; it is gone with the fix. The camera's default tour and its held picture look the
+same as before, since the keys and manual control act only after the visitor moves the camera.
 
 ## Decision
 
 Take the owner's three requests into the demo and the engine:
 
-- Camera controls: `interact` gains `resumeAfter`, `resumeTime`, `script` and `keyboard` options,
-  with `riseSpeed` for the vertical keys. Terrain sets `keyboard: true`, `resumeAfter: 4` and a
-  `script` that poses its circle. Its controls list names the drag, right drag, wheel, W/A/S/D and
-  R/F keys. Other demos keep the hand-over for the rest of a visit by default.
+- Camera controls: `interact` gains `keyboard` and `riseSpeed` options. Terrain sets
+  `keyboard: true`, and its controls list names the drag, right drag, wheel, W/A/S/D and R/F keys.
+  The keys move the camera and its target, and the hand-over ends the scripted circle for the rest
+  of the visit.
 - Lighter scene: the grass count drops by a fifth, the grass draw distance by 10 m, the boulder,
   birch and juniper reaches shorten, and the ground block error rises from 10 to 12 times the
   preset's threshold. Fewer and shorter blades of far grass, and coarser far ground, cost the least
@@ -112,21 +113,22 @@ Take the owner's three requests into the demo and the engine:
   The count now mirrors the culling shader's grown bound for views that may keep fewer cards than
   the mesh's floor, with a Rust test for a mirror view.
 
-Rejected: removing the birches, junipers or boulders from the scene. Their draw ranges keep the
-foreground look and leave the scene's count and its batches unchanged. Rejected: ending the
-automatic tour at the first gesture, as the other demos do. The owner asked Terrain to resume.
+Rejected: returning the camera to the automatic circle after a period with no input. The owner
+ruled against it: once the visitor takes the camera, it stays under manual control, as in the other
+demos. Rejected: removing the birches, junipers or boulders from the scene. Their draw ranges keep
+the foreground look and leave the scene's count and its batches unchanged.
 
 ## Consequences
 
-- `examples/lib/interact.ts` and its tests carry the resume and keyboard options. The other demos
-  that call `interact` are unchanged, because the new options are off by default.
-- `examples/lib/interact.test.ts` checks the resume ease, a gesture during the ease, and the
-  movement and height keys.
-- `examples/demos.ts` lists Terrain's controls. `.dev/examples.md` describes the options and names
-  Terrain as the exception to the hand-over rule.
+- `examples/lib/interact.ts` and its tests carry the keyboard options. The other demos that call
+  `interact` are unchanged, because the new options are off by default.
+- `examples/lib/interact.test.ts` checks that W pans the camera at its height and hands it over,
+  and that R raises and F lowers the camera.
+- `examples/demos.ts` lists Terrain's controls. `.dev/examples.md` describes the keyboard options
+  and names Terrain as one of the demos that need more than the shared rules.
 - `crates/null3d-render/src/gpu_driven/copies.rs` grows the frustum bound for a mirror or a far
   shadow map as `cull.wgsl` does. This fixes the flicker that the Terrain demo showed when it
   sampled, and keeps the same copies in every other scene with leaf-card views.
 - The `demo-terrain` picture moves in every reference set and tier, and the docs shot
-  `docs/images/api/terrain/terrain-demo.webp` moves with it. The coordinator redraws the real-GPU
-  references and the shot; CI supplies the SwiftShader references.
+  `docs/images/api/terrain/terrain-demo.webp` moved with it. The coordinator redraws the real-GPU
+  references; CI supplies the SwiftShader references.
