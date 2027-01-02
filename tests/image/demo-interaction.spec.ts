@@ -671,6 +671,21 @@ test('the motion blur demo shows the shutter in use when the motion setting chan
 	expect(errors).toEqual([]);
 });
 
+test('the motion blur demo starts at the shutter that the address names, and ignores an unknown pick', async ({
+	page,
+}) => {
+	const errors = await open(page, 'motion-blur', 'shutter=1/15%20s');
+	const picked = page.locator('.choice button[aria-pressed="true"]');
+	await expect(picked).toHaveText(['1/15 s']);
+	// The page gives the sketch the pick as its start data, which names the shutter to use.
+	expect((await probe(page)).data).toEqual({ shutter: '1/15 s', covered: true });
+	// A pick that names no option leaves the page and the sketch on the default.
+	const ignored = await open(page, 'motion-blur', 'shutter=1/5%20s');
+	await expect(picked).toHaveText(['1/30 s']);
+	expect((await probe(page)).data).toEqual({ covered: true });
+	expect([...errors, ...ignored]).toEqual([]);
+});
+
 test('a page part that does not load fails the demo start, says why, and takes the controls away', async ({
 	page,
 }) => {
