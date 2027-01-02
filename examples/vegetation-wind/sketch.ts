@@ -22,8 +22,10 @@ const SWAY_DISTANCE = 90;
 const { flight, hour, exposure, tufts } = addressOptions(new URL(import.meta.url).searchParams);
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, post, time, page } = ctx;
+	const { scene, assets, post, time, page, quality } = ctx;
 	reportLoading(ctx);
+	// Coarser foliage levels and earlier leaf-card thinning keep the grove and hills in budget.
+	quality.set({ lodThreshold: 4, cardThinning: 24 });
 	// A low sun ahead and to the side, so the leaves and the grass glow with the light behind them.
 	const day = timeOfDay(hour, { heading: -0.9, model: 'physical', noonSide: 'south' });
 	scene.setBackground({
@@ -34,11 +36,8 @@ export default defineSketch(async (ctx) => {
 	scene.setFog({ density: 0.0022, heightFalloff: 0.02, sunGlow: day.fog.sunGlow });
 	post.set({
 		exposure: day.exposure * exposure,
-		bloom: { intensity: 0.13, threshold: 1 },
-		ao: { radius: 0.6 },
 		localExposure: {},
 		vignette: { intensity: 0.35 },
-		sharpen: 0.25,
 	});
 	scene.createDirectionalLight({
 		...day.light,
