@@ -373,8 +373,11 @@ impl CloudSource {
     /// less at its floor and its ceiling. A layered sky's clouds move with the wind, so the drift
     /// follows the layer that hides most of the sky, at the height that the camera sees of it: near
     /// the base from below, the middle from above. A camera that flies one way moves the clouds the
-    /// other way, and one that climbs moves them down. `None` for clouds that did not move, for a
-    /// camera at the very height that the drift follows, and for a sky of another kind.
+    /// other way, and one that climbs moves them down. A layered sky's own clock also bores and grows
+    /// its clouds, which no shift of the history follows: a tick of that clock without wind or a
+    /// camera's move is no movement, and the frame that sees it marches every pixel instead of
+    /// holding its blocks. `None` for clouds that did not move, for a camera at the very height that
+    /// the drift follows, and for a sky of another kind.
     fn way_to(&self, next: &Self) -> Option<[f32; 3]> {
         let from = self.background.cloud_clock()?;
         let to = next.background.cloud_clock()?;
@@ -400,11 +403,12 @@ impl CloudSource {
             let heading = f64::from(atmosphere.clouds.wind_direction).to_radians();
             let shift = -travel * 1e-3 * faster / height;
             let flight = |k: usize| f64::from(next.place[k] - self.place[k]) / height;
-            return Some([
+            let drift = [
                 (heading.sin() * shift + flight(0)) as f32,
                 flight(1) as f32,
                 (-heading.cos() * shift + flight(2)) as f32,
-            ]);
+            ];
+            return (drift != [0.0; 3]).then_some(drift);
         }
         let elevation = 1.0 + (0.1 - 1.0) * to.elevation;
         let drift = (to.time - from.time) * to.speed * DRIFT_TEXELS;
@@ -2306,6 +2310,23 @@ mod tests {
         assert_eq!(
             frame.turns, TURNS,
             "a drifting layered sky marches in turns"
+        );
+    }
+
+    #[test]
+    fn a_tick_of_standing_layered_clouds_marches_every_pixel() {
+        // The sky's clock bores and grows the clouds, which no shift of the history follows. A tick
+        // that neither wind nor the camera carries is therefore no drift: the frame marches every
+        // pixel instead of holding blocks of the shapes before the tick.
+        let from = layered_with([0.0, 0.0, 0.0], 0.0, 0.0, 0.0);
+        let to = layered_with([0.0, 0.0, 0.0], 1.0 / 60.0, 0.0, 0.0);
+        assert_eq!(from.way_to(&to), None, "a clock tick alone is no drift");
+        let mut state = settled(from);
+        let frame = state.advance(view(0.0), to, SETTLED_FRAMES).unwrap();
+        assert_eq!(
+            (frame.turns, frame.share),
+            (1, 1.0),
+            "the shapes changed, so every pixel marches"
         );
     }
 

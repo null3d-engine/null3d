@@ -17,7 +17,10 @@ export interface CloudControls {
 	timelapse: number;
 	/** The camera's height above the ground, in meters. */
 	altitude: number;
-	/** How fast the wind carries the clouds from the view's right to its left, from 0 to 1. */
+	/**
+	 * How fast the wind carries the clouds from the view's right to its left, from 0 to 1. At 0 the
+	 * clouds also hold their shapes: nothing reshapes the towers or the fine detail.
+	 */
 	movement: number;
 	/** True while the wind carries the clouds; false holds them in place as they still grow. */
 	moving: boolean;
@@ -106,9 +109,20 @@ export interface CloudClock {
 }
 
 /**
+ * How far the clouds move, from 0 at still to 1 from a gentle wind up. The towers and the fine
+ * detail keep their shapes at still, and reshape at the timelapse's own speed once the wind blows.
+ * The opening wind is gentle, so its reshaping speed stays as it was.
+ */
+const RESHAPE_FROM = 0.15;
+function reshaping(movement: number): number {
+	return math.smoothstep(movement, 0, RESHAPE_FROM);
+}
+
+/**
  * Moves the clock on by `dt` real seconds. In Auto the hour runs through its loop; in Manual it
- * holds. The cloud clock runs while the timelapse plays, whatever the hour does, so a held sky
- * has a flowing sea. The wind carries the pattern only while the clouds move.
+ * holds. The cloud clock runs while the timelapse plays and the Movement slider leaves still, so a
+ * held sky has a flowing sea and a still Movement holds the clouds as they are. The wind carries
+ * the pattern only while the clouds move.
  */
 export function tick(clock: CloudClock, state: CloudControls, dt: number): void {
 	const seconds = dt * state.timelapse;
@@ -121,7 +135,7 @@ export function tick(clock: CloudClock, state: CloudControls, dt: number): void 
 				: math.euclideanModulo(hour, 24);
 	}
 	if (!state.playing) return;
-	clock.cloud += seconds;
+	clock.cloud += seconds * reshaping(state.movement);
 	if (state.moving) clock.drift += WIND_SPEED * state.movement * seconds;
 }
 
@@ -194,7 +208,7 @@ export function applyCloudControl(
 		case 'hour':
 			return { ...state, hour: math.euclideanModulo(number, 24) };
 		case 'timelapse':
-			return { ...state, timelapse: math.clamp(number, 10, 600) };
+			return { ...state, timelapse: math.clamp(number, 1, 300) };
 		case 'altitude':
 			return { ...state, altitude: math.clamp(number, 1500, 6000) };
 		case 'movement':
@@ -271,16 +285,16 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 				},
 			],
 			slider: {
-				min: 10,
-				max: 600,
-				step: 10,
+				min: 1,
+				max: 300,
+				step: 1,
 				value: state.timelapse,
 				live: false,
 				marks: [
-					{ at: 10, label: 'x10' },
-					{ at: 120, label: 'x120' },
+					{ at: 1, label: 'x1' },
+					{ at: 60, label: 'x60' },
+					{ at: 150, label: 'x150' },
 					{ at: 300, label: 'x300' },
-					{ at: 600, label: 'x600' },
 				],
 				tip: 'How many times faster than real time the hour and the clouds move.',
 			},
@@ -321,7 +335,7 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 					{ at: 0.5, label: 'gentle' },
 					{ at: 1, label: 'brisk' },
 				],
-				tip: 'How fast the wind carries the clouds from the view’s right to its left. The towers grow and fade on their own clock.',
+				tip: 'How fast the wind carries the clouds from the view’s right to its left and how fast they reshape. At still the clouds hold the shapes they have; above it the towers grow and fade on the timelapse clock.',
 			},
 		},
 		sliderGroup('cover', 'Cover', {

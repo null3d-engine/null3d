@@ -27,11 +27,35 @@ export const TARGET = [-0.98, -0.04, 0] as const;
  */
 export const CLOUD_STEPS = { low: 48, medium: 48, high: 64, ultra: 64 } as const;
 /**
- * The lowest share of the canvas that the demo draws. The clouds' fine detail reads as blocks when
- * a smaller frame is scaled up, so the demo draws the whole canvas on every preset and a slow frame
- * gives up rate rather than picture quality.
+ * The most pixels of the scene that each preset draws, whatever the size of the canvas. The clouds
+ * fill the view and march every pixel while they move: the camera stands among the clouds, beside
+ * the towers over the sea, which the history follows at one height alone. The render scale
+ * therefore keeps the scene at this many pixels, so a large display holds the frame rate and a
+ * small canvas draws at full scale. The lower presets draw a smaller scene, which a phone can
+ * afford.
  */
-export const MIN_RENDER_SCALE = 1;
+export const CLOUD_PIXELS = { low: 60_000, medium: 90_000, high: 100_000, ultra: 100_000 } as const;
+/** The least share of the canvas that any preset draws. */
+export const LOWEST_RENDER_SCALE = 0.25;
+/**
+ * The most device pixels that the demo draws for each CSS pixel. Half the pixels of a High page on
+ * a display of two device pixels each keeps the final pass cheap, and the scene's own scale sets the
+ * picture's sharpness.
+ */
+export const PIXEL_RATIO = 1;
+
+/** The canvas's size in CSS pixels and the device pixels the engine draws for each. */
+export interface CloudViewport {
+	readonly width: number;
+	readonly height: number;
+	readonly pixelRatio: number;
+}
+
+/** The render scale that keeps a scene of `pixels` on a canvas the `viewport` describes. */
+export function cloudRenderScale(viewport: CloudViewport, pixels: number): number {
+	const canvas = Math.max(1, viewport.width * viewport.height * viewport.pixelRatio ** 2);
+	return Math.min(1, Math.max(LOWEST_RENDER_SCALE, Math.sqrt(pixels / canvas)));
+}
 /**
  * The stops that the exposure opens by at dusk, as a timelapse camera's does, so the blue hour shows
  * its colours. The sky past sunset is about a hundred times darker than at sunset, more than the
@@ -143,29 +167,44 @@ export function gradeAt(share: number): GradingSettings {
 }
 
 /**
- * Sets the cloud steps that each preset draws, draws the whole canvas, and keeps both in step with
- * the governor. Low and Medium draw the flat layers, and compatibility mode stops at Medium, so the
- * demo asks for the physical sky's march on every preset: a phone at Low would otherwise draw the
- * analytic sky's smooth slab instead of a sea of cloud. The steps follow the preset and do not
- * change while it runs, so a slow frame never makes the clouds coarser under the player.
+ * Sets the cloud steps that each preset draws, keeps the scene within the preset's pixel budget,
+ * and keeps both in step with the preset and the canvas size. Low and Medium draw the flat layers,
+ * and compatibility mode stops at Medium, so the demo asks for the physical sky's march on every
+ * preset: a phone at Low would otherwise draw the analytic sky's smooth slab instead of a sea of
+ * cloud. The steps and the scale follow the preset and the canvas alone, so a slow frame never
+ * makes the clouds coarser under the player. Returns the call that a changed canvas size makes.
  */
-export function applyCloudPreset(quality: Quality): void {
+export function applyCloudPreset(
+	quality: Quality,
+	viewport: CloudViewport,
+): (viewport: CloudViewport) => void {
 	// The engine's own cloud steps for each preset, so a page switch that set another count is
 	// told apart from the preset's default. A page that asks for fewer steps keeps them, as the
 	// image test does on a software GPU for a cheaper capture.
 	const engineSteps = { low: 0, medium: 0, high: 32, ultra: 48 } as const;
 	const asked = quality.settings.cloudSteps;
 	const kept = asked !== engineSteps[quality.preset] ? asked : undefined;
+	let scaled = Number.NaN;
+	const resize = (view: CloudViewport) => {
+		const scale = cloudRenderScale(view, CLOUD_PIXELS[quality.preset]);
+		if (Math.abs(scale - scaled) < 0.005) return;
+		scaled = scale;
+		quality.set({ minRenderScale: scale, maxRenderScale: scale });
+	};
 	const fit = () => {
-		// The sketch keeps the floor its own choice on every preset, so the governor's lowest tier
-		// cannot lower the scale below the size whose upscale reads as blocks.
-		quality.set({ minRenderScale: MIN_RENDER_SCALE });
 		const cloudSteps = kept ?? CLOUD_STEPS[quality.preset];
-		if (quality.settings.cloudSteps !== cloudSteps || !quality.settings.physicalSky)
-			quality.set({ cloudSteps, physicalSky: true });
+		if (
+			quality.settings.cloudSteps !== cloudSteps ||
+			!quality.settings.physicalSky ||
+			quality.settings.maxPixelRatio !== PIXEL_RATIO
+		)
+			quality.set({ cloudSteps, physicalSky: true, maxPixelRatio: PIXEL_RATIO });
+		scaled = Number.NaN;
+		resize(viewport);
 	};
 	quality.onChange(fit);
 	// The first frame needs the settings at once: an `onChange` comes only from a later change of
 	// preset, and a page at Low would draw its planes until then.
 	fit();
+	return resize;
 }
