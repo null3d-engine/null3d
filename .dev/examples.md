@@ -555,7 +555,7 @@ These five demos show public features that need a demo of their own: a day that 
 
 The rules that these demos follow, and why:
 
-- The time of day demo moves the hour in every frame, and writes each frame's settings into one object from `emptyTimeOfDay()`. It once rounded the hour, to three minutes, because `timeOfDay` then made a new object on each call. The sun and its shadows stood still and then jumped by half a degree or more of sun every few frames, most clearly at a slow pointer. Its clouds hold still. The sky's light refreshes after each change of the sky, one step a frame, so drifting clouds would cost a step in every frame.
+- The time of day demo moves the hour in every frame while Auto runs, and writes each frame's settings into one object from `emptyTimeOfDay()`. Its Time of day panel switches Auto, where the hour follows the day's clock, and Manual, where the hour holds what the dial set. It once rounded the hour, to three minutes, because `timeOfDay` then made a new object on each call. The sun and its shadows stood still and then jumped by half a degree or more of sun every few frames while the hour moved. Its clouds hold still. The sky's light refreshes after each change of the sky, one step a frame, so drifting clouds would cost a step in every frame.
 - The light shafts demo holds its sun at golden hour, by the owner's ruling. The pointer once picked the hour, and a cycle ran to dusk and back. The rays now keep their places while the visitor looks around. The user's camera keeps 0.5 m over the rolling floor and stops short of the floor's edges, with `keepInside` from `examples/lib/cinematic.ts`. It can stand outside the trees, looking back at them.
 - The spot cookies demo keeps its camera in the hall: above the floor, under the tops of the walls, and in front of both. The walls were single planes. A camera behind the back wall saw it vanish, and the rose window jumped from the wall to the floor behind it.
 - Those walls are now thin boxes, and every object in the hall casts shadows, so no light passes through a wall. Double-sided planes also stopped the light, but on WebGL2, in compatibility mode and on WebGPU at Medium they drew faint lines of their own shadow across the window.
@@ -1305,7 +1305,7 @@ The demos' groups are the owner's ruling. In the sidebar's order, they are Showc
 | Lighting | environment, translucency, subsurface, reflection-probes, time-of-day, atmosphere, contact-shadows, hero-shadow, bounce-light, baked-light, light-grid, real-light, auto-exposure, light-shafts, area-lights, spot-cookies |
 | Light, materials and effects | showroom, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, decals, sea-of-cloud, camera-lens, motion-blur, wet-street, depth-only, tone-mapped, gltf-model, post-effects, sprites-lines, rain, particles, heat-shimmer, security-camera |
 | Motion and interaction | character, look-at, input, walk-and-fly, morph-flowers, css3d-labels, picking, gizmos, sound, math, replay |
-| Scale | terrain, splats, galaxy, instances, forest, impostors, far-from-origin, large-world |
+| Scale | terrain, splats, shared-textures, galaxy, instances, forest, impostors, far-from-origin, large-world |
 | Testing and tools | hold-mode |
 
 `examples/demos.ts` holds the list, so this table follows it.

@@ -105,7 +105,7 @@ export default defineSketch(({ scene, page }) => {
 
 The [volumetric clouds demo](https://github.com/null3d-engine/null3d/tree/main/examples/sea-of-cloud) drives its clouds this way from its cloud speed slider.
 
-The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#settings-of-each-preset) chooses which layer draws: Low and Medium draw the flat layer, and High and Ultra draw volumetric clouds, ray marched through a noise volume. Both read the same settings above, so a setting keeps its meaning when the preset changes. A `cloudSteps` of 0 draws the flat layer.
+The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#settings-of-each-preset) chooses which layer draws: Low and Medium draw the flat layer, and High and Ultra draw volumetric clouds, ray marched through a noise volume. Both read the same settings above, so a setting keeps its meaning when the preset changes. A `cloudSteps` of 0 draws the flat layer. The preset's [`cloudResolution`](../concepts/quality-preset-tables.md#settings-of-each-preset) sets the share of the render size that the clouds' history targets and passes take: 1 draws them at the render size, and 0.5 at half each way. A smaller share costs less to march and to keep, and the sky scales the clouds back up to the picture. The environment maps' clouds keep their own size.
 
 The volumetric clouds are heaped clouds. They gather in banks as wide as the flat layer's, on flat bases, and round lumps of two sizes stand on their surface. A short march toward the sun and the moon shades each cloud by the cloud in front of it, so a cloud has a lit side and a dark one.
 

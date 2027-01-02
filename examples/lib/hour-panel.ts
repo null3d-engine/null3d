@@ -1,8 +1,8 @@
-// The time of day demo's control panel: one Time of day group with the hour dial and the Auto and
-// Manual buttons. Auto lets the day pass over the lighthouse; Manual holds the hour that the dial
-// sets. The panel has no Studio button, because the demo has one lighthouse and one sky.
+// The small demos' Time of day control panel: one Time of day group with the hour dial and the
+// Auto and Manual buttons. Auto lets the day pass over the demo's place; Manual holds the hour
+// that the dial sets. Each demo has one place and one sky, so the panel has no Studio button.
 import { math } from '@null3d/engine';
-import { type HudGroup, TIME_MARKS, TIME_NAMES, TIME_SKY } from '../lib/controls';
+import { type HudGroup, TIME_MARKS, TIME_NAMES, TIME_SKY } from './controls';
 
 /** The panel's state: the hour on show, and whether Auto moves it or Manual holds it. */
 export interface HourState {
@@ -12,8 +12,11 @@ export interface HourState {
 	auto: boolean;
 }
 
-/** The panel's one group: the hour dial, with Auto and Manual. */
-export function hourPanel(hour: number, auto: boolean): HudGroup[] {
+/**
+ * The panel's one group: the hour dial, with Auto and Manual. `place` names the demo's scene in
+ * the Auto tip, such as `the lighthouse` or `the valley`.
+ */
+export function hourPanel(hour: number, auto: boolean, place: string): HudGroup[] {
 	return [
 		{
 			name: 'hour',
@@ -23,7 +26,7 @@ export function hourPanel(hour: number, auto: boolean): HudGroup[] {
 				{
 					id: 'Auto',
 					label: 'Auto',
-					tip: 'Let the day pass over the lighthouse, as the sun, shadows and lamps follow it.',
+					tip: `Let the day pass over ${place}, as the sun, shadows and light follow it.`,
 					active: auto,
 				},
 				{

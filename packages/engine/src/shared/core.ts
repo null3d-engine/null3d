@@ -1061,8 +1061,12 @@ export interface CoreGlue extends CoreErrors {
 	removeLightImage(light: number): number;
 	/** Draws the physical sky from its tables while `on`, else the analytic sky in its place. */
 	setPhysicalSky(on: boolean): number;
-	/** Sets the steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer. */
-	setCloudSteps(steps: number): number;
+	/**
+	 * Sets the steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer. The
+	 * share of the render size that the clouds' history targets take comes in thousandths: 1000 at
+	 * the render size, 500 at half each way, and 250 at a quarter.
+	 */
+	setCloudSteps(steps: number, resolution: number): number;
 	/**
 	 * Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
 	 * that draw neither; else the first such frame frees them.

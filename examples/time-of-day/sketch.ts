@@ -6,10 +6,10 @@
 // island.ts.
 import { defineSketch, emptyTimeOfDay, math, timeOfDay, vec3 } from '@null3d/engine';
 import { dayClock, followDay } from '../lib/day';
+import { applyHourControl, type HourState, hourPanel } from '../lib/hour-panel';
 import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { createIsland } from './island';
-import { applyHourControl, type HourState, hourPanel } from './panel';
 
 /** How the day passes: it starts at about 15:00. */
 const DAY = { seconds: 40, start: 14 / 24, linger: 0.7 };
@@ -91,7 +91,10 @@ export default defineSketch(async (ctx) => {
 	let posted = Number.NEGATIVE_INFINITY;
 	const postPanel = (now: number) => {
 		posted = now;
-		page.post('hud', { groups: hourPanel(state.hour, state.auto), visible: true });
+		page.post('hud', {
+			groups: hourPanel(state.hour, state.auto, 'the lighthouse'),
+			visible: true,
+		});
 	};
 	page.onMessage((name, value) => {
 		const next = applyHourControl(state, name, value);

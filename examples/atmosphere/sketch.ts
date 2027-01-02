@@ -4,7 +4,8 @@
 // distance, bluer and paler the farther it lies, and warm toward the sun. timeOfDay gives the sun,
 // the moon and the stars, and the sky's environment lights the valley and shows in the lake. Pines
 // made in code at four levels of detail stand in groves on the valley's floor. At night the moon
-// lights the air and the stars come out.
+// lights the air and the stars come out. The Time of day panel runs the day in Auto or holds the
+// hour that its dial sets in Manual.
 import {
 	defineSketch,
 	emptyTimeOfDay,
@@ -13,6 +14,7 @@ import {
 	timeOfDay,
 } from '@null3d/engine';
 import { dayClock, followDay } from '../lib/day';
+import { applyHourControl, type HourState, hourPanel } from '../lib/hour-panel';
 import { interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { heightAt, LAKE, valley } from './valley';
@@ -33,13 +35,24 @@ const GONE = [6.2, 7.6] as const;
 /** Where the camera stands and looks. */
 const EYE = [0, 230, 5200] as const;
 const TARGET = [0, 300, 0] as const;
+/** The seconds between posts of the panel's dial while Auto runs, so its thumb follows the hour. */
+const PANEL_EVERY = 0.25;
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, post, time, quality } = ctx;
+	const { scene, assets, post, time, quality, page } = ctx;
 	reportLoading(ctx);
-	// The flat cloud layer draws the evening sky without the volumetric march, which costs more than
-	// the whole frame's budget at this size; the air, the haze and the ridges stay as they are.
-	quality.set({ cloudSteps: 0 });
+	// The heaped cloud march with fewer steps, its history drawn at half the render size so the
+	// sky stays inside a frame's budget at this size. Low and Medium keep the engine's flat layer.
+	const applyClouds = () =>
+		quality.set(
+			quality.preset === 'ultra'
+				? { cloudSteps: 16, cloudResolution: 0.5 }
+				: quality.preset === 'high'
+					? { cloudSteps: 8, cloudResolution: 0.5 }
+					: { cloudSteps: 0, cloudResolution: 1 },
+		);
+	applyClouds();
+	quality.onChange(applyClouds);
 	// The air of a clear evening: a little haze, high clouds, and twice the real air between the
 	// camera and the land, so that the ridges fade in fewer kilometres.
 	const air = { haze: 1.2, cloudCoverage: 0.32, cloudElevation: 0.8, aerialPerspective: 2 };
@@ -72,24 +85,34 @@ export default defineSketch(async (ctx) => {
 	const camera = scene.createPerspectiveCamera({ fov: 42, near: 2, far: 60000, position: EYE });
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
-	// The pointer points at an upright plane across the valley: left is morning, right evening.
+	// The pointer's drag orbits the camera; the Time of day panel sets the hour.
 	const view = interact(ctx, camera, {
 		target: TARGET,
-		planeZ: 0,
 		floor: (x, z) => Math.max(heightAt(x, z), LAKE) + 30,
-		maxTargetRadius: 6000,
-		bounds: [-6e3, -1e4, -1, 6e3, 1e4, 1],
 	});
 
 	const live = await valley(ctx, camera);
+	// The panel shows the hour on its dial, and posts while Auto moves it.
+	let state: HourState = { hour: HELD || dayClock(time.now, DAY), auto: !HELD };
+	let posted: number | undefined;
+	const postPanel = (now: number) => {
+		posted = now;
+		page.post('hud', { groups: hourPanel(state.hour, state.auto, 'the valley'), visible: true });
+	};
+	page.onMessage((name, value) => {
+		const next = applyHourControl(state, name, value);
+		if (next === state) return;
+		if (next.auto && !state.auto) next.hour = dayClock(time.now, DAY);
+		state = next;
+		postPanel(time.now);
+	});
 
 	return {
 		onUpdate(dt) {
 			live.update();
 			view.update(dt);
-			// The pointer picks an hour from 4:00 at the left to 20:00 at the right.
-			const clock = HELD || dayClock(time.now, DAY);
-			const hour = math.lerp(clock, 12 + view.point[0] * 1.3e-3, view.steering);
+			if (state.auto) state.hour = dayClock(time.now, DAY);
+			const hour = state.hour;
 			timeOfDay(hour, dayOptions, day);
 			sky.sunIntensity = day.atmosphere.sunIntensity;
 			sky.moonIntensity = day.atmosphere.moonIntensity;
@@ -102,6 +125,8 @@ export default defineSketch(async (ctx) => {
 			const low = math.smoothstep(away, 3.5, 5.8);
 			finish.exposure = day.exposure * math.lerp(math.lerp(NOON, DUSK, low), NIGHT, night);
 			post.set(finish);
+			if (posted === undefined || (state.auto && time.now - posted >= PANEL_EVERY))
+				postPanel(time.now);
 		},
 	};
 });

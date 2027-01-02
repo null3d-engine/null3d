@@ -1069,9 +1069,10 @@ fn cloud_kept(d: vec3f, position: vec2f) -> vec4f {
     return cloud_rounded(cloud_history_read(place, frame), position, frame);
 }
 
-/// The clouds that the camera's cloud step left at the pixel at fragment position `position`, as
-/// `cloud_march` gives them: the history that the opaque pass's group binds.
-fn cloud_stored(position: vec2f) -> vec4f {
-    let kept = textureLoad(cloud_history, vec2i(position), 0);
+/// The clouds that the camera's cloud step left at `uv` on its history, as `cloud_march` gives
+/// them: the history that the opaque pass's group binds. The history may be smaller than the
+/// picture, so the sky reads it with the linear filter and scales it back up.
+fn cloud_stored(uv: vec2f) -> vec4f {
+    let kept = textureSampleLevel(cloud_history, cloud_history_sampler, uv, 0.0);
     return vec4f(kept.rgb, 1.0 - kept.a);
 }
