@@ -1,6 +1,6 @@
 # D-594: Overlays draw over the finished picture
 
-Status: decided and built. The GPU and CPU times on the device plan's phones, tablet and Mac are not measured.
+Status: decided and built. The GPU and CPU times are measured on a Mac. The device plan's phones and tablet are not measured.
 
 Summary: `scene.createOverlay({ layers })` draws the objects on its layers after the tone curve and the upscale, in the render pass that writes the canvas. The colors and the texels come out as the sketch gave them, at every render scale. A page without an overlay records the same draw list as before and downloads no extra shader.
 
@@ -57,7 +57,21 @@ Two functions hold one copy for all their callers, to make this room. They are t
 
 `bun run bench:allocation --overlay` moves 600 letters over S1 and changes their colors in every frame. On WebGL2 with SwiftShader, the two workers allocate 232 and 177 bytes per frame. They allocate 237 and 179 without the menu, so the overlay adds none.
 
-Not measured: GPU and CPU time. SwiftShader runs on the CPU, so its times say nothing about a phone. The budget in the rule stays open until `bun run bench:run` runs on the device plan's phones, tablet and Mac. The full-size canvas needs a measurement of its own there, with no overlay.
+### GPU and CPU time
+
+`tests/image/overlay-cost.spec.ts` and the `overlay` device plan turn a menu on and off in one run: 1,000 letters that all change in every frame, on 20 panels that cover half the canvas. The canvas has the screen's full pixel ratio. A second pair has no menu. It draws the same pixels of the scene on a canvas of half the width and height, and on the whole one. The table gives what the "on" side adds to a frame.
+
+| Device and canvas | GPU path | Menu, scene at scale 1 | Menu, scene at scale 0.5 | Full-size canvas, no menu |
+| --- | --- | --- | --- | --- |
+| MacBook Pro, M5 Max, 2880 by 1800 | WebGPU | 0.72 to 0.75 ms | 0.62 to 0.67 ms | 0.98 to 0.99 ms |
+| MacBook Pro, M5 Max, 2880 by 1800 | compatibility | 0.69 to 0.71 ms | 0.66 to 0.68 ms | 0.76 to 0.78 ms |
+| MacBook Pro, M5 Max, 2880 by 1800 | WebGL2 | 0.73 ms, one run | 0.68 to 0.69 ms | 1.02 ms |
+
+On the Mac the menu adds 0.05 to 0.22 ms of CPU time on the busiest thread, for the write and the upload of 1,000 rows. The frames held 60 Hz, a light load for that GPU, so its clock can be low and its times long. The run is in [the record](../tested-devices/macbook-pro-chrome/20270102-152717-overlay-cost.md).
+
+The phones and the tablet are not measured yet, so the budget in the rule stays open. The Mac's figures do not decide it: its canvas has about twice the pixels of a Galaxy S25's, and its GPU is another design.
+
+S1 with a menu of 600 letters (`?overlay`) cannot give this cost. Its runs with and without the menu are separate, and on the same Mac the GPU time of a run without it went from 2.51 to 3.89 ms.
 
 ## Look
 
