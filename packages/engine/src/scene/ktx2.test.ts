@@ -228,6 +228,9 @@ describe('readKtx2Header', () => {
 		// Data with no supercompression is its texels, whatever its index says it decompresses to.
 		for (const claimed of [0, 4096])
 			refuses(withWord(claiming(uastc, claimed), 44, 0), 'and its size needs 4096');
+		// A file can claim a large size and the matching length, which its compressed bytes bound.
+		const large = withWord(withWord(withWord(uastc, 20, 4096), 24, 4096), 32, 16);
+		refuses(claiming(large, 256 * MIB), 'bytes of Zstandard data can give');
 	});
 });
 

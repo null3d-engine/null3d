@@ -23,6 +23,12 @@ const LEVEL_BYTES = 24;
  */
 const RAW_BLOCK_BYTES = 16;
 
+/**
+ * The most bytes that one byte of Zstandard data may decompress to. A block of that format gives at
+ * most 128 KiB, and its smallest form takes four bytes.
+ */
+const ZSTANDARD_EXPANSION = (128 * 1024) / 4;
+
 // Numbers of the KTX2 specification and the Khronos data format descriptor.
 const SUPERCOMPRESSION_NONE = 0;
 const SUPERCOMPRESSION_BASIS_LZ = 1;
@@ -60,7 +66,8 @@ function mib(bytes) {
  * Reads a KTX2 file's header and level index, and throws a `Ktx2Refusal` for a file that the engine
  * does not load: one without ETC1S, UASTC or UASTC HDR data, a cube map or a 3D texture, or one
  * whose level index asks for more than its texels hold, or for more than `itemBytes`, the most
- * bytes that one texture may hold, or whose UASTC data is too short for its size.
+ * bytes that one texture may hold, or whose UASTC data is too short for its size or for the length
+ * that it claims.
  *
  * @param {Uint8Array} file
  * @param {number} itemBytes
@@ -139,6 +146,13 @@ export function readKtx2Header(file, itemBytes) {
 			refuse(`its level ${level} gives an uncompressed length, and BasisLZ data holds none`);
 		if (supercompression === SUPERCOMPRESSION_ZSTANDARD && uncompressed === 0)
 			refuse(`its level ${level} holds no uncompressed length, which Zstandard data must give`);
+		if (
+			supercompression === SUPERCOMPRESSION_ZSTANDARD &&
+			uncompressed > length * ZSTANDARD_EXPANSION
+		)
+			refuse(
+				`its level ${level} says it decompresses to ${mib(uncompressed)}, more than its ${length} bytes of Zstandard data can give`,
+			);
 	}
 	return {
 		width,
