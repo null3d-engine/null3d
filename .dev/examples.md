@@ -1291,13 +1291,14 @@ Two demos show the geometry package and `mesh.updateVertices`, and each takes th
 
 ## Groups and titles
 
-The demos' groups are the owner's ruling. In the sidebar's order, they are Showcase, Compare with three.js, Building scenes, Light, materials and effects, Motion and interaction, Scale, and Testing and tools. A group shows only when it has demos. Compare with three.js lists the comparisons of `examples/compare/listing.ts`, Battle first.
+The demos' groups are the owner's ruling. In the sidebar's order, they are Showcase, Compare with three.js, Building scenes, Lighting, Light, materials and effects, Motion and interaction, Scale, and Testing and tools. A group shows only when it has demos. Compare with three.js lists the comparisons of `examples/compare/listing.ts`, Battle first.
 
 | Group | Demos |
 | --- | --- |
 | Showcase | creek, island, skyway |
 | Building scenes | generators, mesh-arrays, extra-shapes, vertex-updates, objects, layers, vegetation-wind, rooftop |
-| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, motion-blur, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, heat-shimmer, security-camera, area-lights, spot-cookies |
+| Lighting | environment, translucency, subsurface, reflection-probes, time-of-day, atmosphere, contact-shadows, hero-shadow, bounce-light, baked-light, light-grid, real-light, auto-exposure, light-shafts, area-lights, spot-cookies |
+| Light, materials and effects | showroom, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, decals, sea-of-cloud, camera-lens, motion-blur, wet-street, depth-only, tone-mapped, gltf-model, post-effects, sprites-lines, rain, particles, heat-shimmer, security-camera |
 | Motion and interaction | character, look-at, input, walk-and-fly, morph-flowers, css3d-labels, picking, gizmos, sound, math, replay |
 | Scale | terrain, splats, galaxy, instances, forest, impostors, far-from-origin, large-world |
 | Testing and tools | hold-mode |

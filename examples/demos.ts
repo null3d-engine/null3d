@@ -24,6 +24,7 @@ export const DEMO_GROUPS = [
 	'Showcase',
 	'Compare with three.js',
 	'Building scenes',
+	'Lighting',
 	'Light, materials and effects',
 	'Motion and interaction',
 	'Scale',
@@ -271,21 +272,6 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 300,
 	},
 	{
-		name: 'showroom',
-		group: 'Light, materials and effects',
-		sketch: new URL('./showroom/sketch.ts', import.meta.url),
-		code: 'showroom/',
-		title: 'Showroom to street',
-		scene: 'Car configurator',
-		summary:
-			'A new car under softbox area lights on a mirror floor in a dark studio, with a tablet beside it. A tap on the tablet changes the paint, the wheels, the trim or the lights, and the car takes the change at once. The car turns on the spot, then drives out through the opening into a short wet street, where the lamps and the neon signs streak down the asphalt and the lit fog catches their light.',
-		controls: [{ keys: ['Click'], does: 'change the car on the tablet' }],
-		antialias: 'msaa',
-		hold: 1,
-		cinematic: true,
-		timeoutSeconds: 300,
-	},
-	{
 		name: 'generators',
 		group: 'Building scenes',
 		sketch: new URL('./generators/sketch.ts', import.meta.url),
@@ -353,8 +339,42 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 60,
 	},
 	{
+		name: 'vegetation-wind',
+		group: 'Building scenes',
+		sketch: new URL('./vegetation-wind/sketch.ts', import.meta.url),
+		code: 'vegetation-wind/',
+		title: 'Plants in wind',
+		scene: 'A grove in a breeze',
+		summary:
+			"A grove of oaks, birches and beeches, with shrubs, ferns, flowers and clumps of grass at its feet, swaying in the wind add-on's field with the sun behind the leaves. Each plant's material reads the air at its root, so trunks stay firm while crowns, fronds and blades bend and flutter. In Gusts, long gusts blow hard for a few seconds, each from its own direction: the grove leans with them and springs back past rest as they calm. Sway gives a breeze that rises and falls while it turns. Set the wind's strength and its bearing on the sliders. The Hold button stops the air, so a still frame can be compared with a moving one.",
+		assets:
+			"The grove grows from the Creek's trees, whose vertices carry how each branch and leaf bends.",
+		controls: [],
+		antialias: 'msaa',
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		hold: 2,
+		// The grove's crowns and grass take CI's software GPU between two minutes and a little over five
+		// to draw and capture on WebGL2, by the machine, so the wait takes the 600 s ceiling that the
+		// forest uses.
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 600,
+	},
+	{
+		name: 'rooftop',
+		group: 'Building scenes',
+		sketch: new URL('./rooftop/sketch.ts', import.meta.url),
+		code: 'rooftop/',
+		title: 'Cloth',
+		scene: 'Washing on a rooftop',
+		summary:
+			"A terrace above an old town at the end of the day. Sheets and towels hang on two lines with the low sun behind them, so the light comes through the cloth and the shadows of the posts and the other sheets move across it. An awning shades the door, a flag with a golden palm streams from its pole, and bunting runs between them. The cloth add-on makes every piece with one call. It solves the pieces near the camera on the engine's job workers and bends the ones far away in the vertex shader. The rest of the place is made in code.",
+		controls: [{ keys: ['G'], does: 'Send a gust across the washing' }],
+		hold: 3,
+		timeoutSeconds: 180,
+	},
+	{
 		name: 'environment',
-		group: 'Light, materials and effects',
+		group: 'Lighting',
 		sketch: new URL('./environment/sketch.ts', import.meta.url),
 		title: 'Environment light',
 		scene: 'Sphere gallery',
@@ -364,6 +384,257 @@ export const DEMOS: readonly Demo[] = [
 			'Shows how environment maps load from Radiance HDR and OpenEXR files, and how one is made from pixels that the sketch computes.',
 		hold: 1,
 		timeoutSeconds: 60,
+	},
+	{
+		name: 'translucency',
+		group: 'Lighting',
+		sketch: new URL('./translucency/sketch.ts', import.meta.url),
+		code: 'translucency/',
+		title: 'Light through leaves',
+		scene: 'Garden at golden hour',
+		summary:
+			'Broad leaves and coral petals let the low sun behind them through, with the shade of the leaves in front and darker veins, and the shadows they cast take the colors of the light that passes them. A paper lantern glows from the lamp inside it. Ferns, mossy stones and a birch wood stand round them. The pointer carries the lantern.',
+		assets:
+			"The leaves and the lantern are made in code; the garden round them is the Creek's ground and plants.",
+		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		hold: 2,
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'subsurface',
+		group: 'Lighting',
+		sketch: new URL('./subsurface/sketch.ts', import.meta.url),
+		code: 'subsurface/',
+		title: 'Light under the surface',
+		scene: 'Wax, jade and soap by candlelight',
+		summary:
+			'Light spreads under the surface of wax candles, a jade knot and a soap egg, redder the further it goes, so their shadows and edges glow soft while their highlights stay sharp, on the High and Ultra presets. The pointer carries the tea light.',
+		hold: 2,
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'reflection-probes',
+		group: 'Lighting',
+		sketch: new URL('./reflection-probes/sketch.ts', import.meta.url),
+		code: 'reflection-probes/',
+		title: 'Reflection probes',
+		scene: 'Two-room gallery',
+		summary:
+			"A warm room and a cool room over one polished stone floor, each with a reflection probe, so the floor reflects its own room where the walls stand. A chrome ball and a gold ring drift through the doorway and take each room's light in turn.",
+		controls: [{ keys: ['B'], does: "The probes' box projection on or off" }],
+		hold: 2,
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'time-of-day',
+		group: 'Lighting',
+		sketch: new URL('./time-of-day/sketch.ts', import.meta.url),
+		code: 'time-of-day/',
+		title: 'Time of day',
+		scene: 'Lighthouse point',
+		summary:
+			"A day passes over a lighthouse on a rock in the sea in 40 seconds. timeOfDay gives each hour's sky, sun or moon, fog and exposure, and the sky's light follows the sun over the waves, the cliffs and the pines. At dusk the windows light up and the lighthouse beams sweep the sea. The Time of day panel runs the day in Auto or holds the hour that its dial sets in Manual.",
+		assets:
+			"The rock wears the Creek's scans and the Island's trees, so each hour shows on real surfaces.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		hold: 6,
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'atmosphere',
+		group: 'Lighting',
+		sketch: new URL('./atmosphere/sketch.ts', import.meta.url),
+		code: 'atmosphere/',
+		title: 'Atmosphere',
+		scene: 'Valley of ridges',
+		summary:
+			"A day passes over a valley in a minute, under the physical sky. The air turns the sky gold and rose at sunset and hazes each ridge by its distance. At night the moon lights the air and the stars come out. Pines made in code at four levels of detail stand in groves on the valley floor, and sway in the wind add-on's field.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		hold: 2,
+		// The held frame builds 40 pipelines, and the physical sky's clouds draw through them, so a
+		// software GPU's capture of the frame runs past a minute on a runner with few cores. The
+		// budget allows three minutes, as the valley scenes do for the same reason.
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'contact-shadows',
+		group: 'Lighting',
+		sketch: new URL('./contact-shadows/sketch.ts', import.meta.url),
+		code: 'contact-shadows/',
+		title: 'Contact shadows',
+		scene: 'Stone garden',
+		summary:
+			'A stone garden in the low evening sun, made in code: raked sand, mossy granite rocks, 640 pebbles and moss clumps in one batch, tufts of grass and pines that sway in the wind, a stone lantern, and a plaster wall with bamboo beyond it. Contact shadows give each pebble, blade and stone the dark line where it meets the sand, which the shadow map is too coarse to hold. Every 3 seconds they turn off and on again.',
+		controls: [{ keys: ['Move', 'Tap'], does: 'Swing the sun around the garden' }],
+		hold: 1,
+		// The garden draws 640 pebbles' contact shadows in one batch, and a software GPU needs past a
+		// minute for its held frame: three drawings on this machine ran past seventy seconds at loads
+		// from six to thirty-seven. The budget is what failed, not the scene.
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'hero-shadow',
+		group: 'Lighting',
+		sketch: new URL('./hero-shadow/sketch.ts', import.meta.url),
+		code: 'hero-shadow/',
+		title: 'Hero shadow',
+		scene: 'Car on the sand',
+		summary:
+			"A small car drives round a sandy yard in the low evening sun, past a ruined wall, boulders and olive trees. The sun's cascades hold their long shadows at a few centimeters per texel, while the car gets a shadow map of its own, fitted tightly to it, several times finer. The preset chooses the tile size, and a page may name one. Every 3 seconds the car's hero shadow turns off and on again, so the difference shows. The tires press tracks into the sand.",
+		assets:
+			"The sand yard wears the Island's scans and its olive trees. The car is made in code, with the thin parts that a coarse shadow loses.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		hold: 1,
+		// The software GPU draws Medium without MSAA here, whose hero tile is 2,048 texels, so the
+		// demo's picture differs from the Low picture of the 1,024-tile test (D-592).
+		swiftShaderSwitches: ['preset=medium', 'antialias=preset'],
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'bounce-light',
+		group: 'Lighting',
+		sketch: new URL('./bounce-light/sketch.ts', import.meta.url),
+		code: 'bounce-light/',
+		title: 'Screen-space bounce light',
+		scene: 'Red and green room',
+		summary:
+			"One bounce of indirect light in a plastered room with a bright red wall at the left and a bright green one at the right. Each wall's light lands on the stone floor, the back wall, the furniture and two white spheres, which the environment's uniform light cannot show. Every few seconds the bounce turns off and on again, and B takes it over so you can switch it yourself.",
+		assets:
+			"The room wears the Island's plaster and paving, and its table, chairs and pots take the bounced colors.",
+		controls: [
+			{
+				keys: ['B'],
+				does: 'The bounce light on or off, which takes over from the automatic cycle',
+			},
+		],
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		hold: 1,
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'baked-light',
+		group: 'Lighting',
+		sketch: new URL('./baked-light/sketch.ts', import.meta.url),
+		code: 'baked-light/',
+		title: 'Baked light',
+		scene: 'A room in the sun',
+		summary:
+			"A plaster room with an oak floor, lit by light maps that the sketch bakes at its start: the sun through the window, the sky, and the sunlight that the floor throws back. A brass vase and a steel ball take no light map, so they show the room through a reflection probe. The room's own surfaces take the probe's gloss but not its diffuse light. The Baked light button swaps the light map of the model's materials in place, for a day bake, an evening bake or none. The engine's count of materials in use stays the same with each bake.",
+		assets:
+			"Shows how a game reads a loaded model's materials and gives them light maps. The sketch makes the model in code and loads it from an address in memory.",
+		choices: [{ name: 'light', label: 'Baked light', options: ['Day', 'Evening', 'Off'] }],
+		hold: 2,
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'light-grid',
+		group: 'Lighting',
+		sketch: new URL('./light-grid/sketch.ts', import.meta.url),
+		code: 'light-grid/',
+		title: 'Light grid',
+		scene: 'Courtyard with an arcade',
+		summary:
+			'A courtyard whose sunlit clay floor lights the hall behind its arches. The sketch bakes a grid of light probes from the scene once, at its start, and the shade then follows the sun from the morning to the afternoon with no new bake. The Light grid button turns the grid off, and the hall falls back to the even light of an open sky.',
+		assets:
+			"The walls, the floor and the furniture wear the Island's scans, so the light falls on real surfaces.",
+		controls: [{ keys: ['G'], does: 'Light grid on or off' }],
+		choices: [{ name: 'grid', label: 'Light grid', options: ['On', 'Off'] }],
+		leaveOut: ['local_lights', 'area_lights', 'screen_reflections', 'shadow_catcher'],
+		hold: 1,
+		// The software GPU draws the courtyard and the probe grid at Low, within the picture tests' wait.
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'real-light',
+		group: 'Lighting',
+		sketch: new URL('./real-light/sketch.ts', import.meta.url),
+		code: 'real-light/',
+		title: 'Light in real units',
+		scene: 'One lamp from dusk to noon',
+		summary:
+			'A stone porch at dusk, at night and at noon, with the sun and the sky in lux, a lamp of 800 lumens on the wall, and the exposure value that suits each hour. The lamp never changes: it lights the table at night, and at noon the sun outshines it. The Exposure button leaves the camera at its noon setting, which shows why a night needs another one.',
+		assets:
+			"The house, the furniture and the trees wear the Island's scans and models, so the light falls on real surfaces.",
+		choices: [
+			{ name: 'moment', label: 'Moment', options: ['Dusk', 'Night', 'Noon'] },
+			{ name: 'exposure', label: 'Exposure', options: ['Suits the light', 'Noon setting'] },
+		],
+		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		hold: 1,
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'auto-exposure',
+		group: 'Lighting',
+		sketch: new URL('./auto-exposure/sketch.ts', import.meta.url),
+		code: 'auto-exposure/',
+		title: 'Automatic exposure',
+		scene: 'Courtyard and hall',
+		summary:
+			'A walk from a sunny courtyard into a dark stone hall and back. The hall starts almost black, then the eye opens and its lamps and golden sphere come out of the dark. Turned toward the door, the courtyard blazes white until the eye closes again, faster, as eyes do.',
+		controls: [{ keys: ['E'], does: "The eye's adaptation on or off" }],
+		hold: 6,
+	},
+	{
+		name: 'light-shafts',
+		group: 'Lighting',
+		sketch: new URL('./light-shafts/sketch.ts', import.meta.url),
+		code: 'light-shafts/',
+		title: 'Light shafts and lit fog',
+		scene: 'Beech wood in the mist',
+		summary:
+			"A path through an old beech wood in evening mist. The volumetric fog takes the light of the low sun between the trunks, so rays fall through the gaps and the trunks' shadows cut dark lanes, and two boxes of local mist thicken the air along the path and drift through the rays. Roots, ferns and mossy stones stand in the shade between them, and the wood sways in the wind add-on's field.",
+		assets:
+			"The wood grows from the Creek's scanned ground, trees and ferns, so the rays fall between real trunks.",
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		hold: 2,
+		// The software GPU compiles the wood's swaying materials and draws the fog slowly: Medium
+		// without MSAA keeps the volumetric fog and the mist boxes, with FXAA (D-592).
+		swiftShaderSwitches: ['preset=medium', 'antialias=preset'],
+		timeoutSeconds: 300,
+	},
+	{
+		name: 'area-lights',
+		group: 'Lighting',
+		sketch: new URL('./area-lights/sketch.ts', import.meta.url),
+		code: 'area-lights/',
+		title: 'Area lights',
+		scene: 'Neon street after rain',
+		summary:
+			"Shop windows are rectangle lights and a neon sign is made of tube lights. The wet street shows each light's whole shape, stretched toward the camera, where a point light would leave a dot, and mirrors the glowing sign and windows through screen-space reflections.",
+		hold: 2,
+		timeoutSeconds: 60,
+	},
+	{
+		name: 'spot-cookies',
+		group: 'Lighting',
+		sketch: new URL('./spot-cookies/sketch.ts', import.meta.url),
+		code: 'spot-cookies/',
+		title: 'Spot-light cookies',
+		scene: 'Stained glass in a dark hall',
+		summary:
+			'Two spot lights throw pictures over their cones: a rose window of stained glass whose lead lines stay fine at 512 texels a side, and a lit window frame across the floor. Each picture wraps over the plinths and spheres in its beam, and the haze catches the light in the air.',
+		hold: 1,
+		timeoutSeconds: 90,
+	},
+	{
+		name: 'showroom',
+		group: 'Light, materials and effects',
+		sketch: new URL('./showroom/sketch.ts', import.meta.url),
+		code: 'showroom/',
+		title: 'Showroom to street',
+		scene: 'Car configurator',
+		summary:
+			'A new car under softbox area lights on a mirror floor in a dark studio, with a tablet beside it. A tap on the tablet changes the paint, the wheels, the trim or the lights, and the car takes the change at once. The car turns on the spot, then drives out through the opening into a short wet street, where the lamps and the neon signs streak down the asphalt and the lit fog catches their light.',
+		controls: [{ keys: ['Click'], does: 'change the car on the tablet' }],
+		antialias: 'msaa',
+		hold: 1,
+		cinematic: true,
+		timeoutSeconds: 300,
 	},
 	{
 		name: 'aurora',
@@ -421,47 +692,6 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			'One value of a lamp, of a material and of a camera, each moved by keyframes that scene.animateProperty plays: the lamp breathes, the plinths cycle through the spectrum, and the lens widens and narrows. A glTF file moves the same kinds of value with KHR_animation_pointer.',
 		hold: 2.2,
-		timeoutSeconds: 60,
-	},
-	{
-		name: 'translucency',
-		group: 'Light, materials and effects',
-		sketch: new URL('./translucency/sketch.ts', import.meta.url),
-		code: 'translucency/',
-		title: 'Light through leaves',
-		scene: 'Garden at golden hour',
-		summary:
-			'Broad leaves and coral petals let the low sun behind them through, with the shade of the leaves in front and darker veins, and the shadows they cast take the colors of the light that passes them. A paper lantern glows from the lamp inside it. Ferns, mossy stones and a birch wood stand round them. The pointer carries the lantern.',
-		assets:
-			"The leaves and the lantern are made in code; the garden round them is the Creek's ground and plants.",
-		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
-		hold: 2,
-		swiftShaderSwitches: ['preset=low'],
-		timeoutSeconds: 60,
-	},
-	{
-		name: 'subsurface',
-		group: 'Light, materials and effects',
-		sketch: new URL('./subsurface/sketch.ts', import.meta.url),
-		code: 'subsurface/',
-		title: 'Light under the surface',
-		scene: 'Wax, jade and soap by candlelight',
-		summary:
-			'Light spreads under the surface of wax candles, a jade knot and a soap egg, redder the further it goes, so their shadows and edges glow soft while their highlights stay sharp, on the High and Ultra presets. The pointer carries the tea light.',
-		hold: 2,
-		timeoutSeconds: 60,
-	},
-	{
-		name: 'reflection-probes',
-		group: 'Light, materials and effects',
-		sketch: new URL('./reflection-probes/sketch.ts', import.meta.url),
-		code: 'reflection-probes/',
-		title: 'Reflection probes',
-		scene: 'Two-room gallery',
-		summary:
-			"A warm room and a cool room over one polished stone floor, each with a reflection probe, so the floor reflects its own room where the walls stand. A chrome ball and a gold ring drift through the doorway and take each room's light in turn.",
-		controls: [{ keys: ['B'], does: "The probes' box projection on or off" }],
-		hold: 2,
 		timeoutSeconds: 60,
 	},
 	{
@@ -551,22 +781,6 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 60,
 	},
 	{
-		name: 'time-of-day',
-		group: 'Light, materials and effects',
-		sketch: new URL('./time-of-day/sketch.ts', import.meta.url),
-		code: 'time-of-day/',
-		title: 'Time of day',
-		scene: 'Lighthouse point',
-		summary:
-			"A day passes over a lighthouse on a rock in the sea in 40 seconds. timeOfDay gives each hour's sky, sun or moon, fog and exposure, and the sky's light follows the sun over the waves, the cliffs and the pines. At dusk the windows light up and the lighthouse beams sweep the sea. The Time of day panel runs the day in Auto or holds the hour that its dial sets in Manual.",
-		assets:
-			"The rock wears the Creek's scans and the Island's trees, so each hour shows on real surfaces.",
-		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
-		hold: 6,
-		swiftShaderSwitches: ['preset=low'],
-		timeoutSeconds: 60,
-	},
-	{
 		name: 'decals',
 		group: 'Light, materials and effects',
 		sketch: new URL('./decals/sketch.ts', import.meta.url),
@@ -583,22 +797,6 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 60,
 	},
 	{
-		name: 'atmosphere',
-		group: 'Light, materials and effects',
-		sketch: new URL('./atmosphere/sketch.ts', import.meta.url),
-		code: 'atmosphere/',
-		title: 'Atmosphere',
-		scene: 'Valley of ridges',
-		summary:
-			"A day passes over a valley in a minute, under the physical sky. The air turns the sky gold and rose at sunset and hazes each ridge by its distance. At night the moon lights the air and the stars come out. Pines made in code at four levels of detail stand in groves on the valley floor, and sway in the wind add-on's field.",
-		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
-		hold: 2,
-		// The held frame builds 40 pipelines, and the physical sky's clouds draw through them, so a
-		// software GPU's capture of the frame runs past a minute on a runner with few cores. The
-		// budget allows three minutes, as the valley scenes do for the same reason.
-		timeoutSeconds: 180,
-	},
-	{
 		name: 'sea-of-cloud',
 		group: 'Light, materials and effects',
 		sketch: new URL('./sea-of-cloud/sketch.ts', import.meta.url),
@@ -613,40 +811,6 @@ export const DEMOS: readonly Demo[] = [
 		// cloudSteps switch, so its capture keeps under the software GPU's time limit.
 		swiftShaderSwitches: ['preset=low', 'cloudSteps=16'],
 		timeoutSeconds: 300,
-	},
-	{
-		name: 'contact-shadows',
-		group: 'Light, materials and effects',
-		sketch: new URL('./contact-shadows/sketch.ts', import.meta.url),
-		code: 'contact-shadows/',
-		title: 'Contact shadows',
-		scene: 'Stone garden',
-		summary:
-			'A stone garden in the low evening sun, made in code: raked sand, mossy granite rocks, 640 pebbles and moss clumps in one batch, tufts of grass and pines that sway in the wind, a stone lantern, and a plaster wall with bamboo beyond it. Contact shadows give each pebble, blade and stone the dark line where it meets the sand, which the shadow map is too coarse to hold. Every 3 seconds they turn off and on again.',
-		controls: [{ keys: ['Move', 'Tap'], does: 'Swing the sun around the garden' }],
-		hold: 1,
-		// The garden draws 640 pebbles' contact shadows in one batch, and a software GPU needs past a
-		// minute for its held frame: three drawings on this machine ran past seventy seconds at loads
-		// from six to thirty-seven. The budget is what failed, not the scene.
-		timeoutSeconds: 180,
-	},
-	{
-		name: 'hero-shadow',
-		group: 'Light, materials and effects',
-		sketch: new URL('./hero-shadow/sketch.ts', import.meta.url),
-		code: 'hero-shadow/',
-		title: 'Hero shadow',
-		scene: 'Car on the sand',
-		summary:
-			"A small car drives round a sandy yard in the low evening sun, past a ruined wall, boulders and olive trees. The sun's cascades hold their long shadows at a few centimeters per texel, while the car gets a shadow map of its own, fitted tightly to it, several times finer. The preset chooses the tile size, and a page may name one. Every 3 seconds the car's hero shadow turns off and on again, so the difference shows. The tires press tracks into the sand.",
-		assets:
-			"The sand yard wears the Island's scans and its olive trees. The car is made in code, with the thin parts that a coarse shadow loses.",
-		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
-		hold: 1,
-		// The software GPU draws Medium without MSAA here, whose hero tile is 2,048 texels, so the
-		// demo's picture differs from the Low picture of the 1,024-tile test (D-592).
-		swiftShaderSwitches: ['preset=medium', 'antialias=preset'],
-		timeoutSeconds: 60,
 	},
 	{
 		name: 'camera-lens',
@@ -693,93 +857,6 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 60,
 	},
 	{
-		name: 'bounce-light',
-		group: 'Light, materials and effects',
-		sketch: new URL('./bounce-light/sketch.ts', import.meta.url),
-		code: 'bounce-light/',
-		title: 'Screen-space bounce light',
-		scene: 'Red and green room',
-		summary:
-			"One bounce of indirect light in a plastered room with a bright red wall at the left and a bright green one at the right. Each wall's light lands on the stone floor, the back wall, the furniture and two white spheres, which the environment's uniform light cannot show. Every few seconds the bounce turns off and on again, and B takes it over so you can switch it yourself.",
-		assets:
-			"The room wears the Island's plaster and paving, and its table, chairs and pots take the bounced colors.",
-		controls: [
-			{
-				keys: ['B'],
-				does: 'The bounce light on or off, which takes over from the automatic cycle',
-			},
-		],
-		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
-		hold: 1,
-		timeoutSeconds: 60,
-	},
-	{
-		name: 'baked-light',
-		group: 'Light, materials and effects',
-		sketch: new URL('./baked-light/sketch.ts', import.meta.url),
-		code: 'baked-light/',
-		title: 'Baked light',
-		scene: 'A room in the sun',
-		summary:
-			"A plaster room with an oak floor, lit by light maps that the sketch bakes at its start: the sun through the window, the sky, and the sunlight that the floor throws back. A brass vase and a steel ball take no light map, so they show the room through a reflection probe. The room's own surfaces take the probe's gloss but not its diffuse light. The Baked light button swaps the light map of the model's materials in place, for a day bake, an evening bake or none. The engine's count of materials in use stays the same with each bake.",
-		assets:
-			"Shows how a game reads a loaded model's materials and gives them light maps. The sketch makes the model in code and loads it from an address in memory.",
-		choices: [{ name: 'light', label: 'Baked light', options: ['Day', 'Evening', 'Off'] }],
-		hold: 2,
-		timeoutSeconds: 60,
-	},
-	{
-		name: 'light-grid',
-		group: 'Light, materials and effects',
-		sketch: new URL('./light-grid/sketch.ts', import.meta.url),
-		code: 'light-grid/',
-		title: 'Light grid',
-		scene: 'Courtyard with an arcade',
-		summary:
-			'A courtyard whose sunlit clay floor lights the hall behind its arches. The sketch bakes a grid of light probes from the scene once, at its start, and the shade then follows the sun from the morning to the afternoon with no new bake. The Light grid button turns the grid off, and the hall falls back to the even light of an open sky.',
-		assets:
-			"The walls, the floor and the furniture wear the Island's scans, so the light falls on real surfaces.",
-		controls: [{ keys: ['G'], does: 'Light grid on or off' }],
-		choices: [{ name: 'grid', label: 'Light grid', options: ['On', 'Off'] }],
-		leaveOut: ['local_lights', 'area_lights', 'screen_reflections', 'shadow_catcher'],
-		hold: 1,
-		// The software GPU draws the courtyard and the probe grid at Low, within the picture tests' wait.
-		swiftShaderSwitches: ['preset=low'],
-		timeoutSeconds: 60,
-	},
-	{
-		name: 'real-light',
-		group: 'Light, materials and effects',
-		sketch: new URL('./real-light/sketch.ts', import.meta.url),
-		code: 'real-light/',
-		title: 'Light in real units',
-		scene: 'One lamp from dusk to noon',
-		summary:
-			'A stone porch at dusk, at night and at noon, with the sun and the sky in lux, a lamp of 800 lumens on the wall, and the exposure value that suits each hour. The lamp never changes: it lights the table at night, and at noon the sun outshines it. The Exposure button leaves the camera at its noon setting, which shows why a night needs another one.',
-		assets:
-			"The house, the furniture and the trees wear the Island's scans and models, so the light falls on real surfaces.",
-		choices: [
-			{ name: 'moment', label: 'Moment', options: ['Dusk', 'Night', 'Noon'] },
-			{ name: 'exposure', label: 'Exposure', options: ['Suits the light', 'Noon setting'] },
-		],
-		leaveOut: ['area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
-		hold: 1,
-		swiftShaderSwitches: ['preset=low'],
-		timeoutSeconds: 60,
-	},
-	{
-		name: 'auto-exposure',
-		group: 'Light, materials and effects',
-		sketch: new URL('./auto-exposure/sketch.ts', import.meta.url),
-		code: 'auto-exposure/',
-		title: 'Automatic exposure',
-		scene: 'Courtyard and hall',
-		summary:
-			'A walk from a sunny courtyard into a dark stone hall and back. The hall starts almost black, then the eye opens and its lamps and golden sphere come out of the dark. Turned toward the door, the courtyard blazes white until the eye closes again, faster, as eyes do.',
-		controls: [{ keys: ['E'], does: "The eye's adaptation on or off" }],
-		hold: 6,
-	},
-	{
 		name: 'depth-only',
 		group: 'Light, materials and effects',
 		sketch: new URL('./depth-only/sketch.ts', import.meta.url),
@@ -802,24 +879,6 @@ export const DEMOS: readonly Demo[] = [
 		hdr: false,
 		hold: 0.5,
 		timeoutSeconds: 60,
-	},
-	{
-		name: 'light-shafts',
-		group: 'Light, materials and effects',
-		sketch: new URL('./light-shafts/sketch.ts', import.meta.url),
-		code: 'light-shafts/',
-		title: 'Light shafts and lit fog',
-		scene: 'Beech wood in the mist',
-		summary:
-			"A path through an old beech wood in evening mist. The volumetric fog takes the light of the low sun between the trunks, so rays fall through the gaps and the trunks' shadows cut dark lanes, and two boxes of local mist thicken the air along the path and drift through the rays. Roots, ferns and mossy stones stand in the shade between them, and the wood sways in the wind add-on's field.",
-		assets:
-			"The wood grows from the Creek's scanned ground, trees and ferns, so the rays fall between real trunks.",
-		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
-		hold: 2,
-		// The software GPU compiles the wood's swaying materials and draws the fog slowly: Medium
-		// without MSAA keeps the volumetric fog and the mist boxes, with FXAA (D-592).
-		swiftShaderSwitches: ['preset=medium', 'antialias=preset'],
-		timeoutSeconds: 300,
 	},
 	{
 		name: 'gltf-model',
@@ -909,30 +968,6 @@ export const DEMOS: readonly Demo[] = [
 			'At nightfall, a camera on a pole sweeps a wet yard behind a wall under a floodlight. A scene pass draws the camera view into a texture, and a monitor on the near side of the wall shows the robot that patrols there, as a night camera with scan lines and, up close, LCD stripes and dead cells.',
 		hold: 2,
 		timeoutSeconds: 60,
-	},
-	{
-		name: 'area-lights',
-		group: 'Light, materials and effects',
-		sketch: new URL('./area-lights/sketch.ts', import.meta.url),
-		code: 'area-lights/',
-		title: 'Area lights',
-		scene: 'Neon street after rain',
-		summary:
-			"Shop windows are rectangle lights and a neon sign is made of tube lights. The wet street shows each light's whole shape, stretched toward the camera, where a point light would leave a dot, and mirrors the glowing sign and windows through screen-space reflections.",
-		hold: 2,
-		timeoutSeconds: 60,
-	},
-	{
-		name: 'spot-cookies',
-		group: 'Light, materials and effects',
-		sketch: new URL('./spot-cookies/sketch.ts', import.meta.url),
-		code: 'spot-cookies/',
-		title: 'Spot-light cookies',
-		scene: 'Stained glass in a dark hall',
-		summary:
-			'Two spot lights throw pictures over their cones: a rose window of stained glass whose lead lines stay fine at 512 texels a side, and a lit window frame across the floor. Each picture wraps over the plinths and spheres in its beam, and the haze catches the light in the air.',
-		hold: 1,
-		timeoutSeconds: 90,
 	},
 	{
 		name: 'character',
@@ -1171,40 +1206,6 @@ export const DEMOS: readonly Demo[] = [
 			'100,000 columns in one batch at golden hour, and 10,000 on phones, with 30,000 to 100,000 hover cars streaming along the sky lanes above them. The sketch writes the height of every column, and the traffic-lanes add-on moves the cars in the vertex shader, so a frame costs no work per car.',
 		antialias: 'msaa',
 		hold: 2,
-		timeoutSeconds: 180,
-	},
-	{
-		name: 'vegetation-wind',
-		group: 'Building scenes',
-		sketch: new URL('./vegetation-wind/sketch.ts', import.meta.url),
-		code: 'vegetation-wind/',
-		title: 'Plants in wind',
-		scene: 'A grove in a breeze',
-		summary:
-			"A grove of oaks, birches and beeches, with shrubs, ferns, flowers and clumps of grass at its feet, swaying in the wind add-on's field with the sun behind the leaves. Each plant's material reads the air at its root, so trunks stay firm while crowns, fronds and blades bend and flutter. In Gusts, long gusts blow hard for a few seconds, each from its own direction: the grove leans with them and springs back past rest as they calm. Sway gives a breeze that rises and falls while it turns. Set the wind's strength and its bearing on the sliders. The Hold button stops the air, so a still frame can be compared with a moving one.",
-		assets:
-			"The grove grows from the Creek's trees, whose vertices carry how each branch and leaf bends.",
-		controls: [],
-		antialias: 'msaa',
-		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
-		hold: 2,
-		// The grove's crowns and grass take CI's software GPU between two minutes and a little over five
-		// to draw and capture on WebGL2, by the machine, so the wait takes the 600 s ceiling that the
-		// forest uses.
-		swiftShaderSwitches: ['preset=low'],
-		timeoutSeconds: 600,
-	},
-	{
-		name: 'rooftop',
-		group: 'Building scenes',
-		sketch: new URL('./rooftop/sketch.ts', import.meta.url),
-		code: 'rooftop/',
-		title: 'Cloth',
-		scene: 'Washing on a rooftop',
-		summary:
-			"A terrace above an old town at the end of the day. Sheets and towels hang on two lines with the low sun behind them, so the light comes through the cloth and the shadows of the posts and the other sheets move across it. An awning shades the door, a flag with a golden palm streams from its pole, and bunting runs between them. The cloth add-on makes every piece with one call. It solves the pieces near the camera on the engine's job workers and bends the ones far away in the vertex shader. The rest of the place is made in code.",
-		controls: [{ keys: ['G'], does: 'Send a gust across the washing' }],
-		hold: 3,
 		timeoutSeconds: 180,
 	},
 	{
