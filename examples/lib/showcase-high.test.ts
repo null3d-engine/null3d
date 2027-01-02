@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import type { Quality, QualityPreset } from '@null3d/engine';
 import {
 	HIGH_AO_SCALE,
@@ -49,5 +50,30 @@ describe('High showcase values', () => {
 			{ cloudSteps: 24, aoScale: 0.25 },
 			{ cloudSteps: 24, aoScale: 0.25 },
 		]);
+	});
+});
+
+describe('the showcase sketches at High', () => {
+	const island = readFileSync(new URL('../showcase/island/sketch.ts', import.meta.url), 'utf8');
+	const creek = readFileSync(new URL('../showcase/creek/sketch.ts', import.meta.url), 'utf8');
+
+	it('set the High values at the start and keep them when the preset changes to High', () => {
+		expect(island).toContain('...(highShowcaseSettings(preset) ?? {})');
+		expect(island).toContain('const keepHigh = keepHighShowcaseSettings(ctx.quality);');
+		expect(creek).toMatch(
+			/const high = highShowcaseSettings\(quality\.preset\);\s*if \(high\) await quality\.set\(high\);/,
+		);
+		expect(creek).toContain('quality.onChange(keepHighShowcaseSettings(quality));');
+	});
+
+	it('keeps High values before the governor lowest-tier return in Island', () => {
+		const start = island.indexOf('ctx.quality.onChange(');
+		const end = island.indexOf('\n\t\t});', start);
+		const handler = island.slice(start, end);
+		const earlyReturn = handler.indexOf('if (quality.governor.lowest) return;');
+		const keep = handler.indexOf('keepHigh();');
+		expect(earlyReturn).toBeGreaterThanOrEqual(0);
+		expect(keep).toBeGreaterThanOrEqual(0);
+		expect(keep).toBeLessThan(earlyReturn);
 	});
 });

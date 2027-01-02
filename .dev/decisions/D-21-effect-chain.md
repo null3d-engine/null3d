@@ -370,7 +370,7 @@ Reading the depth on every tier. Compatibility mode refuses `textureLoad` on Web
 
 Where it stays off. Its targets are float: one 32-bit float and two of four 16-bit floats. On WebGL2 they need `EXT_color_buffer_float`, so ambient occlusion draws where the device check's 32-bit float target passes. Elsewhere it stays off, and development builds warn once. It needs no HDR color, so the 8-bit path draws it.
 
-Its preset rows. The quality setting `aoScale` sets its targets' share of the render size. It is half on High and Ultra, which desktops run, and 0, off, on Low and Medium. A sketch turns it on with `post.set({ ao })`, as three.js adds `GTAOPass`. On Low and Medium it draws only after `quality.set({ aoScale })`. The governor's last step halves the scale to a quarter while it draws. Creek and Island set a quarter in their own High scenes for issue #942, where the governor then turns occlusion off in one step; the preset and Ultra keep half.
+Its preset rows. The quality setting `aoScale` sets its targets' share of the render size. It is half on High and Ultra, which desktops run, and 0, off, on Low and Medium. A sketch turns it on with `post.set({ ao })`, as three.js adds `GTAOPass`. On Low and Medium it draws only after `quality.set({ aoScale })`. The governor's last step halves the scale to a quarter while it draws. Creek and Island set a quarter in their own High scenes for issue #942, where the governor then turns occlusion off in one step; the preset and Ultra keep half. Contact shadows, capsule shadows and bounce light draw on the same grid, so they coarsen with occlusion at High in those scenes: Creek draws contact shadows and bounce light, and Island draws contact shadows and capsule shadows for people near the camera.
 
 ## Look
 

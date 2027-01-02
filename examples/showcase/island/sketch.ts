@@ -707,12 +707,14 @@ export default defineSketch(
 		// tier keeps its own scale while it applies, and its end calls the handler again.
 		const keepHigh = keepHighShowcaseSettings(ctx.quality);
 		ctx.quality.onChange((quality) => {
+			// A preset change can happen while the lowest tier applies, so the keeper runs before the
+			// tier's early return. The engine keeps a sketch's values across that tier.
+			keepHigh();
 			if (quality.governor.lowest) return;
 			const { minRenderScale } = quality.settings;
 			if (quality.preset !== 'low') {
 				if (minRenderScale !== 1) quality.set({ minRenderScale: 1, maxRenderScale: 1 });
 			} else if (minRenderScale === 1) quality.set({ minRenderScale: 1 / 3 });
-			keepHigh();
 		});
 
 		// The mood: a summer morning at its start, with a little cloud and a thin haze for depth. `Auto`
