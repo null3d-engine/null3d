@@ -295,7 +295,7 @@ A feature whose work records inside a pass of the engine's own, such as a draw a
 <details>
 <summary>Technical details: how the engine samples GPU time</summary>
 
-The engine times one frame in eleven and at most seven passes in it. The passes after them share one figure, named `later passes`, which no scope names. A feature therefore never reads another step's time. A pass that draws in some frames only keeps the figure of the window that last timed it, so its row does not blank between them.
+The engine times one frame in eleven and each pass of it one by one, up to sixty-four passes. A pass's figure is the time it adds to the frame, where a tile GPU overlaps its passes. Any passes after those share one figure, named `later passes`, which no scope names. A feature therefore never reads another step's time. A pass that draws in some frames only keeps the figure of the window that last timed it, so its row does not blank between them.
 
 </details>
 

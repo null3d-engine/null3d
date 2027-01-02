@@ -481,6 +481,40 @@ impl FrameStep for SubsurfacePass {
     }
 }
 
+impl SceneSettings {
+    /// The taps of each step of the subsurface blur while it may draw: 0 while the quality
+    /// settings give it none, or a debug view draws.
+    pub fn subsurface_taps(&self) -> u32 {
+        if self.debug_view.is_debug() {
+            0
+        } else {
+            self.subsurface_taps
+        }
+    }
+
+    /// Sets the taps of each step of the subsurface blur, one of [`TAP_COUNTS`] or 0,
+    /// which draws no blur and no skin pass, from the next recorded frame on. A count above 0
+    /// changes only the steps' blocks, so it makes no GPU object.
+    pub fn set_subsurface_taps(&mut self, taps: u32) {
+        self.subsurface_taps = taps;
+    }
+
+    /// What the subsurface blur draws with for the camera's view of a canvas of `canvas` pixels,
+    /// or `None` while it has no taps or without a camera.
+    pub(crate) fn subsurface_frame(&self, canvas: (u32, u32)) -> Option<SubsurfaceFrame> {
+        let taps = self.subsurface_taps();
+        if taps == 0 {
+            return None;
+        }
+        let (projection, inverse_projection) = self.camera_projection(canvas)?;
+        Some(SubsurfaceFrame {
+            taps,
+            projection,
+            inverse_projection,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use null3d_gpu::drawlist::{decode, vertex};
@@ -656,5 +690,181 @@ mod tests {
         // The across step steps along the rows over the corner's width, the down step along the
         // columns over its height.
         assert_eq!(&top[20..24], &[1.0, 0.0, 17.0, 100.0]);
+    }
+}
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::template::CUSTOM_FIRST as CUSTOM;
+
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::effects::{self, Effect, EffectJoins, EffectMaps};
+    use crate::frame_graph::test_graph::{
+        IDS, frame_graph, operands, set_step, set_steps_for, steps,
+    };
+    use crate::grading::Grading;
+    use crate::output::{Antialias, Output};
+    use crate::sorted::SortedNeeds;
+    use crate::view::View;
+
+    /// Turns transmission on in `frames` and builds the copy's pipeline, as a builder's frames do:
+    /// the first frame asks for it, and a later one finds it built.
+    fn subsurface_frame() -> SubsurfaceFrame {
+        let lens = crate::camera::Lens::Perspective(crate::camera::Perspective {
+            fov_degrees: 50.0,
+            near: 0.1,
+            far: 100.0,
+            shift: [0.0; 2],
+        });
+        let projection = lens.projection(16.0 / 9.0);
+        SubsurfaceFrame {
+            taps: TAP_COUNTS[1],
+            projection,
+            inverse_projection: crate::camera::invert(&projection).unwrap(),
+        }
+    }
+
+    #[test]
+    fn the_subsurface_blur_draws_after_the_scene_feeds_the_effects_and_costs_nothing_while_off() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 1).unwrap();
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let without = steps(&frames);
+        let textures = frames.graph().plan().unwrap().textures().len();
+        let keys = pipelines.keys().len();
+
+        // With taps but no object whose material scatters, the frame declares and asks for
+        // nothing of the blur, and so it does without taps.
+        for (taps, scatters) in [(TAP_COUNTS[1], false), (0, true)] {
+            set_steps_for(&mut frames, SortedNeeds::default(), scatters, |settings| {
+                settings.set_subsurface_taps(taps);
+            });
+            frames.sync(&[View::default()]);
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            assert_eq!(steps(&frames), without);
+            assert_eq!(pipelines.keys().len(), keys);
+        }
+
+        let effect = Effect {
+            template: CUSTOM,
+            depth: false,
+            bloom: None,
+            values: [0.0; effects::EFFECT_FLOATS],
+            maps: EffectMaps::NONE,
+        };
+        frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
+        set_step(
+            &mut frames,
+            |steps| &mut steps.subsurface,
+            Some(subsurface_frame()),
+        );
+        frames.sync(&[View::default()]);
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        assert!(
+            !frames.subsurface_draws(),
+            "the blur waits for its steps' pipelines"
+        );
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        assert!(frames.subsurface_draws());
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+        // The skin view culls before the skin pass, which draws after the camera's passes, and the
+        // steps run before the effects, which read the down step's copy.
+        assert!(place(CULLING) < place(SKIN_PASS));
+        assert!(place("Opaque") < place(SKIN_PASS));
+        assert!(place(SKIN_PASS) < place(PASSES[0]));
+        assert!(place(PASSES[0]) < place(PASSES[1]));
+        assert!(place(PASSES[1]) < place("Effect0"));
+        assert_eq!(frames.scene_output(), COLOR);
+        assert_eq!(frames.effects_output(), effects::TARGETS[0]);
+        // The skin pass draws in a render pass of its own, which clears its light to zero.
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
+            .iter()
+            .filter(|group| {
+                let first = IDS.steps.subsurface.first_group;
+                (first..first + STEPS as u32).contains(&group[0])
+            })
+            .map(|group| group[1])
+            .collect();
+        assert_eq!(
+            layouts,
+            [
+                bind_layout::SUBSURFACE_BLUR,
+                bind_layout::SUBSURFACE_COMPOSITE_MS
+            ]
+        );
+        list.clear();
+        frames
+            .record(
+                &mut list,
+                |_| [0.5; 4],
+                |_| false,
+                |_, _| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        let skin_light = frames.sampled_id(SKIN_LIGHT).unwrap();
+        let cleared: Vec<_> = operands(&list, Op::BeginRenderPass)
+            .into_iter()
+            .filter(|pass| pass[0] == skin_light)
+            .collect();
+        assert_eq!(
+            cleared.len(),
+            1,
+            "the skin pass has a render pass of its own"
+        );
+        assert_eq!(&cleared[0][3..7], &[0f32.to_bits(); 4], "it clears to zero");
+        // A moving camera uploads the blocks again and declares nothing.
+        let compiles = frames.graph().compiles();
+        let mut moved = subsurface_frame();
+        moved.projection[0] *= 1.1;
+        set_step(&mut frames, |steps| &mut steps.subsurface, Some(moved));
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(frames.graph().compiles(), compiles);
+
+        // Off again, the plan loses every pass and target of the blur.
+        frames.set_effects(&[], &EffectJoins::default(), [0.0; 2], None);
+        set_step(&mut frames, |steps| &mut steps.subsurface, None);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(steps(&frames), without);
+        assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
     }
 }

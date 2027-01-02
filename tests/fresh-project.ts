@@ -327,7 +327,7 @@ async function startOf(
 /** How long a browser may take to close before the test goes on without it. */
 const CLOSE_LIMIT_MS = 15_000;
 
-/** How long a page of a build may take to load and start, past Playwright's limits. */
+/** How long a page of a build may take to load and start. */
 const PAGE_LIMIT_MS = 90_000;
 
 /**
@@ -1033,6 +1033,35 @@ async function startSiteBuild(project: string): Promise<BackgroundStep> {
 	};
 }
 
+/**
+ * Opens the website build's page `demo`, and resolves with how its start ended. The `limitMs` alone
+ * ends the wait: Playwright's own limits are off, because their errors name no page. The factory
+ * comparison takes most of a minute on a slow machine with a software GPU.
+ */
+export async function sitePageState(
+	page: Pick<Page, 'goto' | 'waitForFunction'>,
+	address: string,
+	demo: string,
+	errors: readonly string[],
+	limitMs = PAGE_LIMIT_MS,
+): Promise<string | undefined> {
+	return await within(
+		page
+			.goto(`${address}?${demo}`, { timeout: 0 })
+			.then(() =>
+				page.waitForFunction(
+					() => (globalThis as unknown as PageGlobals).document.documentElement.dataset.demo,
+					undefined,
+					{ timeout: 0 },
+				),
+			)
+			.then((handle) => handle.jsonValue()),
+		limitMs,
+		() =>
+			`the website build's page ?${demo} neither started nor failed within ${limitMs / 1000} s; page errors: ${JSON.stringify(errors)}`,
+	);
+}
+
 /** Waits for the website build, and then each page of BUILT_PAGES must start from it. */
 async function startsSiteDemos(project: string, build: BackgroundStep): Promise<void> {
 	await build.finish();
@@ -1043,21 +1072,7 @@ async function startsSiteDemos(project: string, build: BackgroundStep): Promise<
 		for (const demo of BUILT_PAGES) {
 			const started = performance.now();
 			errors.length = 0;
-			const state = await within(
-				page
-					.goto(`${server.url.href}?${demo}`)
-					.then(() =>
-						page.waitForFunction(
-							() => (globalThis as unknown as PageGlobals).document.documentElement.dataset.demo,
-							undefined,
-							{ timeout: 60_000 },
-						),
-					)
-					.then((handle) => handle.jsonValue()),
-				PAGE_LIMIT_MS,
-				() =>
-					`the website build's page ?${demo} neither started nor failed within ${PAGE_LIMIT_MS / 1000} s; page errors: ${JSON.stringify(errors)}`,
-			);
+			const state = await sitePageState(page, server.url.href, demo, errors);
 			const seconds = ((performance.now() - started) / 1000).toFixed(1);
 			if (state !== 'running')
 				throw new Error(

@@ -332,13 +332,36 @@ A size on the host has 64 bits, so the 4 GiB case cannot wrap there. The build-t
 - A recorder that steps only the frame callbacks and the sketch's clock makes each slow, stepped frame look late. The governor then lowers the render scale every second or two. Each step moves the whole picture by part of a pixel.
 - In the Baked light demo, that showed as a jump about every 1.9 s of video. The scale stepped 4 times in 8 s: from 1 to 0.95, 0.9, 0.85 and 0.9. With the clock of the thread that draws stepped too, the scale stayed at 1, and none of the 480 frames changed.
 
+## Add a renderer feature
+
+This is the list for a feature that draws passes of its own, such as a post effect or a layer. [D-180](decisions/D-180-renderer-feature-modules.md) says why the code has this shape. `dof.rs` is a good example to copy.
+
+1. Write the shader, and name it in `crates/null3d-shaders/shaders.toml`. A shader that loads on first use takes a `first_use` table there. Set `hdr = true` in that table when the feature moves the 8-bit path to HDR color.
+2. Add one line per template to the `named!` macro in `crates/null3d-gpu/src/drawlist.rs`, and one row per template to `packages/engine/src/gpu/templates.ts`. A template that only WebGPU draws goes in `webgpu/templates.ts`. `template-parity.test.ts` finds a missing row.
+3. Write the feature's module in `crates/null3d-render/src`, and name it in `lib.rs`. It holds these parts:
+   - the ids, with a `take` function that counts them from an `IdRow`;
+   - the settings type, and an `impl SceneSettings` block with the setters, the getter and the function that works out a frame;
+   - the pass, which implements `Feature` and then `FrameStep`, or `FinalStep` when it draws into targets of its own before the final pass.
+4. Add one field of the settings type to `SceneSettings` (`frame.rs`).
+5. Add one line to the `frame_steps!` list (`frame_step.rs`).
+6. For a `FrameStep`, add one `declare_step`, one `request_step` and one `upload_step` call to `frame_graph.rs`, each at the feature's place in the frame. When the feature writes the scene's color, name its output in the function that the next pass reads from, such as `color_output`.
+7. Write the tests in the module. `mod tests` checks the pass alone. `mod graph_tests` checks its place among the other passes, with the helpers of `frame_graph/test_graph.rs`. Check that the feature costs nothing while it is off: no pass, no texture, no pipeline and no upload.
+8. Add a case to `crates/null3d-render/tests/frame_record.rs`, and write the two snapshot files again.
+9. Add the setter to `null3d-wasm` and to the engine's TypeScript, then the docs, the skills and an image test. Run the size check and the GPU check.
+
+A feature that shares the screen texture goes through `screen.rs`, and a pass that takes the picture to the canvas goes through `canvas_passes.rs`. The next section says how.
+
 ## Textures of the frame plan
 
 - A feature whose passes the frame graph records itself implements `FrameStep` (`frame_step.rs`) in its own module, and takes one line in the `frame_steps!` list ([D-180](decisions/D-180-renderer-feature-modules.md)). The volumetric fog, depth of field, motion blur, bloom, the subsurface blur, temporal anti-aliasing, the copy of the opaque depth and the three blended layers do. The module declares its passes, finds its textures, uploads its blocks and records its draws. Its `layout` must change whenever its passes need another declaration, such as for another texture size. Without that, the graph keeps the old passes.
 - A pass that draws blended surfaces names their rows in `FrameStep::surfaces`, and its `record` calls the frame builder's part, which draws them. In a pass without surfaces, the builder's part binds the camera's frame group. Passes that must follow other features' passes go in `declare_after`, and passes that read the display color of the two-step final pass's first step go in `declare_shown`. A feature that also works on the 8-bit path sets `HDR_ONLY` to false. One that needs something else of the device, as temporal anti-aliasing needs the motion target, says so in `supported`.
+- A feature's settings, their setters and the function that works out its frame live in the feature's module, in an `impl SceneSettings` block. `SceneSettings` (`frame.rs`) keeps one field per feature, such as `dof: DofSettings`. Clamp a value in its setter, and turn the feature off for a debug view in its getter, so every caller gets the same answer.
 - `SceneSettings::step_view` moves the histories of motion blur and temporal anti-aliasing on, so a builder calls it once per recorded frame. A second call would compare a frame with itself and draw no streak.
 - A full-screen draw of a layer uses `TrianglePass` (`triangle_pass.rs`), which asks for its pipeline and makes its bind group again when a texture moves. Other full-screen draws use `draw_triangle`, and `set_corner` where a step draws into its target's first corner.
 - Ambient occlusion, contact shadows, capsule shadows, screen-space reflections and the bounce light share the screen texture, so one module holds them (`screen.rs`). `ScreenPlan` says which of them draw in a frame, and declares their passes. Change their settings only through `FrameGraph::change_screen`, which declares the passes again when a feature starts or stops.
+- The sketch's custom effects live in `EffectChain` (`effects.rs`). `EffectChain::set` must return true whenever what an effect reads changes, as when an effect that reads the scene's depth takes the place of one that does not. Otherwise the graph keeps a pass that does not read the texture, and the effect binds no texture at all.
+- The passes that reach the canvas live in `CanvasPasses` (`canvas_passes.rs`), with the still view's accumulation in `StillView` (`accumulate.rs`). A new pass that stands in for another on the way to the canvas becomes a `CanvasStep`: the still comparison leaves out the words of every `CanvasStep`, so a view that becomes still compares equal to the frame before.
+- On WebGL2 a compute pass draws as a full-screen pass, and `FallbackStates` (`fullscreen.rs`) keeps which of its two states is the newest. A new canvas mode makes the full-screen passes again, so the states live outside them.
 - Bloom starts to draw only once the final pass's build that reads its glow is built too (`readers_built`), because a final pass without a pipeline leaves the canvas without its frame. The graph then declares the bloom builds of the final pass in place of the plain ones.
 - A feature that prepares what the final pass reads in targets of its own implements `FinalStep` instead, as automatic and local exposure do. It declares no pass. The graph calls its `rest` in every frame in which it does not draw or the final pass does not run, so a state that passes from frame to frame ends there.
 - The frame graph gives each texture of the plan a slot, and a texture's draw-list id is its slot.

@@ -32,13 +32,14 @@
 //!
 //! The steps' settings live in one uniform block, which every step reads and each frame uploads.
 
+use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{
     DrawList, Op, format, layout as bind_layout, permutation, resource_kind, state_flags, template,
 };
 use null3d_gpu::pass_role::PassRole;
 
 use crate::bloom::{CornerMap, bytes_of, rows_before};
-use crate::camera::{Mat4, invert, multiply};
+use crate::camera::{Lens, Mat4, invert, multiply};
 use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
 use crate::frame_graph::{Declare, Planned, SCENE_DEPTH};
 use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
@@ -799,6 +800,111 @@ impl FrameStep for FogVolumePass {
             SUM => scope::FOG_SUM,
             _ => scope::FOG_APPLY,
         }
+    }
+}
+
+/// What the sketch and the quality settings ask of the volumetric fog.
+#[derive(Debug)]
+pub(crate) struct FogVolumeSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<Volumetric>,
+    /// The scene's local volumes.
+    volumes: LocalFogSet,
+    /// The slices of its grid, or 0 for none.
+    slices: u32,
+    /// The governor's halvings of the slices that a frame draws.
+    halvings: u32,
+}
+
+impl Default for FogVolumeSettings {
+    fn default() -> Self {
+        Self {
+            asked: None,
+            volumes: LocalFogSet::default(),
+            slices: SLICE_COUNTS[1],
+            halvings: 0,
+        }
+    }
+}
+
+impl SceneSettings {
+    /// Turns the volumetric fog on with its settings, or off with `None`, from the next recorded
+    /// frame on. It lights the scene's fog, so it draws only while the scene has fog.
+    pub fn set_fog_volume(&mut self, volumetric: Option<Volumetric>) {
+        self.fog_volume.asked = volumetric;
+    }
+
+    /// Sets the scene's local fog volumes, which add density and tinted scattering to the
+    /// volumetric fog inside their boxes, from the next recorded frame on.
+    pub fn set_fog_local_volumes(&mut self, volumes: LocalFogSet) {
+        self.fog_volume.volumes = volumes;
+    }
+
+    /// Sets the slices of the volumetric fog's grid, one of [`SLICE_COUNTS`] or 0,
+    /// which draws none, from the next recorded frame on. A new count makes the grid's textures
+    /// again.
+    pub fn set_fog_slices(&mut self, slices: u32) {
+        self.fog_volume.slices = slices;
+    }
+
+    /// Sets the governor's halvings of the slices that a frame draws of the volumetric fog's grid.
+    /// The grid keeps its textures, so a halving makes no GPU object.
+    pub fn set_fog_halvings(&mut self, halvings: u32) {
+        self.fog_volume.halvings = halvings;
+    }
+
+    /// The volumetric fog's settings while it draws: while the sketch turns it on, the scene has
+    /// fog, its grid has slices, the scene draws HDR color and no debug view draws. While it
+    /// draws, the camera's view takes no sun glow, as the grid's sun light replaces it. In the few
+    /// frames before its pipelines are built, the fog then has neither.
+    pub fn fog_volume(&self) -> Option<Volumetric> {
+        self.fog_volume.asked.filter(|_| {
+            self.lighting.fog.is_some()
+                && self.fog_volume.slices > 0
+                && self.canvas.scene_color.is_hdr()
+                && !self.debug_view.is_debug()
+        })
+    }
+
+    /// What the volumetric fog draws with in a frame of `scene`'s positions of `parity`, for the
+    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
+    pub(crate) fn fog_volume_frame(
+        &self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+    ) -> Option<FogVolumeFrame> {
+        let volumetric = self.fog_volume()?;
+        let fog = self.lighting.fog.as_ref()?;
+        let view = self.views.first()?;
+        let (_, lens) = view.camera()?;
+        let (_, inverse_projection) = self.camera_projection(canvas)?;
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let camera = view.transform(scene, parity, aspect)?;
+        let at = camera.cell.absolute();
+        let drawn =
+            (self.fog_volume.slices >> self.fog_volume.halvings.min(31)).max(SLICES_PER_ROW);
+        let [x, y, z, _] = self.lighting.sun_direction;
+        let [r, g, b, _] = self.lighting.sun_color;
+        Some(FogVolumeFrame {
+            volumetric,
+            slices: self.fog_volume.slices,
+            drawn_slices: drawn.min(self.fog_volume.slices),
+            density: volumetric.density * fog.density_share_at(at[1] as f32),
+            falloff: fog.height_falloff,
+            background: fog.background,
+            far: camera.depth.far,
+            view_proj: camera.view_proj,
+            inverse_projection,
+            depth_row: camera.depth.row,
+            perspective: matches!(lens, Lens::Perspective(_)),
+            camera: at,
+            sun_direction: [x, y, z],
+            sun_color: [r, g, b],
+            clouds: self.cloud_shadows.is_some(),
+            volumes: self.fog_volume.volumes,
+            time: self.clock[0],
+        })
     }
 }
 

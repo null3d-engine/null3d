@@ -2,7 +2,8 @@
 
 Status: decided and built, for the clouds of the five flat keys and for the layered clouds, on every
 preset that marches them. A Mac measured its GPU time. [D-586](D-586-stored-clouds.md) changes the layered
-clouds' towers and where their light comes from.
+clouds' towers and where their light comes from. The owner approved the High cloud and shared-grid
+pairs for the Creek and Island scenes on 2027-01-02. <!-- outside date -->
 
 Summary: The noise field holds round lumps, and the marches use them to build heads with dark folds
 between them. The bodies are 5 and 4 times as dense to the eye as to their shadows. In six test
@@ -85,6 +86,19 @@ The clouds of the flat keys read the noise 68 to 89 times for each pixel in thre
 its history, so it does not pay this in every frame. Fewer steps cost less and lose thin lumps: at 24
 steps the reads fall by about a quarter, and the grain and the error rise by two thirds or more. The
 owner accepts some extra GPU time in these demos for the better look, so the march keeps its steps.
+Creek and Island set 24 cloud steps and a shared screen grid at a quarter of the render size in
+their own High scenes for issue #942, while the shared High preset keeps 32 steps and a half-size
+grid and Ultra keeps 48 and half size. On 2027-01-02 the owner looked at the High pairs: the Island
+clouds at 32 steps beside 24 at the opening view and at 225 s (`942-island-clouds-opening-detail-pair.png`
+and `942-island-cloud-crop-pair.png`), the Creek clouds at 32 beside 24 at the opening view
+(`942-creek-clouds-detail-pair.png`), the Island occlusion and shared grid at half size beside a
+quarter at 225 s (`942-island-ao-crop-pair.png`), and the Creek occlusion and shared grid at half
+size beside a quarter at 90 s (`942-creek-ao-crop-pair.png`), and said, "The after images so far
+all look great." <!-- outside date -->
+
+The earlier engine-wide High change on this branch was rewritten by message only: `077b6290f5` and
+`136df69fd1` have the same tree, `a358cbc98d7322f966423ded714a2915490d7b41`, and differ only by the
+added `GPU-Checked:` trailer.
 
 The first build of this march lost the small far clouds. On an Apple GPU, the view of
 `tests/image/cloud-grain.spec.ts` was 5.3 levels off its reference, against 0.4 before the round lumps

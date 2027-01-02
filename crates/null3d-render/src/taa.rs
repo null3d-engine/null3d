@@ -31,6 +31,7 @@
 //! weighting. Both paths also read one depth sample of each neighbor. The phone path keeps the same
 //! pipelines, so turning it on builds nothing of its own.
 
+use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{
     DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
 };
@@ -38,8 +39,9 @@ use null3d_gpu::pass_role::PassRole;
 
 use crate::bloom::bytes_of;
 use crate::camera::{Mat4, invert, multiply, shift_clip};
+use crate::canvas_passes::OUTPUT_COLOR;
 use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
-use crate::frame_graph::{Declare, OUTPUT_COLOR, Planned, SCENE_COLOR, SCENE_DEPTH};
+use crate::frame_graph::{Declare, Planned, SCENE_COLOR, SCENE_DEPTH};
 use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
 use crate::graph::{Pass, PassKind, RenderScale, Size, Target};
 use crate::id_table::IdRow;
@@ -759,6 +761,141 @@ fn declare_blend(blend: Pass, size: Size, graph: &mut Declare<'_>) {
     }
 }
 
+/// What the sketch asks of temporal anti-aliasing, and what the camera saw.
+#[derive(Debug)]
+pub(crate) struct TaaSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<Taa>,
+    /// What the camera saw in the last recorded frame.
+    last: Option<LastView>,
+    /// The camera's offset in the frame, in clip space.
+    pub(crate) jitter: [f32; 2],
+    /// The frames that the history has held since it last started again.
+    frames: u32,
+    /// The exposure that the last recorded frame drew with.
+    last_exposure: f32,
+}
+
+impl Default for TaaSettings {
+    fn default() -> Self {
+        Self {
+            asked: None,
+            last: None,
+            jitter: [0.0; 2],
+            frames: 0,
+            last_exposure: 1.0,
+        }
+    }
+}
+
+impl TaaSettings {
+    /// Starts the history again from the next recorded frame.
+    pub(crate) fn cut(&mut self) {
+        self.last = None;
+        self.frames = 0;
+    }
+
+    /// Forgets the history and the camera's offset, while nothing resolves.
+    fn rest(&mut self) {
+        self.cut();
+        self.jitter = [0.0; 2];
+        self.last_exposure = 1.0;
+    }
+}
+
+impl SceneSettings {
+    /// Temporal anti-aliasing's settings while it is on and no debug view draws.
+    pub fn taa(&self) -> Option<Taa> {
+        self.taa.asked.filter(|_| !self.debug_view.is_debug())
+    }
+
+    /// The temporal upscale's settings while it takes the resolve's place.
+    pub fn upscale(&self) -> Option<Upscale> {
+        self.taa().and_then(|taa| taa.upscale)
+    }
+
+    /// Turns temporal anti-aliasing on with its settings, or off with `None`, from the next
+    /// recorded frame on. Its history starts again.
+    pub fn set_taa(&mut self, taa: Option<Taa>) {
+        if taa.is_none() {
+            self.taa.rest();
+        }
+        self.taa.asked = taa;
+    }
+
+    /// What temporal anti-aliasing resolves with in this frame of `scene`'s positions of `parity`,
+    /// on a canvas of `canvas` pixels at render scale `scale`, or `None` while it is off or without
+    /// a camera. It takes the camera's offset for this frame, which the camera's view then draws
+    /// with, and keeps what the camera sees for the next frame. Call it once per recorded frame. A
+    /// frame that does not draw, `draws` false, writes no history, so the two frames that draw
+    /// after it start the history again.
+    pub(crate) fn taa_frame(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+        scale: RenderScale,
+        draws: bool,
+    ) -> Option<TaaFrame> {
+        let Some(settings) = self.taa() else {
+            self.taa.rest();
+            return None;
+        };
+        let view = self.views.first()?;
+        let size = view.draw_size(canvas, scale);
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let camera = view.transform(scene, parity, aspect)?;
+        let sequence = match settings.upscale {
+            Some(_) => upscale_sequence(canvas.0, size.0),
+            None => SEQUENCE,
+        };
+        self.taa.jitter = if settings.jitter {
+            jitter_of(self.clock[2].to_bits(), sequence)
+        } else {
+            [0.0; 2]
+        };
+        let at = camera.cell.absolute();
+        let previous = self.taa.last.replace(LastView {
+            view_proj: camera.view_proj,
+            at,
+        });
+        // The resolve reads the history of the other parity, so both must hold a frame before
+        // either is trusted.
+        let reproject = previous.and_then(|last| reprojection(&camera.view_proj, at, &last));
+        let cut = settings.upscale.is_some() && reproject.as_ref().is_some_and(cuts);
+        let reset = previous.is_none() || self.taa.frames < 2 || cut;
+        self.taa.frames = if draws {
+            self.taa.frames.saturating_add(1)
+        } else {
+            0
+        };
+        // The history holds the colors that the frame before wrote, under the exposure it drew
+        // with. A frame that changes the exposure scales the history into its own before blending.
+        let exposure = self.drawn_output().exposure;
+        let last_exposure = std::mem::replace(&mut self.taa.last_exposure, exposure);
+        let exposure_ratio =
+            if reset || !settings.exposure || last_exposure <= 0.0 || exposure <= 0.0 {
+                1.0
+            } else {
+                exposure / last_exposure
+            };
+        let mut identity = [0.0; 16];
+        for k in 0..4 {
+            identity[k * 5] = 1.0;
+        }
+        Some(TaaFrame {
+            taa: settings,
+            size,
+            projection: camera.projection,
+            reproject: reproject.unwrap_or(identity),
+            exposure_ratio,
+            reset,
+            parity: (self.clock[2].to_bits() & 1) as u8,
+            offset: self.taa.jitter,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -956,5 +1093,300 @@ mod tests {
         let (x, y) = (out[0] / out[3], out[1] / out[3]);
         assert!((x - clip[0]).abs() < 1e-4, "{x}");
         assert!((y - clip[1]).abs() < 1e-4, "{y}");
+    }
+}
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::effects::{self, Effect, EffectJoins, EffectMaps};
+    use crate::frame_graph::test_graph::{IDS, frame_graph, operands, set_step, steps};
+    use crate::frame_graph::{FrameGraph, MOTION_TARGET, Role};
+    use crate::grading::Grading;
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    /// True for the bind group of a step of temporal anti-aliasing.
+    fn taa_step(group: u32) -> bool {
+        (IDS.steps.taa.first_group..IDS.steps.taa.first_group + STEPS as u32).contains(&group)
+    }
+
+    #[test]
+    fn the_resolve_copies_the_opaque_color_before_a_blend_draws() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        frames.set_transparent(true);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        let mut identity = [0.0; 16];
+        for k in 0..4 {
+            identity[k * 5] = 1.0;
+        }
+        set_step(
+            &mut frames,
+            |steps| &mut steps.taa,
+            Some(TaaFrame {
+                taa: Taa::default(),
+                size: canvas,
+                projection: identity,
+                reproject: identity,
+                exposure_ratio: 1.0,
+                reset: true,
+                parity: 1,
+                offset: [0.0; 2],
+            }),
+        );
+        let list_pipelines = |frames: &mut FrameGraph, pipelines: &mut PipelineCache| {
+            frames.request_pipelines(pipelines, 1, 1);
+            pipelines
+                .create_new(&mut DrawList::with_capacity(8192), 2)
+                .unwrap();
+            frames.request_pipelines(pipelines, 2, 2);
+        };
+        list_pipelines(&mut frames, &mut pipelines);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        assert!(names.iter().any(|name| name == OPAQUE_PASS), "{names:?}");
+        let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+        assert!(place(OPAQUE_PASS) < place("Transparent"), "{names:?}");
+        assert!(place(OPAQUE_PASS) < place(RESOLVE_PASS), "{names:?}");
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        // The copy reads the scene color as the opaque pass resolved it, and the resolve reads it
+        // with the blended surfaces.
+        let so_far = frames.sampled_so_far_id(SCENE_COLOR).unwrap();
+        let last = frames.sampled_id(SCENE_COLOR).unwrap();
+        assert_ne!(so_far, last);
+        let groups = operands(&list, Op::CreateBindGroup);
+        let reads = |layout: u32, id: u32| {
+            groups
+                .iter()
+                .filter(|group| taa_step(group[0]) && group[1] == layout)
+                .any(|group| {
+                    group[3..]
+                        .chunks(5)
+                        .any(|entry| entry[1] == resource_kind::TEXTURE && entry[2] == id)
+                })
+        };
+        assert!(reads(bind_layout::VIEW_COPY, so_far));
+        assert!(!reads(bind_layout::VIEW_COPY, last));
+        assert!(reads(bind_layout::TAA_MS, last));
+        assert!(!reads(bind_layout::TAA_MS, so_far));
+        let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
+            .iter()
+            .filter(|group| taa_step(group[0]))
+            .map(|group| group[1])
+            .collect();
+        let resolve = if true {
+            bind_layout::TAA_MS
+        } else {
+            bind_layout::TAA
+        };
+        assert_eq!(
+            layouts,
+            [resolve, bind_layout::VIEW_COPY, bind_layout::VIEW_COPY]
+        );
+    }
+
+    #[test]
+    fn the_temporal_upscale_draws_between_the_two_steps_of_the_final_pass() {
+        let canvas = (1280, 720);
+        let scale = RenderScale::from_thousandths(613);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::None, true, true);
+        frames.set_scaling(true, scale);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        let mut identity = [0.0; 16];
+        for k in 0..4 {
+            identity[k * 5] = 1.0;
+        }
+        set_step(
+            &mut frames,
+            |steps| &mut steps.taa,
+            Some(TaaFrame {
+                taa: Taa {
+                    upscale: Some(Upscale::default()),
+                    ..Taa::default()
+                },
+                size: (785, 441),
+                projection: identity,
+                reproject: identity,
+                exposure_ratio: 1.0,
+                reset: false,
+                parity: 1,
+                offset: [0.25, -0.125],
+            }),
+        );
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        assert!(frames.features().taa.draws());
+        frames.sync(&[View::default()]);
+        frames.prepare(&mut list, canvas, scale).unwrap();
+        // The scene's color goes on to the effects and the first step without a resolve.
+        assert_eq!(frames.scene_output(), SCENE_COLOR);
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+        for pass in CONVERT_PASSES {
+            assert!(place(pass) < place(UPSCALE_PASS), "{names:?}");
+        }
+        assert!(place("Output") < place(UPSCALE_PASS), "{names:?}");
+        for copy in COPY_PASSES {
+            assert!(place(UPSCALE_PASS) < place(copy), "{names:?}");
+        }
+        assert!(place(UPSCALE_PASS) < place("Final"), "{names:?}");
+        assert!(!names.iter().any(|name| name == RESOLVE_PASS));
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        // The upscale's group reads the smaller picture and both converted targets, and its first
+        // step's the scene.
+        let id = |name: &str| frames.sampled_id(name).unwrap();
+        let groups = operands(&list, Op::CreateBindGroup);
+        let reads = |id: u32| {
+            groups
+                .iter()
+                .filter(|group| group[1] == bind_layout::TAA)
+                .filter(|group| {
+                    group[3..]
+                        .chunks(5)
+                        .any(|entry| entry[1] == resource_kind::TEXTURE && entry[2] == id)
+                })
+                .count()
+        };
+        for name in [OUTPUT_COLOR, SCENE_DEPTH, MOTION_TARGET, OPAQUE] {
+            assert_eq!(reads(id(name)), 1, "{name}");
+        }
+        for name in CONVERTED {
+            assert_eq!(reads(id(name)), 1, "{name}");
+        }
+        assert!(
+            frames.draws(Role::Step(StepId::Taa, 1)) && frames.draws(Role::Step(StepId::Taa, 5))
+        );
+        assert!(
+            !frames.draws(Role::Step(StepId::Taa, 2)) && !frames.draws(Role::Step(StepId::Taa, 4))
+        );
+        // Several samples for each pixel leave the upscale out.
+        let mut msaa = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, true);
+        let frame = frames.features().taa.frame().unwrap();
+        set_step(&mut msaa, |steps| &mut steps.taa, Some(frame));
+        assert!(!msaa.features().taa.wanted());
+        // Neither does a device that draws no motion target.
+        frames.allow_motion(false, true);
+        set_step(&mut frames, |steps| &mut steps.taa, Some(frame));
+        assert!(!frames.features().taa.wanted());
+    }
+
+    #[test]
+    fn temporal_anti_aliasing_resolves_before_the_effects_and_keeps_its_history() {
+        let canvas = (1280, 720);
+        for gpu_culling in [true, false] {
+            let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, gpu_culling, false);
+            frames.sync(&[View::default()]);
+            let mut list = DrawList::with_capacity(8192);
+            let mut pipelines = PipelineCache::default();
+            let effect = Effect {
+                template: 64,
+                depth: false,
+                bloom: None,
+                values: [0.0; effects::EFFECT_FLOATS],
+                maps: EffectMaps::NONE,
+            };
+            frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
+            let mut identity = [0.0; 16];
+            for k in 0..4 {
+                identity[k * 5] = 1.0;
+            }
+            set_step(
+                &mut frames,
+                |steps| &mut steps.taa,
+                Some(TaaFrame {
+                    taa: Taa::default(),
+                    size: canvas,
+                    projection: identity,
+                    reproject: identity,
+                    exposure_ratio: 1.0,
+                    reset: true,
+                    parity: 1,
+                    offset: [0.0; 2],
+                }),
+            );
+            frames.request_pipelines(&mut pipelines, 1, 1);
+            assert!(!frames.features().taa.draws(), "it waits for its pipelines");
+            pipelines.create_new(&mut list, 2).unwrap();
+            frames.request_pipelines(&mut pipelines, 2, 2);
+            assert!(frames.features().taa.draws());
+            frames.sync(&[View::default()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+            let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+            assert!(place(RESOLVE_PASS) < place(COPY_PASSES[0]), "{names:?}");
+            assert!(place(RESOLVE_PASS) < place(COPY_PASSES[1]), "{names:?}");
+            assert!(place(COPY_PASSES[1]) < place("Final"), "{names:?}");
+            assert!(place(RESOLVE_PASS) < place(effects::PASSES[0]), "{names:?}");
+            assert_eq!(frames.scene_output(), COLOR);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            list.clear();
+            frames
+                .upload(
+                    &mut list,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
+                .iter()
+                .filter(|group| taa_step(group[0]) && group[0] < IDS.steps.taa.first_group + 2)
+                .map(|group| group[1])
+                .collect();
+            let resolve = if gpu_culling {
+                bind_layout::TAA_MS
+            } else {
+                bind_layout::TAA
+            };
+            assert_eq!(layouts, [resolve, bind_layout::VIEW_COPY]);
+            // A frame of parity 1 draws only the copy into the second history.
+            assert!(
+                !frames.draws(Role::Step(StepId::Taa, 2))
+                    && frames.draws(Role::Step(StepId::Taa, 3))
+            );
+        }
     }
 }

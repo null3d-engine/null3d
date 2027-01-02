@@ -49,6 +49,7 @@ import { EFFECT_LAYER, PLANT_LAYER, SUN_LAYERS } from '../../lib/layers';
 import { reportLoading } from '../../lib/progress';
 import type { ShadowReach } from '../../lib/shadow-range';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
+import { highShowcaseSettings, keepHighShowcaseSettings } from '../../lib/showcase-high';
 import { isMood, type Mood, type MoodMix, moodMix, moodShare } from '../../lib/stage';
 import { tierWishes } from '../../lib/tier-wishes';
 import { createAir } from './air';
@@ -501,6 +502,12 @@ export default defineSketch(async (ctx) => {
 	};
 	await coarseShadows();
 	quality.onChange(() => void coarseShadows());
+	// High fills its frame with its own cheaper values: the sky marches fewer cloud steps and
+	// ambient occlusion, with the effects that share its grid, draws on a smaller share of the render
+	// size than Ultra's fuller values.
+	const high = highShowcaseSettings(quality.preset);
+	if (high) await quality.set(high);
+	quality.onChange(keepHighShowcaseSettings(quality));
 	if (RENDER_SCALE !== undefined)
 		await quality.set({
 			minRenderScale: RENDER_SCALE,

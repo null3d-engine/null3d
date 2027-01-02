@@ -3,8 +3,8 @@
 
 import { messageOf } from '../errors/message';
 import { CORE_NOT_COUNTED } from '../generated/core';
-import { PASS_ROLE_NAMES, PASS_ROLE_PLACE_SHIFT, PASS_ROLE_PLACES } from '../generated/gpu';
 import { commonStep, stepMs } from '../shared/gpu-clock';
+import { passRoleName } from '../shared/gpu-scope';
 import * as MemoryFigure from '../shared/memory-figure';
 import {
 	COUNTER_NAMES,
@@ -146,12 +146,18 @@ export interface FrameSummary {
 	/**
 	 * The parts of the GPU time per frame, in the order the frame runs them: the copies before the
 	 * first pass, where the browser times them, each pass that the browser times, and the time
-	 * between passes in frames where it times every pass. Each pass is named by what it draws for,
+	 * between passes in frames where it times every pass. A pass's figure is what it adds to the
+	 * frame: its end less the latest end of the passes before it, where a tile GPU began it while
+	 * they still ran. Each pass is named by what it draws for,
 	 * such as `shadow cascade 1` or `final`, with its place among the passes of that role where the
 	 * role has one. A pass that names no role, as a list built by hand may not, keeps its kind and
-	 * its place among the passes of that kind, such as `render 1`. In a frame with more passes than
-	 * the engine times one by one, the last pass it times also counts the passes after it. Null
-	 * where `gpuMs` is. On WebGL2 the frame has no parts, so the list is empty.
+	 * its place among the passes of that kind, such as `render 1`. The engine times each pass of a
+	 * frame alone, up to sixty-four passes; in a frame with more passes than that, the passes after
+	 * them share one part named `later passes`, which is what they add to the frame. The copies,
+	 * the passes, any `later passes` and `between passes` cover `gpuMs` when the browser timed
+	 * every pass. `between passes` holds the gaps between passes and the start mark's own time. A
+	 * pass that the GPU left untimed is left out. Null where `gpuMs` is. On WebGL2 the frame has no
+	 * parts, so the list is empty.
 	 */
 	gpuPassMs: GpuPassStats[] | null;
 	/**
@@ -621,7 +627,9 @@ const NO_RECORDS: RingRecords = {
 	intervals: [],
 	phases: PHASE_NAMES.map(() => []),
 	counters: COUNTER_NAMES.map(() => []),
+	gpuTimes: Array.from({ length: GPU_TIMED_PASSES + 1 }, () => []),
 	passRoles: Array.from({ length: GPU_TIMED_PASSES }, () => []),
+	scopes: Array.from({ length: GPU_TIMED_PASSES }, () => []),
 	later: [],
 };
 
@@ -642,7 +650,9 @@ function onlyFrame(ring: RingRecords, frame: number): RingRecords {
 		intervals: [ring.intervals[at] as number],
 		phases: ring.phases.map((values) => [values[at] as number]),
 		counters: ring.counters.map((values) => [values[at] as number]),
+		gpuTimes: ring.gpuTimes.map((values) => [values[at] as number]),
 		passRoles: ring.passRoles.map((values) => [values[at] as number]),
+		scopes: ring.scopes.map((values) => [values[at] as number]),
 		later: [ring.later[at] ?? UNTIMED],
 	};
 }
@@ -766,8 +776,9 @@ export function secondRates(records: readonly RingRecords[]): SecondRates[] {
  */
 function frameParts(records: RingRecords, r: number): { name: string; ms: number }[] {
 	const passes = records.counters[GpuCounter.Passes]?.[r] ?? 0;
-	const renderPasses = records.counters[GpuCounter.RenderPasses]?.[r] ?? 0;
-	const slot = (index: number) => records.phases[index]?.[r] ?? 0;
+	const renderLow = records.counters[GpuCounter.RenderPasses]?.[r] ?? 0;
+	const renderHigh = records.counters[GpuCounter.RenderPassesHigh]?.[r] ?? 0;
+	const slot = (index: number) => records.gpuTimes[index]?.[r] ?? 0;
 	const parts: { name: string; ms: number }[] = [];
 	const copies = slot(0);
 	let parted = 0;
@@ -778,7 +789,8 @@ function frameParts(records: RingRecords, r: number): { name: string; ms: number
 	const kinds = { render: 0, compute: 0 };
 	let whole = true;
 	for (let pass = 0; pass < Math.min(passes, GPU_TIMED_PASSES); pass++) {
-		const kind = (renderPasses >>> pass) & 1 ? 'render' : 'compute';
+		const bit = pass < 32 ? (renderLow >>> pass) & 1 : (renderHigh >>> (pass - 32)) & 1;
+		const kind = bit ? 'render' : 'compute';
 		const place = ++kinds[kind];
 		const label = records.passRoles[pass]?.[r] ?? 0;
 		const name = passRoleName(label) ?? `${kind} ${place}`;
@@ -790,8 +802,8 @@ function frameParts(records: RingRecords, r: number): { name: string; ms: number
 		parts.push({ name, ms });
 		parted += ms;
 	}
-	// The passes after the seven share one span, so the seventh keeps its own time and the rest
-	// have a part that names no step.
+	// The passes after those timed one by one share one span, so the timed passes keep their own
+	// time and the rest have a part that names no step.
 	if (passes > GPU_TIMED_PASSES) {
 		const later = records.later[r] ?? UNTIMED;
 		if (later === UNTIMED) whole = false;
@@ -888,21 +900,6 @@ export function slowFrames(
 		});
 	});
 	return slow;
-}
-
-/** The bits of a pass label that hold the role; the rest hold the place. */
-const ROLE_MASK = 0xffff;
-
-/**
- * A pass label's name, with its place where the role prints one, or null for a pass that names no
- * role.
- */
-function passRoleName(label: number): string | null {
-	const name = PASS_ROLE_NAMES[label & ROLE_MASK];
-	if (!name) return null;
-	const place = label >>> PASS_ROLE_PLACE_SHIFT;
-	const prints = PASS_ROLE_PLACES[label & ROLE_MASK];
-	return prints === 1 || (prints === 2 && place > 0) ? `${name} ${place}` : name;
 }
 
 /**

@@ -67,7 +67,7 @@ The two steps ship, as follows.
    canvas's scale the frame draws exactly the one final pass, bloom build included. Until the second
    step's pipeline is built, a frame below the whole canvas keeps to the one pass, which scales the
    image up by itself.
-4. `FrameGraph::two_step_wanted` holds the wish for the two steps: the render scale's range, or the
+4. `CanvasPasses::two_step_wanted` holds the wish for the two steps: the render scale's range, or the
    sharpening. Both the declaration and the pipeline request read it. A sketch with neither builds
    no pipeline for them.
 5. Effects join at every render scale. They do not fold into the final pass while the render scale

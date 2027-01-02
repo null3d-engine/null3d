@@ -33,9 +33,10 @@ use null3d_gpu::drawlist::{
     template,
 };
 
+use crate::ao;
 use crate::bloom::bytes_of;
 use crate::camera::{Mat4, multiply};
-use crate::frame::{RecordError, UploadArena};
+use crate::frame::{RecordError, SceneSettings, UploadArena};
 use crate::frame_data::FrameUniform;
 use crate::graph::{RenderScale, Size};
 use crate::id_table::IdRow;
@@ -449,6 +450,71 @@ pub(crate) fn write_frame_values(
         row(&last.view_proj) * last.drawn.1 as f32 * 0.5,
         lookup,
     ];
+}
+
+/// What the sketch and the quality settings ask of screen-space reflections.
+#[derive(Debug)]
+pub(crate) struct SsrSettings {
+    /// Their settings while the sketch turns them on.
+    asked: Option<Ssr>,
+    /// The size of their grid, as a share of the render size each way, or 0 for none.
+    scale: f32,
+    /// The most steps of their march.
+    steps: u32,
+}
+
+impl Default for SsrSettings {
+    fn default() -> Self {
+        Self {
+            asked: None,
+            scale: ao::MAX_SCALE,
+            steps: DEFAULT_STEPS,
+        }
+    }
+}
+
+impl SceneSettings {
+    /// Screen-space reflections' settings while they draw: while the sketch turns them on, their
+    /// scale is above 0, and no debug view draws.
+    pub fn ssr(&self) -> Option<Ssr> {
+        self.ssr
+            .asked
+            .filter(|_| self.ssr.scale > 0.0 && !self.debug_view.is_debug())
+    }
+
+    /// Turns screen-space reflections on with their settings, or off with `None`, from the next
+    /// recorded frame on.
+    pub fn set_ssr(&mut self, ssr: Option<Ssr>) {
+        self.ssr.asked = ssr;
+    }
+
+    /// The size of screen-space reflections' grid, as a share of the render size each way.
+    pub fn ssr_scale(&self) -> f32 {
+        self.ssr.scale
+    }
+
+    /// Sets the size of screen-space reflections' grid, from 0, which draws none, to
+    /// [`ao::MAX_SCALE`], from the next recorded frame on. While ambient occlusion draws too, both
+    /// draw on the grid of the larger scale.
+    pub fn set_ssr_scale(&mut self, scale: f32) {
+        self.ssr.scale = scale.clamp(0.0, ao::MAX_SCALE);
+    }
+
+    /// Sets the most steps of screen-space reflections' march, from 1 to [`MAX_STEPS`], from
+    /// the next recorded frame on. It changes only the trace's block, so it makes no GPU object.
+    pub fn set_ssr_steps(&mut self, steps: u32) {
+        self.ssr.steps = steps.clamp(1, MAX_STEPS);
+    }
+
+    /// What screen-space reflections' trace draws with in a frame of a canvas of `canvas` pixels,
+    /// or `None` while they draw nothing or without a camera.
+    pub(crate) fn ssr_frame(&self, canvas: (u32, u32)) -> Option<TraceFrame> {
+        Some(TraceFrame {
+            ssr: self.ssr()?,
+            projection: self.camera_projection(canvas)?,
+            steps: self.ssr.steps,
+        })
+    }
 }
 
 #[cfg(test)]

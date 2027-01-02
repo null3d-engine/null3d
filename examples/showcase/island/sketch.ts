@@ -35,6 +35,7 @@ import {
 } from '../../lib/cinematic';
 import { CAMERA_LAYERS, SUN_LAYERS } from '../../lib/layers';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
+import { highShowcaseSettings, keepHighShowcaseSettings } from '../../lib/showcase-high';
 import { createMoods, HOURS, isMood, type Stage, type StageMap } from '../../lib/stage';
 import { loadStars } from '../../lib/stars';
 import { tierWishes } from '../../lib/tier-wishes';
@@ -709,6 +710,10 @@ export default defineSketch(
 			// gives these back when it ends.
 			physicalSky: ISLAND_OWN.physicalSky,
 			bounceRays: 0,
+			// High fills its frame with its own cheaper values: the sky marches fewer cloud steps and
+			// ambient occlusion, with the effects that share its grid, draws on a smaller share of the
+			// render size than Ultra's fuller values.
+			...(highShowcaseSettings(preset) ?? {}),
 			...(preset !== 'low' && { minRenderScale: 1, maxRenderScale: 1 }),
 			// The governor may lower the render scale and the effects on a phone at Low, and leaves the
 			// level threshold alone. At the threshold's limit the church draws without its rose window from
@@ -732,7 +737,11 @@ export default defineSketch(
 		// the sketch left it. Low then takes a range whose floor is the lowest quality tier's, since a
 		// floor that the sketch sets wins over the tier's. Every other preset takes the whole scale. The
 		// tier keeps its own scale while it applies, and its end calls the handler again.
+		const keepHigh = keepHighShowcaseSettings(ctx.quality);
 		ctx.quality.onChange((quality) => {
+			// A preset change can happen while the lowest tier applies, so the keeper runs before the
+			// tier's early return. The engine keeps a sketch's values across that tier.
+			keepHigh();
 			if (quality.governor.lowest) return;
 			const { minRenderScale } = quality.settings;
 			if (quality.preset !== 'low') {

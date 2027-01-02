@@ -156,3 +156,78 @@ impl FrameStep for DepthCopy {
         scope::PARTICLE_DEPTH_COPY
     }
 }
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::Op;
+
+    use super::*;
+    use crate::capsule::Capsules;
+    use crate::frame_graph::test_graph::{IDS, frame_graph, set_step};
+    use crate::grading::Grading;
+    use crate::graph::RenderScale;
+    use crate::output::{Antialias, Output};
+    use crate::view::{View, ViewId};
+
+    #[test]
+    fn a_frame_that_reads_the_scene_depth_makes_the_copy_and_its_groups() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        frames.sync(&[View::default()]);
+        // A custom material reads the depth, with no particle system on the scene.
+        frames.set_material_scene(true);
+        set_step(&mut frames, |steps| &mut steps.depth_copy, Some(()));
+        let mut pipelines = PipelineCache::default();
+        let mut list = DrawList::with_capacity(4096);
+        // The first frame asks for the copy's pipeline; the next frame, which has it built,
+        // declares the copy.
+        frames
+            .prepare(&mut list, (64, 64), RenderScale::FULL)
+            .unwrap();
+        frames.request_pipelines(&mut pipelines, 0, 0);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, (64, 64), RenderScale::FULL)
+            .unwrap();
+        // The frame declares the copy. Nothing blends in this frame, so the graph culls the copy
+        // with the transparent pass that reads it.
+        assert!(frames.features().depth_copy.declared());
+
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        // The camera's group differs from the blank one, so a draw before the copy exists binds
+        // the texel at the far plane.
+        let camera = frames.material_scene_group(ViewId::CAMERA);
+        let blank = frames.material_scene_blank();
+        assert_ne!(camera, 0);
+        assert_ne!(blank, 0);
+        assert_ne!(camera, blank);
+        assert_ne!(frames.material_scene_group(ViewId::from_index(1)), camera);
+        let mut made_blank = false;
+        let mut made_groups = 0;
+        for command in null3d_gpu::drawlist::decode(list.words()) {
+            let command = command.unwrap();
+            if command.op == Op::CreateTexture && command.operands[0] == IDS.blank_scene_depth {
+                made_blank = true;
+            } else if command.op == Op::CreateBindGroup
+                && (command.operands[0] == camera || command.operands[0] == blank)
+            {
+                made_groups += 1;
+            }
+        }
+        assert!(made_blank);
+        assert_eq!(made_groups, 2);
+    }
+}

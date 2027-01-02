@@ -25,6 +25,7 @@
 //! still-camera accumulation's comparison leaves out the values that follow the frame's time.
 
 use null3d_core::handle::Handle;
+use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{
     DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
 };
@@ -709,6 +710,94 @@ fn block(
     }
 }
 
+/// What the sketch and the quality settings ask of motion blur, and what the camera saw.
+#[derive(Debug)]
+pub(crate) struct MotionBlurSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<MotionBlur>,
+    /// The taps of its gather, or 0 for none.
+    samples: u32,
+    /// What the camera saw in the last recorded frame.
+    history: BlurHistory,
+}
+
+impl Default for MotionBlurSettings {
+    fn default() -> Self {
+        Self {
+            asked: None,
+            samples: SAMPLE_COUNTS[1],
+            history: BlurHistory::default(),
+        }
+    }
+}
+
+impl MotionBlurSettings {
+    /// Forgets what the camera saw, so the next recorded frame draws no motion blur.
+    pub(crate) fn cut(&mut self) {
+        self.history.forget();
+    }
+}
+
+impl SceneSettings {
+    /// Motion blur's settings while it draws: while the sketch turns it on, its gather has taps, and
+    /// no debug view draws.
+    pub fn motion_blur(&self) -> Option<MotionBlur> {
+        self.motion_blur
+            .asked
+            .filter(|_| self.motion_blur.samples > 0 && !self.debug_view.is_debug())
+    }
+
+    /// Turns motion blur on with its settings, or off with `None`, from the next recorded frame on.
+    pub fn set_motion_blur(&mut self, blur: Option<MotionBlur>) {
+        self.motion_blur.asked = blur;
+    }
+
+    /// Sets the taps of motion blur's gather, one of [`SAMPLE_COUNTS`] or 0, which
+    /// draws none, from the next recorded frame on. A count above 0 changes only the gather's block,
+    /// so it makes no GPU object.
+    pub fn set_motion_blur_samples(&mut self, samples: u32) {
+        self.motion_blur.samples = samples;
+    }
+
+    /// What motion blur draws with in this frame of `scene`'s positions of `parity`, for the
+    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
+    /// It keeps what the camera sees for the next frame. Call it once per recorded frame, before
+    /// the camera's view takes the offset of temporal anti-aliasing.
+    pub(crate) fn motion_blur_frame(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+    ) -> Option<MotionBlurFrame> {
+        let Some(blur) = self.motion_blur() else {
+            self.motion_blur.history.forget();
+            return None;
+        };
+        let (_, inverse_projection) = self.camera_projection(canvas)?;
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let view = self.views.first()?;
+        let (object, _) = view.camera()?;
+        let camera = view.transform(scene, parity, aspect)?;
+        let seconds = self.clock[1];
+        let reproject = self.motion_blur.history.advance(
+            object,
+            &camera.view_proj,
+            camera.cell.absolute(),
+            [2, 6, 10].map(|k| -camera.view[k]),
+            [camera.projection[0], camera.projection[5]],
+            seconds,
+        );
+        Some(MotionBlurFrame::new(
+            blur,
+            self.motion_blur.samples,
+            canvas,
+            inverse_projection,
+            reproject,
+            seconds,
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -988,6 +1077,123 @@ mod tests {
                 .map(|(op, _)| op)
                 .collect();
             assert_eq!(ops, [Op::WriteBuffer]);
+        }
+    }
+}
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use crate::bloom::{BLOOM_DOWN, ChainFrame};
+    use crate::capsule::Capsules;
+    use crate::dof::{self, DOF_COLOR};
+    use crate::frame_graph::test_graph::{
+        IDS, dof_frame, frame_graph, operands, set_bloom, set_dof, set_step, steps,
+    };
+    use crate::frame_graph::{FrameGraph, MOTION_PASS};
+    use crate::grading::Grading;
+    use crate::motion;
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    /// What a frame draws motion blur with, for a canvas 720 pixels high.
+    fn blur_frame(max_blur: f32) -> MotionBlurFrame {
+        MotionBlurFrame::new(
+            MotionBlur {
+                max_blur,
+                ..MotionBlur::default()
+            },
+            10,
+            (1280, 720),
+            motion::IDENTITY,
+            Some(motion::IDENTITY),
+            1.0 / 60.0,
+        )
+    }
+
+    #[test]
+    fn motion_blur_runs_after_the_lens_and_before_bloom_and_costs_nothing_while_off() {
+        let canvas = (1280, 720);
+        for (gpu_culling, draws_motion) in [(true, true), (false, true), (false, false)] {
+            let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, gpu_culling, false);
+            frames.allow_motion(draws_motion, draws_motion);
+            set_dof(&mut frames, Some(dof_frame()));
+            set_bloom(&mut frames, Some(ChainFrame::default()));
+            frames.sync(&[View::default()]);
+            let mut list = DrawList::with_capacity(8192);
+            let mut pipelines = PipelineCache::default();
+            let mut draw = |frames: &mut FrameGraph, frame: u32| -> Vec<String> {
+                frames.request_pipelines(&mut pipelines, frame - 1, frame - 1);
+                pipelines.create_new(&mut list, frame).unwrap();
+                frames.sync(&[View::default()]);
+                list.clear();
+                frames
+                    .prepare(&mut list, canvas, RenderScale::FULL)
+                    .unwrap();
+                steps(frames).into_iter().flatten().collect()
+            };
+            draw(&mut frames, 1);
+            let without = draw(&mut frames, 2);
+            let textures = frames.graph().plan().unwrap().textures().len();
+            assert!(!without.iter().any(|name| name.starts_with("Motion")));
+
+            set_step(
+                &mut frames,
+                |steps| &mut steps.motion_blur,
+                Some(blur_frame(0.05)),
+            );
+            assert_eq!(draw(&mut frames, 3), without, "it waits for its pipelines");
+            let names = draw(&mut frames, 4);
+            let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+            for step in 1..STEPS {
+                assert!(place(PASSES[step - 1]) < place(PASSES[step]));
+            }
+            assert!(place(dof::PASSES[3]) < place(PASSES[0]));
+            assert!(place(PASSES[4]) < place(BLOOM_DOWN[0]));
+            assert_eq!(frames.color_output(), COLOR);
+            assert_eq!(frames.focused_output(), DOF_COLOR);
+            // A device that draws no motion target blurs the camera's motion alone.
+            assert_eq!(frames.motion_draws(), draws_motion);
+            assert_eq!(names.iter().any(|name| name == MOTION_PASS), draws_motion);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            let mut uploads = DrawList::with_capacity(8192);
+            frames
+                .upload(
+                    &mut uploads,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                    Capsules::NONE,
+                    None,
+                    0,
+                )
+                .unwrap();
+            let setup = operands(&uploads, Op::CreateBindGroup)
+                .into_iter()
+                .find(|group| group[0] == IDS.steps.motion_blur.first_group)
+                .unwrap();
+            assert_eq!(setup[10] == IDS.motion.blank, !draws_motion, "{setup:?}");
+
+            // A moving camera declares nothing, and a longer streak needs wider tiles.
+            let compiles = frames.graph().compiles();
+            let mut moved = blur_frame(0.05);
+            moved.reproject[12] = 0.1;
+            set_step(&mut frames, |steps| &mut steps.motion_blur, Some(moved));
+            draw(&mut frames, 5);
+            assert_eq!(frames.graph().compiles(), compiles);
+            set_step(
+                &mut frames,
+                |steps| &mut steps.motion_blur,
+                Some(blur_frame(0.2)),
+            );
+            draw(&mut frames, 6);
+            assert_eq!(frames.graph().compiles(), compiles + 1);
+
+            set_step(&mut frames, |steps| &mut steps.motion_blur, None);
+            assert_eq!(draw(&mut frames, 7), without);
+            assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
         }
     }
 }

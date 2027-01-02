@@ -167,9 +167,9 @@ jobs:
     needs: commits
     if: needs.commits.outputs.new != ''
     runs-on: ubuntu-latest
-    # The job takes 3 to 6 minutes with CI's shader cache. A build that compiles every shader takes
-    # about 45. The limit lets such a build finish: a run that stops there measures nothing, and the
-    # next run would start with the same baseline.
+    # The engine's build takes 3 to 6 minutes with CI's shader cache, and about 45 when it compiles
+    # every shader. The pages' custom shaders compile after it. The limit lets such a build finish:
+    # a run that stops there measures nothing, and the next run would start with the same baseline.
     timeout-minutes: 60
     strategy:
       matrix:
@@ -247,6 +247,42 @@ jobs:
           overwrite: true
           retention-days: 30
 
+      # The benchmark pages of this commit, built for production. They compile each of their custom
+      # shaders in every form, which takes longer than a shard may run, so this job builds them once
+      # and the shards build none (NULL3D_LOAD_PAGES). The commit's own config builds them, as a
+      # comparison does on one computer. The pages bundle the sample content and S6's city files.
+      - name: Fetch the sample content that the commit pins
+        run: bun run samples:fetch
+      - uses: actions/cache/restore@v4
+        with: &city-cache
+          path: |
+            ~/.cache/null3d/samples/city
+            ~/.cache/null3d/bench-assets
+          key: null3d-bench-city-${{ hashFiles('tools/samples/lock.json', 'bench/lib/city-files.ts') }}-${{ github.run_id }}
+          restore-keys: null3d-bench-city-${{ hashFiles('tools/samples/lock.json', 'bench/lib/city-files.ts') }}-
+      - name: Build the benchmark pages
+        run: |
+          mkdir -p ~/.cache/null3d/bench-assets node_modules/.cache
+          rm -rf node_modules/.cache/null3d-assets
+          ln -s ~/.cache/null3d/bench-assets node_modules/.cache/null3d-assets
+          bun bench/lib/city-files.ts
+          bun tests/lib/load-server.ts bench-pages
+      # The build writes many files of equal contents. They become links first, where the commit has
+      # the tool, so that the archive holds each content once.
+      - name: Pack the benchmark pages
+        working-directory: target
+        run: |
+          if [ -f ../tools/link-duplicates.ts ]; then bun ../tools/link-duplicates.ts bench-pages; fi
+          tar -cf - bench-pages | zstd -T0 -6 -q -o "$RUNNER_TEMP/pages.tar.zst"
+          ls -l "$RUNNER_TEMP/pages.tar.zst"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-pages-${{ matrix.build }}
+          path: ${{ runner.temp }}/pages.tar.zst
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
   shard:
     # The macOS runner draws with a real GPU, shared with other machines. On the Linux machine the
     # software GPU draws the larger scenes at under one frame per second and takes the processor
@@ -298,6 +334,18 @@ jobs:
         with:
           pattern: bench-build-*
           path: ${{ runner.temp }}/builds
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-pages-*
+          path: ${{ runner.temp }}/pages
+      - name: Unpack each build's benchmark pages
+        run: |
+          set -o pipefail
+          for build in baseline new; do
+            mkdir -p target
+            zstd -dc "$RUNNER_TEMP/pages/bench-pages-$build/pages.tar.zst" | tar -xf - -C target
+            mv target/bench-pages "target/bench-pages-$build"
+          done
 
       # Each build gets a worktree of its own, with its own packages, the files its build made and
       # the sample content that its own lock pins. Each pin has its own folder in the shared cache, so
@@ -323,12 +371,7 @@ jobs:
       # key holds the module that builds the city files too, so files that an older version of it
       # built, under folder names that it no longer uses, are never restored.
       - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cache/null3d/samples/city
-            ~/.cache/null3d/bench-assets
-          key: null3d-bench-city-${{ hashFiles('tools/samples/lock.json', 'bench/lib/city-files.ts') }}-${{ github.run_id }}
-          restore-keys: null3d-bench-city-${{ hashFiles('tools/samples/lock.json', 'bench/lib/city-files.ts') }}-
+        with: *city-cache
       - name: Build S6's city files for each build that has S6
         run: |
           mkdir -p ~/.cache/null3d/bench-assets
@@ -348,12 +391,13 @@ jobs:
             ~/.cache/null3d/bench-assets
           key: null3d-bench-city-${{ hashFiles('tools/samples/lock.json', 'bench/lib/city-files.ts') }}-${{ github.run_id }}
 
-      # Rounds and run length: see "The benchmark job in CI" in .dev/benchmarks.md. The command builds
-      # each commit's benchmark pages for production, and serves each build on a port of its own.
+      # Rounds and run length: see "The benchmark job in CI" in .dev/benchmarks.md. The command
+      # serves each commit's benchmark pages, which the build job made, on a port of its own.
       # A run started by hand may name its scenes. It never sets main's baseline.
       - name: Run both builds' benchmark pages in turns, and compare them
         env:
           SCENES: ${{ inputs.scenes }}
+          NULL3D_LOAD_PAGES: prebuilt
         run: |
           rm -rf target/bench
           bun run bench:run --compare "$RUNNER_TEMP/baseline,$RUNNER_TEMP/new" --runs 10 --seconds 5 --shard ${{ matrix.shard }}/${{ strategy.job-total }} ${SCENES:+--scenes "$SCENES"}

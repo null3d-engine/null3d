@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import {
 	createMetricsBuffer,
 	GPU_TIMED_PASSES,
+	GpuCounter,
 	MetricsReader,
 	type RingRecords,
 	Role,
@@ -79,7 +80,7 @@ function fakeDevice(doneLag: number, copyLag: number, failing?: ReadFailure) {
 		});
 	};
 	const buffer = () => {
-		const values = new Float64Array(64);
+		const values = new Float64Array(512);
 		return {
 			values,
 			mapAsync: () => {
@@ -294,8 +295,8 @@ describe('the WebGPU GPU timer', () => {
 			const records = reader.records[Role.Gpu] as RingRecords;
 			const added = new Map<number, number>();
 			records.frames.forEach((_, r) => {
-				for (let slot = 0; slot < 7; slot++) {
-					const ms = records.phases[1 + slot]?.[r] ?? 0;
+				for (let slot = 0; slot < GPU_TIMED_PASSES; slot++) {
+					const ms = records.gpuTimes[1 + slot]?.[r] ?? 0;
 					const label = records.passRoles[slot]?.[r] ?? 0;
 					if (ms > 0 && label) added.set(label >>> 16, ms);
 				}
@@ -308,10 +309,165 @@ describe('the WebGPU GPU timer', () => {
 		}
 	});
 
-	it('gives each pass its part of the turns where the scene repeats every few frames', async () => {
-		// One of the four frames has fewer passes. Twenty passes take four turns, as many as the
-		// frames after which the scene repeats.
-		const counts = [20, 12, 20, 20];
+	it('times every pass of a frame of up to the limit in every frame', async () => {
+		const passes = GPU_TIMED_PASSES;
+		const buffer = createMetricsBuffer(false, 0);
+		const gpu = fakeDevice(1, 1);
+		const timer = GpuTimer.create(gpu.device, buffer, undefined, () => gpu.clock.frame * 1000);
+		sampleGpuTimes(buffer, true, true);
+		const frames = 24;
+		setPassTurns(true);
+		try {
+			for (let frame = 0; frame < frames; frame++) {
+				gpu.clock.frame = frame;
+				await gpu.settle();
+				timer?.beginFrame(frame);
+				timer?.markStart(gpu.device.createCommandEncoder());
+				const mark = gpu.mark();
+				let timed = 0;
+				const writes = Array.from({ length: passes }, (_, k) => {
+					const given = timer?.passWrites(true, (k << 16) | 3);
+					if (
+						given?.beginningOfPassWriteIndex !== undefined &&
+						given.endOfPassWriteIndex !== undefined
+					)
+						timed++;
+					return given && { ...given };
+				});
+				timer?.endFrame();
+				expect(timed, `frame ${frame}`).toBe(passes);
+				gpu.run(mark, writes, { passes: Array.from({ length: passes }, () => 1) });
+				timer?.afterSubmit();
+			}
+		} finally {
+			setPassTurns(false);
+		}
+		timer?.destroy();
+	});
+
+	it('gives each pass what it adds to the frame where the passes overlap, and the copies their part', async () => {
+		// Three passes that each begin a millisecond before the pass before them ends, as a pass
+		// on a tile GPU draws its vertices while the last one still shades.
+		const buffer = createMetricsBuffer(false, 0);
+		const gpu = fakeDevice(1, 1);
+		const timer = GpuTimer.create(gpu.device, buffer, undefined, () => gpu.clock.frame * 1000);
+		const reader = new MetricsReader(buffer);
+		reader.begin();
+		sampleGpuTimes(buffer, true, true);
+		const passes = [4, 3, 5];
+		gpu.clock.frame = 1;
+		await gpu.settle();
+		timer?.beginFrame(0);
+		timer?.markStart(gpu.device.createCommandEncoder());
+		const mark = gpu.mark();
+		const writes = passes.map((_, k) => {
+			const given = timer?.passWrites(true, (k << 16) | 3);
+			return given && { ...given };
+		});
+		timer?.endFrame();
+		gpu.run(mark, writes, { passes, overlapMs: 1 });
+		timer?.afterSubmit();
+		gpu.clock.frame = 2;
+		await gpu.settle();
+		gpu.clock.frame = 3;
+		await gpu.settle();
+		timer?.destroy();
+		reader.end();
+		const records = reader.records[Role.Gpu] as RingRecords;
+		expect(records.gpuTimes[0]?.[0]).toBeCloseTo(0, 6);
+		expect(records.gpuTimes.slice(1, 4).map((values) => values[0])).toEqual([
+			expect.closeTo(4, 6),
+			expect.closeTo(2, 6),
+			expect.closeTo(4, 6),
+		]);
+		// The frame's span is the latest end less the earliest begin, and the copies and the
+		// passes' added times add up to it.
+		const added = [0, 1, 2, 3].reduce((sum, slot) => sum + (records.gpuTimes[slot]?.[0] ?? 0), 0);
+		expect(added).toBeCloseTo(records.busy[0] as number, 6);
+		expect(records.busy[0]).toBeCloseTo(10, 6);
+	});
+
+	it('keeps the render kind of a pass past the 32nd in the second mask word', async () => {
+		const buffer = createMetricsBuffer(false, 0);
+		const gpu = fakeDevice(1, 1);
+		const timer = GpuTimer.create(gpu.device, buffer, undefined, () => gpu.clock.frame * 1000);
+		const reader = new MetricsReader(buffer);
+		reader.begin();
+		sampleGpuTimes(buffer, true, true);
+		const passes = Array.from({ length: 40 }, () => 1);
+		gpu.clock.frame = 1;
+		await gpu.settle();
+		timer?.beginFrame(0);
+		timer?.markStart(gpu.device.createCommandEncoder());
+		const mark = gpu.mark();
+		const writes = passes.map((_, k) => {
+			const given = timer?.passWrites(k === 1 || k === 33, (k << 16) | 3);
+			return given && { ...given };
+		});
+		timer?.endFrame();
+		gpu.run(mark, writes, { passes });
+		timer?.afterSubmit();
+		gpu.clock.frame = 2;
+		await gpu.settle();
+		gpu.clock.frame = 3;
+		await gpu.settle();
+		timer?.destroy();
+		reader.end();
+		const records = reader.records[Role.Gpu] as RingRecords;
+		expect(records.counters[GpuCounter.RenderPasses]?.[0]).toBe(1 << 1);
+		expect(records.counters[GpuCounter.RenderPassesHigh]?.[0]).toBe(1 << (33 - 32));
+		expect(records.frames).toEqual([0]);
+	});
+
+	it('adds the later passes to a frame of more than the timed limit where they overlap the last timed pass', async () => {
+		// 70 passes that each begin half a millisecond before the pass before them ends. The later
+		// span starts before the last timed pass ends, so its raw span would count that overlap twice.
+		const buffer = createMetricsBuffer(false, 0);
+		const gpu = fakeDevice(1, 1);
+		const timer = GpuTimer.create(gpu.device, buffer, undefined, () => gpu.clock.frame * 1000);
+		const reader = new MetricsReader(buffer);
+		reader.begin();
+		sampleGpuTimes(buffer, true, true);
+		const passes = Array.from({ length: GPU_TIMED_PASSES + 6 }, () => 1);
+		gpu.clock.frame = 1;
+		await gpu.settle();
+		timer?.beginFrame(0);
+		timer?.markStart(gpu.device.createCommandEncoder());
+		const mark = gpu.mark();
+		const writes = passes.map((_, k) => {
+			const given = timer?.passWrites(true, (k << 16) | 3);
+			return given && { ...given };
+		});
+		timer?.endFrame();
+		gpu.run(mark, writes, { passes, overlapMs: 0.5 });
+		timer?.afterSubmit();
+		gpu.clock.frame = 2;
+		await gpu.settle();
+		gpu.clock.frame = 3;
+		await gpu.settle();
+		timer?.destroy();
+		reader.end();
+		const records = reader.records[Role.Gpu] as RingRecords;
+		const busy = records.busy[0] as number;
+		expect(busy).toBeCloseTo(1 + 0.5 * (passes.length - 1), 6);
+		// The last timed pass ends at 32.5 ms and the later passes end at 35.5 ms: 3 ms added.
+		expect(records.later[0]).toBeCloseTo(3, 6);
+		const timed = records.gpuTimes
+			.slice(0, GPU_TIMED_PASSES + 1)
+			.reduce((sum, values) => sum + (values[0] ?? 0), 0);
+		expect(timed + (records.later[0] as number)).toBeCloseTo(busy, 6);
+	});
+
+	it('gives each pass its part of the turns where a long frame repeats every few frames', async () => {
+		// One of the four frames has fewer passes. These frames have more passes than the timer
+		// times alone, so they take four turns, as many as the frames after which the scene repeats.
+		const counts = [
+			GPU_TIMED_PASSES * 3 + 8,
+			GPU_TIMED_PASSES * 3,
+			GPU_TIMED_PASSES * 3 + 8,
+			GPU_TIMED_PASSES * 3 + 8,
+		];
+		const step = GPU_TIMED_PASSES - 1;
 		/** The timestamps of one frame, and those that the timer times alone. */
 		const alone = 2 + 2 * GPU_TIMED_PASSES;
 		const each = alone + 2;
@@ -340,11 +496,10 @@ describe('the WebGPU GPU timer', () => {
 				gpu.run(mark, writes, { passes: seen.map(() => 1) });
 				timer?.afterSubmit();
 			}
-			timer?.destroy();
-			// Each of the four turns gets a quarter of a frame's 64 readings. Two turns share a pass.
+			// Each of the four turns gets a quarter of a frame's readings. Two turns share a pass.
 			for (const seen of times)
 				for (const [k, count] of seen.entries())
-					if (k === 0 || k % 6 !== 0) {
+					if (k === 0 || k % step !== 0) {
 						expect(count, `pass ${k} of ${seen.length}`).toBeGreaterThanOrEqual(12);
 						expect(count, `pass ${k} of ${seen.length}`).toBeLessThanOrEqual(20);
 					}

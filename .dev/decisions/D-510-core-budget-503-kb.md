@@ -111,6 +111,42 @@ The first shape of the code took 550,417 bytes on WebGPU and 541,363 on WebGL2 w
 
 The code cannot load on its first use. The limits hold from the first mesh of a scene, and the core is one file.
 
+## Functions with one caller move into it
+
+wasm-opt moves each function with a single caller into that caller by default, however large it is. The long functions that result compress badly. The option `--one-caller-inline-max-function-size` sets the largest size that still moves. A limit makes each core about 7 to 12 KB smaller, but the engine's own work on the processor then takes longer on most pages of the speed comparison. So the cores keep plain `-O3`.
+
+One compile of the threaded cores at `5fc684edfa`, on a Linux computer with 4 cores, went through wasm-opt 132 with each set of options. Each figure is the file's exact byte count after Brotli at quality 11.
+
+| Options of wasm-opt | WebGL2 | WebGPU |
+| --- | --- | --- |
+| `-O3`, as shipped | 581,951 | 595,135 |
+| `-O3` and a limit of 0 | 570,385 | 583,813 |
+| `-O3` and a limit of 15 | 570,682 | 584,339 |
+| `-O3` and a limit of 50 | 570,647 | 584,474 |
+| `-O3` and a limit of 100 | 571,096 | 585,320 |
+| `-O3` and a limit of 200 | 572,879 | 587,295 |
+| `-O3` and a limit of 400 | 575,201 | not measured |
+| `-Os` and a limit of 0 | 571,641 | not measured |
+| `-Os` | 581,505 | not measured |
+| `-Oz` | 582,852 | not measured |
+| `-O3` twice | 580,811 | not measured |
+| `-O3`, then `-Os` | 581,447 | not measured |
+| `-O3` and `--merge-similar-functions` | 581,856 | not measured |
+| `-O3` and `--reorder-functions` | 582,384 | not measured |
+| `-O3` and `--gufa` | 582,946 | not measured |
+
+The Benchmarks workflow compared three of the limits with main at `5fc684edfa`, on GitHub's Macs (Apple M1, virtual, 3 cores) in Chrome 156. Each page ran 10 times in each build. The figures are the median change of the engine's own work over the nine pages of each GPU path. The first row compares two commits with the same engine code, so it shows the noise.
+
+| Comparison | Measured seconds of a run | WebGL2 | WebGPU | CI run |
+| --- | --- | --- | --- | --- |
+| The same engine code | 5 | 0.0% | +1.1% | 53244056144 |
+| A limit of 0 | 5 | +7.2% | +6.3% | 53240890091 |
+| A limit of 100 | 5 | +0.3% | +7.6% | 53244273190 |
+| A limit of 100 | 15 | +3.1% | +5.8% | 53247213358 |
+| A limit of 400 | 5 | +6.8% | +2.3% | 53247203822 |
+
+The median change is at most about 0.05 ms in a frame. The comparison failed on two pages with a limit of 0 and on one page with a limit of 100 and the longer runs. No phone was measured. The smaller file saves a part of one download, and the slower code costs time in every frame, so the owner chose the speed.
+
 ## Look
 
 No look changes. This is a download-size gate, and the same bytes draw the same picture.

@@ -25,13 +25,14 @@
 //! uploads only when a setting, the camera's lens, the canvas, the render scale or the focus moved.
 //! The gather's taps live in its block, so a new tap count or bokeh shape makes no GPU object.
 
+use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{
     DrawList, Op, format, layout as bind_layout, resource_kind, state_flags, template,
 };
 use null3d_gpu::pass_role::PassRole;
 
 use crate::bloom::{CornerMap, bytes_of};
-use crate::camera::Mat4;
+use crate::camera::{self, Mat4};
 use crate::frame::{RecordError, SceneSettings, UploadArena, create_shared_objects};
 use crate::frame_graph::{Declare, Planned, SCENE_DEPTH};
 use crate::frame_step::{BuilderPart, Feature, FrameStep, StepDevice, StepId, StepInput, StepView};
@@ -611,6 +612,87 @@ impl FrameStep for DofPass {
     }
 }
 
+/// What the sketch and the quality settings ask of depth of field.
+#[derive(Debug)]
+pub(crate) struct DofSettings {
+    /// Its settings while the sketch turns it on.
+    asked: Option<Dof>,
+    /// The taps of its gather, or 0 for none.
+    taps: u32,
+}
+
+impl Default for DofSettings {
+    fn default() -> Self {
+        Self {
+            asked: None,
+            taps: TAP_COUNTS[1],
+        }
+    }
+}
+
+impl SceneSettings {
+    /// Depth of field's settings while it draws: while the sketch turns it on, its gather has taps,
+    /// and no debug view draws.
+    pub fn dof(&self) -> Option<Dof> {
+        self.dof
+            .asked
+            .filter(|_| self.dof.taps > 0 && !self.debug_view.is_debug())
+    }
+
+    /// Turns depth of field on with its settings, or off with `None`, from the next recorded frame
+    /// on.
+    pub fn set_dof(&mut self, dof: Option<Dof>) {
+        self.dof.asked = dof;
+    }
+
+    /// Sets the taps of depth of field's gather, one of [`TAP_COUNTS`] or 0, which draws none,
+    /// from the next recorded frame on. A count above 0 changes only the gather's block, so it
+    /// makes no GPU object.
+    pub fn set_dof_taps(&mut self, taps: u32) {
+        self.dof.taps = taps;
+    }
+
+    /// What depth of field draws with in a frame of `scene`'s positions of `parity`, for the
+    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
+    /// With a focus point, the focus is the point's distance along the camera's view in this frame,
+    /// so the focus follows the camera and the point. Without a focal length, the lens takes the
+    /// camera's field of view on a full-frame sensor, or 50 mm for an orthographic camera.
+    pub(crate) fn dof_frame(
+        &self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+    ) -> Option<DofFrame> {
+        let settings = self.dof()?;
+        let view = self.views.first()?;
+        let (_, lens) = view.camera()?;
+        let (_, inverse_projection) = self.camera_projection(canvas)?;
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let camera = view.transform(scene, parity, aspect)?;
+        let focus = match settings.focus_point {
+            Some(point) => {
+                let at = camera.cell.absolute();
+                let row = camera.depth.row;
+                (0..3).fold(row[3], |sum, k| sum + row[k] * (point[k] - at[k]) as f32)
+            }
+            None => settings.focus_distance,
+        };
+        let focal_length = match (settings.focal_length, lens) {
+            (mm, _) if mm > 0.0 => mm,
+            (_, camera::Lens::Perspective(lens)) => focal_length_of_fov(lens.fov_degrees),
+            (_, camera::Lens::Orthographic(_)) => 50.0,
+        };
+        Some(DofFrame {
+            dof: settings,
+            lens: Lens::new(focal_length, settings.aperture, focus),
+            near: camera.depth.near,
+            far: camera.depth.far,
+            inverse_projection,
+            taps: self.dof.taps,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -808,5 +890,159 @@ mod tests {
         frame.lens = Lens::new(50.0, 2.8, 4.0);
         run(&mut pass, &mut list, frame);
         assert_eq!(ops(&list), [Op::WriteBuffer], "a new focus only uploads");
+    }
+}
+
+/// The feature's passes in the frame graph.
+#[cfg(test)]
+mod graph_tests {
+    use null3d_gpu::drawlist::template::CUSTOM_FIRST as CUSTOM;
+
+    use super::*;
+    use crate::bloom::{BLOOM_DOWN, ChainFrame, LEVELS};
+    use crate::capsule::Capsules;
+    use crate::effects::{self, Effect, EffectJoins, EffectMaps};
+    use crate::frame_graph::test_graph::{
+        IDS, dof_frame, frame_graph, operands, set_bloom, set_dof, set_steps_with, steps,
+    };
+    use crate::grading::Grading;
+    use crate::output::{Antialias, Output};
+    use crate::view::View;
+
+    #[test]
+    fn depth_of_field_runs_between_the_effects_and_bloom_and_costs_nothing_while_off() {
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 1).unwrap();
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let without = steps(&frames);
+        let textures = frames.graph().plan().unwrap().textures().len();
+        let keys = pipelines.keys().len();
+        let bound = frames.upload_bound();
+
+        // Off, the frame declares, asks for and uploads nothing of depth of field.
+        set_dof(&mut frames, None);
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(steps(&frames), without);
+        assert_eq!(pipelines.keys().len(), keys);
+        assert_eq!(frames.upload_bound(), bound);
+
+        let effect = Effect {
+            template: CUSTOM,
+            depth: false,
+            bloom: None,
+            values: [0.0; effects::EFFECT_FLOATS],
+            maps: EffectMaps::NONE,
+        };
+        frames.set_effects(&[effect], &EffectJoins::default(), [0.0; 2], None);
+        set_bloom(&mut frames, Some(ChainFrame::default()));
+        set_dof(&mut frames, Some(dof_frame()));
+        frames.sync(&[View::default()]);
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        assert!(
+            !frames.features().dof.draws(),
+            "depth of field waits for its pipelines"
+        );
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        assert!(frames.features().dof.draws());
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+        assert!(place("Effect0") < place(PASSES[0]));
+        for step in 1..STEPS {
+            assert!(place(PASSES[step - 1]) < place(PASSES[step]));
+        }
+        assert!(place(PASSES[3]) < place(BLOOM_DOWN[0]));
+        // Bloom and the final pass read the composite's target. The three half-size targets live
+        // one after another, so the steps add at most three textures.
+        assert_eq!(frames.color_output(), DOF_COLOR);
+        assert_eq!(frames.effects_output(), effects::TARGETS[0]);
+        let graph = frames.graph();
+        let with_bloom = textures + LEVELS + 1;
+        let with = graph.plan().unwrap().textures().len();
+        assert!(with <= with_bloom + 3, "{with} textures");
+        // The setup and the composite read the multisampled depth through their layouts.
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        list.clear();
+        frames
+            .upload(
+                &mut list,
+                &mut arena,
+                Output::default(),
+                Grading::default(),
+                Capsules::NONE,
+                None,
+                0,
+            )
+            .unwrap();
+        let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
+            .iter()
+            .filter(|group| {
+                (IDS.steps.dof.first_group..IDS.steps.dof.first_group + STEPS as u32)
+                    .contains(&group[0])
+            })
+            .map(|group| group[1])
+            .collect();
+        assert_eq!(
+            layouts,
+            [
+                bind_layout::EFFECT_DEPTH_MS,
+                bind_layout::BLOOM,
+                bind_layout::BLOOM,
+                bind_layout::DOF_COMPOSITE_MS
+            ]
+        );
+        // A moving focus uploads the blocks again and declares nothing.
+        let compiles = frames.graph().compiles();
+        let mut moved = dof_frame();
+        moved.lens = Lens::new(50.0, 2.8, 3.0);
+        set_dof(&mut frames, Some(moved));
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(frames.graph().compiles(), compiles);
+
+        // Off again, the plan loses every step and target.
+        frames.set_effects(&[], &EffectJoins::default(), [0.0; 2], None);
+        set_bloom(&mut frames, None);
+        set_dof(&mut frames, None);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, canvas, RenderScale::FULL)
+            .unwrap();
+        assert_eq!(steps(&frames), without);
+        assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
+    }
+
+    #[test]
+    fn the_8_bit_path_draws_no_depth_of_field() {
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
+        frames.sync(&[View::default()]);
+        set_steps_with(&mut frames, |settings| {
+            settings.set_dof(Some(Dof::default()));
+        });
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 0, 0);
+        assert!(!frames.features().dof.draws());
+        assert!(
+            pipelines
+                .keys()
+                .iter()
+                .all(|key| key.template != null3d_gpu::drawlist::template::DOF_SETUP)
+        );
     }
 }
