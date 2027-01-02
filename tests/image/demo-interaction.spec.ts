@@ -660,14 +660,14 @@ test('the motion blur demo shows the shutter in use when the motion setting chan
 }) => {
 	const errors = await open(page, 'motion-blur');
 	const picked = page.locator('.choice button[aria-pressed="true"]');
-	await expect(picked).toHaveText(['1/60 s']);
+	await expect(picked).toHaveText(['1/30 s']);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await expect(picked).toHaveText(['Off']);
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
-	await expect(picked).toHaveText(['1/60 s']);
-	await page.locator('.choice button', { hasText: '1/30 s' }).click();
-	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await expect(picked).toHaveText(['1/30 s']);
+	await page.locator('.choice button', { hasText: '1/15 s' }).click();
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await expect(picked).toHaveText(['1/15 s']);
 	expect(errors).toEqual([]);
 });
 

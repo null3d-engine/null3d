@@ -832,12 +832,12 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Motion blur',
 		scene: 'Chair swing at a fair',
 		summary:
-			"A chair swing turns at a fair at dusk. The bulbs on its rim draw arcs of light and the riders streak past, while the lamp post and the ticket booth in front stay sharp. The choice sets how long the camera's shutter stays open. The blur starts off for a visitor who asks for less motion.",
+			"A chair swing turns fast at a fair at dusk. The bulbs on its rim draw arcs of light and the riders streak past, while the lamp post and the ticket booth in front stay sharp. The Shutter choice sets how long the camera's shutter stays open, from a crisp 1/120 s to long arcs at 1/15 s. The blur starts off for a visitor who asks for less motion.",
 		choices: [
 			{
 				name: 'shutter',
 				label: 'Shutter',
-				options: ['1/60 s', '1/30 s', '1/120 s', 'Off'],
+				options: ['1/30 s', '1/15 s', '1/60 s', '1/120 s', 'Off'],
 				reducedMotion: 'Off',
 			},
 		],

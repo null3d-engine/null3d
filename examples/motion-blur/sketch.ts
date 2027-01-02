@@ -1,15 +1,19 @@
-// Motion blur: a chair swing turns at a fair at dusk. Its bulbs draw arcs of light, the seats streak
-// past, and the booth and the posts in front stay sharp: each surface blurs along its own movement.
-// The choice sets the shutter's time, so a streak keeps its length at every frame rate. The blur
-// stays off for a visitor who asks for less motion, until they choose a shutter.
+// Motion blur: a chair swing turns fast at a fair at dusk. Its bulbs draw arcs of light, the seats
+// streak past, and the booth and posts in front stay sharp. The Shutter choice sets the shutter's
+// time, so a streak keeps its length at any frame rate. It starts off for less motion, until picked.
 import { defineSketch, type MeshOptions, type Vec3 } from '@null3d/engine';
 import { interact } from '../lib/interact';
 
 /** The shutter times that the page offers, in sixtieths of a second. */
-const SHUTTERS: Record<string, number> = { Off: 0, '1/120 s': 0.5, '1/60 s': 1, '1/30 s': 2 };
-/** The ride's turn in radians per second, its seats, and the bulbs on its rim. */
-const [TURN, SEATS, BULBS] = [1.9, 14, 42];
-const SUBJECT = [0, 2.5, 0] as const;
+const SHUTTERS: Record<string, number> = {
+	Off: 0,
+	'1/120 s': 0.5,
+	'1/60 s': 1,
+	'1/30 s': 2,
+	'1/15 s': 4,
+};
+/** The start shutter, the longest streak, and the ride's turn in radians per second, seats and bulbs. */
+const [START, MAX_BLUR, TURN, SEATS, BULBS] = [2, 0.15, 2.7, 14, 42];
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, post, time, page, preferences } = ctx;
@@ -18,24 +22,26 @@ export default defineSketch(async (ctx) => {
 	scene.setEnvironment(await assets.skyEnvironment());
 	scene.createDirectionalLight({ direction: [-0.35, -0.25, 1], color: '#ff9a5c', intensity: 1.6 });
 	const shutter = (open: number) =>
-		post.set({ motionBlur: open > 0 && { shutter: open, maxBlur: 0.12 } });
+		post.set({ motionBlur: open > 0 && { shutter: open, maxBlur: MAX_BLUR } });
 	post.set({
 		bloom: { intensity: 0.22, threshold: 1 },
 		ao: { radius: 0.4 },
 		vignette: {},
 		exposure: 1.6,
 	});
-	const follow = () => shutter(preferences.reducedMotion ? 0 : 1);
-	follow();
+	const follow = () => shutter(preferences.reducedMotion ? 0 : START);
 	const stopFollowing = preferences.onChange(follow);
-	page.onMessage((name, value) => {
-		if (name !== 'shutter') return;
+	const choose = (value: string) => {
 		stopFollowing();
-		shutter(SHUTTERS[String(value)] ?? 1);
-	});
+		shutter(SHUTTERS[value] ?? START);
+	};
+	const start = (ctx.data as { shutter?: string } | undefined)?.shutter;
+	if (start === undefined) follow();
+	else choose(start);
+	page.onMessage((name, value) => name === 'shutter' && choose(String(value)));
 	const camera = scene.createPerspectiveCamera({ fov: 42, position: [0, 1.7, 11.5] });
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: SUBJECT });
+	const view = interact(ctx, camera, { target: [0, 2.5, 0] });
 
 	const paint = (color: string, roughness = 0.6) => materials.standard({ color, roughness });
 	const glow = (emissive: string, emissiveIntensity: number) =>
@@ -49,8 +55,7 @@ export default defineSketch(async (ctx) => {
 	const part = (material: MeshOptions['material'], position: Vec3, scale: Vec3, more = {}) =>
 		scene.createMesh({ mesh: box, material, position, scale, ...more });
 
-	// The fairground: open ground to the horizon, a floor of worn boards, and a ring of stalls whose
-	// lamps light it.
+	// The fairground: open ground to the horizon, boards underfoot, and a ring of stalls with lamps.
 	part(paint('#4d463c', 0.8), [0, -0.3, -60], [400, 0.2, 160]);
 	for (let k = 0; k < 40; k++) {
 		const shade = ['#4a3d38', '#43372f', '#524439'][(k * 7) % 3];
@@ -131,19 +136,13 @@ export default defineSketch(async (ctx) => {
 			if (!view.userCamera) {
 				const sway = 0.16 * Math.sin(time.now * 0.22);
 				camera.setPosition(Math.sin(sway) * 11.5, 1.7, Math.cos(sway) * 11.5);
-				camera.lookAt(SUBJECT[0], SUBJECT[1], SUBJECT[2]);
+				camera.lookAt(0, 2.5, 0);
 			}
 			view.update(dt);
 		},
 	};
 });
 
-/** A turn of `angle` radians about the x axis, as a quaternion. */
-function tilt(angle: number) {
-	return [Math.sin(angle / 2), 0, 0, Math.cos(angle / 2)] as const;
-}
-
-/** A turn of `angle` radians about the y axis, as a quaternion. */
-function spin(angle: number) {
-	return [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)] as const;
-}
+/** A turn of `angle` radians as a quaternion: about x for `tilt`, and about y for `spin`. */
+const tilt = (angle: number) => [Math.sin(angle / 2), 0, 0, Math.cos(angle / 2)] as const;
+const spin = (angle: number) => [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)] as const;
