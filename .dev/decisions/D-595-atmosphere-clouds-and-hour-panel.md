@@ -12,7 +12,7 @@ the clouds' history targets at half the render size each way, a new `cloudResolu
 setting. The first cut, 8 steps at half size, showed coarse square speckle, smeared edges and
 straight seams. High now runs 16 steps and the sky reads the half-size history through the
 Catmull-Rom filter, which keeps the cloud edges sharp and the march's noise out of the picture. On
-this Mac's GPU at load 4.7 the 16-step look presents 51.8 fps with the GPU's frame at a median of
+this computer's GPU at load 4.7 the 16-step look presents 51.8 fps with the GPU's frame at a median of
 26.9 ms, against 56.0 fps and 22.1 ms for the 8-step cut in the same quiet window; the Low preset
 control presents 60.0 fps at 13.3 ms. The original drew 19-20 fps at 98 ms, and the flat-layer cut
 drew 60 fps without the heaped look the owner chose. The demo's hour moves to a Time of day panel

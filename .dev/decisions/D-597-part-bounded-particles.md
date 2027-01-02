@@ -14,12 +14,12 @@ is gone, while the campfire, logs and ground light stay.
 ## Question
 
 How much of the campfire glade can the demo leave out, and how coarse can its foliage levels be,
-while its default Low preset holds 60 fps on this Mac and the scene still shows the campfire,
+while its default Low preset holds 60 fps on this computer and the scene still shows the campfire,
 fireflies, embers and fallen leaves that it teaches?
 
 ## Rule
 
-- The default Low preset holds 60 fps on this Mac (M3 Max, 1512x860 at DPR 2), measured on a quiet
+- The default Low preset holds 60 fps on this computer (M3 Max, 1512x860 at DPR 2), measured on a quiet
   machine.
 - The scene keeps what it teaches: the campfire with its logs and ground light, the fireflies, the
   embers, the autumn wood, the ferns, the strewn rocks and the near birches.
@@ -96,7 +96,7 @@ awaits the owner's look.
 
 ## Consequences
 
-- The demo holds 60 fps at Low on this Mac.
+- The demo holds 60 fps at Low on this computer.
 - The gallery clip needs re-recording for the thinner wood and the dropped bloom halo.
 - SwiftShader and device reference pictures of the demo are owed.
 
