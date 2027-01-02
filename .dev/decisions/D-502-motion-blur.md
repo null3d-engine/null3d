@@ -101,7 +101,7 @@ Shutters above 1 are past the range that looks smooth on High. High shows a fain
 
 The default takes 1/30 s for streaks that read at a glance, and 1/60 s stays one choice away.
 
-On 2027-01-02 the owner looked at the demo's held frames before the change, at the new default and at 1/15 s. The pictures are `motion-blur-before.png`, `motion-blur-after.png` and `motion-blur-after-1-15s.png`. The owner said the after images look great. <!-- outside date -->
+On 2027-01-02 the owner looked at the demo's held frames before the change, at the new default and at 1/15 s. The pictures, in the coordinator's pairs folder (`coord/pairs`, kept outside the repository), are `motion-blur-before.png`, `motion-blur-after.png` and `motion-blur-after-1-15s.png`. The owner said the after images look great. <!-- outside date -->
 
 ## Consequences
 
