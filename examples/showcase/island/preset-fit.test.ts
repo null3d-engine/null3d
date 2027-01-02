@@ -89,55 +89,66 @@ describe("the plants of the lowest quality tier's coarser planting level", () =>
 	it('stands the tier share of the trees, and gives the preset share back on its exit', () => {
 		const { ctx, batch, drawn, tier } = page('low');
 		const fit = createPresetFit(ctx, { tierShare: 0.5 });
-		const share: PerPreset = (preset) => ({ low: 0.4, medium: 0.6, high: 0.8, ultra: 1 })[preset];
-		const stands = inOrder(fit.thin(spots, share));
-		fit.rows(batch, stands, share);
-		expect(drawn.rows).toBe(rowsAt(stands, 0.4));
+		const stands = inOrder(fit.thin(spots, treeShare));
+		// Above the tier the stands hold the heaviest preset tried (High's 0.8).
+		expect(stands.length).toBe(standing(spots, 0.8).length);
+		fit.rows(batch, stands, treeShare);
+		expect(drawn.rows).toBe(standing(spots, 0.3).length);
 		tier(true);
 		fit.update();
-		expect(drawn.rows).toBe(rowsAt(stands, 0.2));
-		// A preset picked while the tier draws keeps the tier share of the new preset.
-		batch.setActiveCount(0);
-		const moved = page('medium');
-		const fitMoved = createPresetFit(moved.ctx, { tierShare: 0.5 });
-		const held = inOrder(fitMoved.thin(spots, share));
-		fitMoved.rows(moved.batch, held, share);
-		expect(moved.drawn.rows).toBe(rowsAt(held, 0.6));
-		moved.tier(true);
-		fitMoved.update();
-		expect(moved.drawn.rows).toBe(rowsAt(held, 0.3));
-		moved.move('high');
-		fitMoved.update();
-		expect(moved.drawn.rows).toBe(rowsAt(held, 0.4));
-		moved.tier(false);
-		fitMoved.update();
-		expect(moved.drawn.rows).toBe(rowsAt(held, 0.8));
-	});
-
-	it('builds only the tier share of the spots at a start in the tier', () => {
-		const { ctx, batch, drawn, tier } = page('low');
-		tier(true);
-		const fit = createPresetFit(ctx, { tierShare: 0.5 });
-		const share: PerPreset = (preset) => ({ low: 0.4, medium: 0.6, high: 0.8, ultra: 1 })[preset];
-		const stands = inOrder(fit.thin(spots, share));
-		// Half of the heaviest preset's share of the plan, and no more.
-		expect(stands.length).toBe(standing(spots, 0.4).length);
-		fit.rows(batch, stands, share);
-		expect(drawn.rows).toBe(standing(spots, 0.2).length);
+		expect(drawn.rows).toBe(standing(spots, 0.15).length);
 		tier(false);
 		fit.update();
-		expect(drawn.rows).toBe(stands.length);
+		expect(drawn.rows).toBe(standing(spots, 0.3).length);
 	});
 
-	it('leaves the wheel as it is when no tier share is given', () => {
-		const { ctx, batch, drawn, tier } = page('low');
-		const fit = createPresetFit(ctx);
-		const share: PerPreset = (preset) => ({ low: 0.4, medium: 0.6, high: 0.8, ultra: 1 })[preset];
-		const stands = inOrder(fit.thin(spots, share));
-		fit.rows(batch, stands, share);
+	it('gives each preset’s own share back at a tier start at every preset', () => {
+		for (const preset of ['low', 'medium', 'high', 'ultra'] as const) {
+			const { ctx, batch, drawn, tier } = page(preset);
+			tier(true);
+			const fit = createPresetFit(ctx, { tierShare: 0.5 });
+			const stands = inOrder(fit.thin(spots, treeShare));
+			// The preset's own share, at least the tier share of the heaviest preset tried.
+			const built = Math.max(treeShare(preset), treeShare('high') * 0.5);
+			expect([preset, stands.length]).toEqual([preset, standing(spots, built).length]);
+			fit.rows(batch, stands, treeShare);
+			expect([preset, drawn.rows]).toEqual([
+				preset,
+				standing(spots, treeShare(preset) * 0.5).length,
+			]);
+			tier(false);
+			fit.update();
+			// The tier's end gives the preset's own share back, not the capped one.
+			expect([preset, drawn.rows]).toEqual([preset, standing(spots, treeShare(preset)).length]);
+		}
+	});
+
+	it('keeps the tier share of a preset picked during play, and the whole share above the tier', () => {
+		const { ctx, batch, drawn, move, tier } = page('medium');
+		const fit = createPresetFit(ctx, { tierShare: 0.5 });
+		const stands = inOrder(fit.thin(spots, treeShare));
+		expect(stands.length).toBe(standing(spots, 0.8).length);
+		fit.rows(batch, stands, treeShare);
+		expect(drawn.rows).toBe(standing(spots, 0.55).length);
 		tier(true);
 		fit.update();
-		expect(drawn.rows).toBe(rowsAt(stands, 0.4));
+		expect(drawn.rows).toBe(standing(spots, 0.275).length);
+		move('high');
+		fit.update();
+		expect(drawn.rows).toBe(standing(spots, 0.4).length);
+		tier(false);
+		fit.update();
+		expect(drawn.rows).toBe(standing(spots, 0.8).length);
+	});
+
+	it('leaves the planting as it is when no tier share is given', () => {
+		const { ctx, batch, drawn, tier } = page('low');
+		const fit = createPresetFit(ctx);
+		const stands = inOrder(fit.thin(spots, treeShare));
+		fit.rows(batch, stands, treeShare);
+		tier(true);
+		fit.update();
+		expect(drawn.rows).toBe(standing(spots, 0.3).length);
 	});
 });
 

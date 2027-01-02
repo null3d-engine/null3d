@@ -89,6 +89,7 @@ import {
 } from './plan';
 import { gardenRows, type RowPlant } from './plots';
 import {
+	buildShare,
 	createPresetFit,
 	every,
 	inOrder,
@@ -1226,7 +1227,9 @@ export async function createTrees(
 	const field = contextOf(ctx, 'grass', without);
 	const tier = ctx.quality.governor.lowest;
 	const fit = createPresetFit(ctx, { tierShare: TIER_PLANTING });
-	const { kept, fills } = treeStands(treeShare(fit.holds) * (tier ? TIER_PLANTING : 1));
+	const { kept, fills } = treeStands(
+		buildShare(treeShare, ctx.quality.preset, fit.holds, TIER_PLANTING, tier),
+	);
 	const wind = shared ?? createIslandWind(ctx, camera);
 	const ownWind = shared === undefined;
 	const sway = createSway(ctx, { wind });

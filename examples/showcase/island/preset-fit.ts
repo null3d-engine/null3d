@@ -79,6 +79,22 @@ export function heaviestPreset(quality: {
 }
 
 /**
+ * The share at which the stands are built: the heaviest preset tried above the tier, and at a
+ * start in the tier the preset's own share, at least the tier share of the heaviest preset tried.
+ * The tier's end then gives the preset's own share back.
+ */
+export function buildShare(
+	share: PerPreset,
+	start: QualityPreset,
+	holds: QualityPreset,
+	tierShare: number | undefined,
+	lowest: boolean,
+): number {
+	const held = share(holds);
+	return lowest && tierShare !== undefined ? Math.max(share(start), held * tierShare) : held;
+}
+
+/**
  * Makes the fit of one island's plants. With `tierShare`, the lowest quality tier stands that share
  * of the plants its preset stands: the tier draws a coarser planting level (D-590). The share
  * moves with the tier: a tier that enters during play lowers the rows, and its end gives them back.
@@ -89,6 +105,7 @@ export function createPresetFit(
 ): PresetFit {
 	const { quality } = ctx;
 	const holds = heaviestPreset(quality);
+	const start = quality.preset;
 	const presets: (() => void)[] = [];
 	const heights: ((zoom: number) => void)[] = [];
 	const built = viewRows(ctx);
@@ -132,7 +149,10 @@ export function createPresetFit(
 	return {
 		holds,
 		thin: (spots, share) =>
-			standing(spots, atShare(share)(holds)).map((spot) => ({ ...spot, from: standsFrom(spot) })),
+			standing(
+				spots,
+				buildShare(share, start, holds, options.tierShare, quality.governor?.lowest === true),
+			).map((spot) => ({ ...spot, from: standsFrom(spot) })),
 		each,
 		rows: (batch, stands, share) =>
 			each(

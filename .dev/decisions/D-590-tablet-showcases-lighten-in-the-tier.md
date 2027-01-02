@@ -17,8 +17,8 @@ views and the Island loaded before its first frame on either GPU path: the Islan
 and Island pages still missed their floors (Creek 4.20 and 4.50, Island 2.31 and 2.66), and the
 Island on WebGPU drew slower without its depth prepass (2.74 at `207ab4f6d2`), so the Island keeps
 its prepass. The Creek too keeps the engine's tier prepass choice after the diagnostic pages below
-showed it pays there (7.98 frames a second with the prepass at the candidate detail values, against
-7.09 without it). Three candidate cuts were tried and reverted: coarser tier detail, the Island's
+showed it pays there (10.33 frames a second with the prepass at the candidate detail values
+without the grass, against 7.09 without it). Three candidate cuts were tried and reverted: coarser tier detail, the Island's
 clear tier sky and the thinner tier grass. With them at
 `f39465275f` the plan run drew the Creek at 6.37 frames a second on WebGPU and 5.25 on WebGL2, and
 the Island at 3.36 and 2.63; the floors are still missed. The diagnostic numbers are kept under
@@ -30,11 +30,12 @@ still missed their floors: the Creek drew 5.89 frames a second on WebGPU and 3.7
 Island 2.80 and 2.63.
 
 The owner ruled that the lowest tier draws coarser detail, and refused a lower
-render-scale floor; High, Medium and Low keep their look. The build under decision 8 restores the
+render-scale floor; High, Medium and Low keep their look. The build under decision 8 sets the
 engine's tier detail settings at their deepest values (`lodThreshold` 16, `cardThinning` 64,
-`lodShadowThreshold` 16) and carries the casts each showcase builds: the Creek a coarser land,
-cliff wall, creek sheet and rock mesh and half its ground cover at a tier start, the Island half
-its planting, a card hand-over twice as near and half its sea segments at a tier start. The Island's
+`lodShadowThreshold` 16) and carries the casts each showcase builds: at a tier start the Creek
+builds a coarser land, cliff wall, creek sheet and rock mesh and stands half its ground cover, and
+the Island hands its trees over to their cards twice as near and halves its sea segments; the
+Island also stands half its planting, which follows the tier as it enters and leaves. The Island's
 own shadow caster detail moved into its own settings so the tier's cut reaches it. The clear tier
 sky and the thinner tier grass are not built. The tablet figures of this build are owed.
 
@@ -361,8 +362,8 @@ unchanged.
    keeps the fuller materials, traffic and meshes; a tier start keeps them off after the tier ends, and its
    probe grid is made when the tier ends, with the bake file loaded then. The Island writes the
    tier's four live settings (analytic sky, far cascade interval 8, anisotropic filtering 2, far
-   sun shadow steps 0) and gives back its own sky, cadence and anisotropy (true, 2 and 16) and the
-   current preset's far sun shadow steps when the tier ends. It never reads the values that the
+   sun shadow steps 0) and gives back its own sky, cadence, anisotropy and shadow caster detail
+   (true, 2, 16 and 2) and the current preset's far sun shadow steps when the tier ends. It never reads the values that the
    engine's own tier cuts wrote, so a runtime tier entry keeps its cadence after the exit, and it
    tracks the preset's far sun shadow steps across a preset picked while the tier draws, so the
    new preset's steps come back instead of the old one's. Both scenes write their tier cuts again
