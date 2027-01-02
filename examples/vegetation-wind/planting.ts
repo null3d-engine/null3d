@@ -45,7 +45,7 @@ export function addressOptions(params: URLSearchParams) {
 			// to keep the ground covered at a lower triangle count.
 			...(thick
 				? { count: Number(params.get('n')) || 700_000, blades: Number(params.get('b')) || 28 }
-				: { count: 80_000, blades: 9, segments: 2 }),
+				: { count: 60_000, blades: 9, segments: 2 }),
 		},
 	};
 }
@@ -126,13 +126,13 @@ export async function plantStand(
 	const hills = scatter({
 		...lie,
 		seed: 5,
-		tries: 1000,
+		tries: 800,
 		from: [-420, -480],
 		to: [420, 120],
 		chance: (x, z) => 0.8 * smoothstep(Math.hypot(x, z + 20), 84, 110),
 		size: [1.2, 2],
 		sink: 0.3,
-		room: 22,
+		room: 30,
 	});
 	(['oak', 'birch', 'beech'] as const).forEach((name, k) => {
 		const stands = GROVE[name].map(([x, z, size], row) => ({
@@ -155,12 +155,12 @@ export async function plantStand(
 		scatter({
 			...grove,
 			seed: 8,
-			tries: 3200,
+			tries: 2500,
 			chance: (x, z) => 0.8 * shade(x, z) * smoothstep(offTrunks(x, z), 0.7, 1.4),
 			size: [0.5, 1.05],
-			room: 1.0,
+			room: 1.2,
 		}),
-		{ reach: 55 },
+		{ reach: 45 },
 	);
 	flora.stand(
 		'shrub',
@@ -181,12 +181,12 @@ export async function plantStand(
 		scatter({
 			...grove,
 			seed: 12,
-			tries: 3500,
+			tries: 2800,
 			chance: (x, z) => smoothstep(beds(x, z), 0.04, 0.14) * (1 - shade(x, z)),
 			size: [0.9, 1.4],
-			room: 0.7,
+			room: 0.85,
 		}),
-		{ shadows: false, reach: 40 },
+		{ shadows: false, reach: 32 },
 	);
 	const stones = scatter({
 		...grove,

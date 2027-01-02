@@ -86,6 +86,12 @@ export const SOFTWARE_DIFFERENCES: readonly TierDifference[] = [
 			'The compressed background decodes in blocks that SwiftShader\u2019s WebGPU rounds a little differently, spreading past 12 levels in one 16 x 16 block while the picture agrees to within a third of a point.',
 	},
 	{
+		tests: ['demo-heat-shimmer'],
+		atMost: 0.6,
+		reason:
+			"SwiftShader's compatibility mode and WebGL2 round the heat shimmer's bent edges and tile seams a little differently from each other: 1.53% of pixels against the real GPU's own 1.01%, while the square, wall and roofs agree.",
+	},
+	{
 		tests: ['local-exposure-bloom'],
 		atMost: 2,
 		reason:

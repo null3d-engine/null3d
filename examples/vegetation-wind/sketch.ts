@@ -24,8 +24,8 @@ const { flight, hour, exposure, tufts } = addressOptions(new URL(import.meta.url
 export default defineSketch(async (ctx) => {
 	const { scene, assets, post, time, page, quality } = ctx;
 	reportLoading(ctx);
-	// Coarser foliage levels and earlier leaf-card thinning keep the grove and hills in budget.
-	quality.set({ lodThreshold: 4, cardThinning: 24 });
+	// Moderately finer crowns and fewer thinned cards keep the grove's airy foliage in budget.
+	quality.set({ lodThreshold: 3, cardThinning: 16 });
 	// A low sun ahead and to the side, so the leaves and the grass glow with the light behind them.
 	const day = timeOfDay(hour, { heading: -0.9, model: 'physical', noonSide: 'south' });
 	scene.setBackground({
