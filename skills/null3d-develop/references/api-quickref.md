@@ -859,7 +859,8 @@ quality.set({ keepStillShadows: false });    // give up the second shadow map th
 quality.set({ shadowCascadeBlend: 0.2 });  // blend each cascade into the next over its last 20% (0 hands over at once)
 quality.set({ lodThreshold: 1, lodShadowThreshold: 1, cardThinning: 12, cardPixelRatio: 2, lodFade: true });  // levels of detail: pixels, shadow map texels, leaf card pixels where thinning starts (0 off), the pixel ratio up to which those count as CSS pixels (1 counts device pixels), distance band fades
 quality.set({ landShadowSteps: 24 });  // most steps of each height-map far shadow ray: 0 (off), 20, 24 or 32 from Low to Ultra
-quality.set({ cloudSteps: 32, cloudResolution: 0.5 });  // volumetric cloud march steps on any preset (0 draws the flat layer), and the cloud history at half the render size each way (1 or 0.5; the linear filter scales it back up)quality.governor.steps;                 // the governor's steps past the render scale; onChange runs after each
+quality.set({ cloudSteps: 32, cloudResolution: 0.5 });  // volumetric cloud march steps on any preset (0 draws the flat layer), and the cloud history at half the render size each way (1 or 0.5; the linear filter scales it back up)
+quality.governor.steps;                 // the governor's steps past the render scale; onChange runs after each
 quality.governor.farCascadeInterval;    // the shadow settings drawn now, which the governor may lower
 quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third (or at minPixelRatio's scale), and bloom off; the sun's shadows stay on, with one read a pixel
 quality.set({ governor: true });        // the governor on every device; by default phones and tablets run it, desktops do not

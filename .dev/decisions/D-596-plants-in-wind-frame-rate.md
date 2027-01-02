@@ -1,9 +1,11 @@
 # D-596: The plants in wind demo's lighter grove and its approved look
 
 Status: decided and built. The demo's three `chrome-real-gpu` pictures and the two preset-mode
-pictures are redrawn; the three `chromium-swiftshader` pictures of the demo were accepted from CI.
-The preset-mode compatibility test borrows the demo's compatibility picture and owes none of its
-own. Task: #977.
+pictures are redrawn. The first cut's five `chromium-swiftshader` pictures, the demo's three and the
+preset-mode test's WebGPU and WebGL2 pictures, were accepted from CI; the crown change came after
+that acceptance, so those five pictures are stale and owed to the next drawn run. The preset-mode
+compatibility variant shares the demo's compatibility picture. The new crowns await the owner's
+second look. Task: #977.
 
 Summary: The plants in wind demo reaches 60 fps at its default Low preset on a Mac's GPU by drawing
 fewer, simpler grass blades, a thinner ring of hill trees and undergrowth, and finer foliage levels
@@ -79,7 +81,8 @@ for the owner's second look. The grass is thinner, with bare moss patches, and t
 is flatter because bloom, ambient occlusion and sharpening are gone; the airy branches and gaps of
 the before crowns returned when the foliage levels went back toward the preset's own. Full-size Low
 and High before and after pictures are kept in the coordinator's pairs folder outside the
-repository; the before pictures are the pre-change build and the after pictures this cut.
+repository and were sent to the owner for the second look; the before pictures are the pre-change
+build and the after pictures this cut.
 
 ## Decision
 
@@ -90,9 +93,10 @@ repository; the before pictures are the pre-change build and the after pictures 
 - The finishing chain keeps local exposure and the vignette. Local exposure stays because without
   a full-screen exposure pass, compatibility mode's MSAA draw showed white speckle pixels over the
   canopy and grass.
-- The three demo `chrome-real-gpu` references and the two preset-mode references are redrawn; the
-  compatibility preset-mode test borrows the demo's compatibility picture, and only the demo's
-  three SwiftShader pictures were owed to CI and are accepted.
+- The three demo `chrome-real-gpu` references and the two preset-mode references are redrawn. The
+  five `chromium-swiftshader` pictures accepted for the first cut, the demo's three and the
+  preset-mode test's WebGPU and WebGL2 pictures, are stale since the crown change and owed to the
+  next drawn run; the preset-mode compatibility variant shares the demo's compatibility picture.
 
 ## Consequences
 
