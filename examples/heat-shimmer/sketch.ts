@@ -34,7 +34,14 @@ export default defineSketch<{ heat?: string }>(async (ctx) => {
 		target: [0, 1.6, -9],
 	});
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: [0, 1.6, -9], groundY: 0 });
+	// The camera orbits the square and stays above the paving: the floor keeps it from turning under.
+	const view = interact(ctx, camera, {
+		target: [0, 1.6, -9],
+		groundY: 0,
+		floor: () => 0,
+		maxPolarAngle: Math.PI * 0.49,
+		screenSpacePanning: false,
+	});
 
 	/** A checker of `cols` by `rows` tiles in two colors, once across a plane's texture coordinates. */
 	const checker = (cols: number, rows: number, dark: string, light: string) => {
@@ -77,18 +84,19 @@ export default defineSketch<{ heat?: string }>(async (ctx) => {
 	scene.createMesh({
 		mesh: geometry.plane({ width: 24, height: 6 }),
 		material: tiled(48, 12, '#4f7ca6', '#f2e6d2'),
-		position: [0, 3, -13],
+		position: [0, 3, -13.5],
 		receiveShadows: true,
 	});
 	const wall = solid('#efe0c6', 0.7);
 	const tile = solid('#b8563a', 0.6);
+	// Each house and its roof stand 5 mm above the paving, so no bottom face lies in its plane.
 	for (let k = -1; k <= 1; k++) {
-		part(wall, [k * 5, 1.4, -11.4], [4.2, 2.8, 2.6]);
-		part(tile, [k * 5, 2.95, -11.4], [4.8, 0.3, 3.2]);
+		part(wall, [k * 5, 1.405, -11.4], [4.2, 2.8, 2.6]);
+		part(tile, [k * 5, 2.955, -11.4], [4.8, 0.3, 3.2]);
 	}
 	// Red posts along the near edge of the hot air: uprights before it keep their straight edges.
 	const red = solid('#c23b2c', 0.5);
-	for (let k = -3; k <= 3; k++) part(red, [k * 2.2, 0.9, -4.6], [0.12, 1.8, 0.12]);
+	for (let k = -3; k <= 3; k++) part(red, [k * 2.2, 0.905, -4.6], [0.12, 1.8, 0.12]);
 
 	const shimmer = createHeatShimmer(ctx, camera, { air: AIR, start: 4, ripple: RIPPLE });
 	let on = new URL(import.meta.url).searchParams.get('shimmer') !== 'off';
