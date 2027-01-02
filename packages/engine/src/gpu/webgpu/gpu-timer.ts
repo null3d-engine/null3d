@@ -1,8 +1,9 @@
 // GPU time per frame and per pass from WebGPU timestamp queries. A timed frame's commands open with
 // a start mark, a compute pass of one invocation that does nothing, and each pass writes a timestamp
 // when it begins and when it ends. The frame's time is the span of those passes: the latest pass end
-// less the earliest pass begin. A tile GPU overlaps the passes, so a sum of their own times would
-// count the overlap again. The browser reports no period for its timestamps, so the step between
+// less the earliest pass begin. A tile GPU overlaps the passes, so each pass's figure is what it
+// adds to the frame: its end less the latest end of the passes before it, where it began while they
+// still ran. The browser reports no period for its timestamps, so the step between
 // them is their greatest common divisor. The timer copies a frame's timestamps out only once the GPU
 // has finished the frame, in a submit of their own: Firefox writes a frame's timestamps when the
 // frame's work completes, so a copy in the frame's own commands reads the values of an earlier
@@ -79,13 +80,13 @@ export function setSampleEvery(every: number): void {
 const FIRST_PASS = 2;
 /**
  * The span of the passes after those the timer times alone. They share one pair of timestamps, so
- * the seventh timed pass keeps its own time and the rest have a figure that no scope names.
+ * the last timed pass keeps its own time and the rest have a figure that no scope names.
  */
 const LATER_PASS = FIRST_PASS + 2 * GPU_TIMED_PASSES;
 const QUERIES = LATER_PASS + 2;
-/** resolveQuerySet writes only at offsets that are multiples of 256 bytes. */
-const RESOLVE_STRIDE = 256;
 const TIMESTAMP_BYTES = 8;
+/** resolveQuerySet writes only at offsets that are multiples of 256 bytes. */
+const RESOLVE_STRIDE = Math.ceil((QUERIES * TIMESTAMP_BYTES) / 256) * 256;
 /**
  * The GPU memory that a timer holds. Each slot has its timestamps in the query set, a stride of the
  * buffer they resolve into, and a readback buffer of the timestamps.
@@ -142,7 +143,8 @@ export class GpuTimer {
 	private readonly pending = new Uint8Array(SLOTS);
 	private readonly frames = new Uint32Array(SLOTS);
 	private readonly passCounts = new Uint32Array(SLOTS);
-	private readonly renderMasks = new Uint32Array(SLOTS);
+	/** Per slot, the render kind of each pass: one word for passes 0 to 31, then one for 32 to 63. */
+	private readonly renderMasks = new Uint32Array(SLOTS * 2);
 	/** Per slot, the label of each pass that the timer times alone. */
 	private readonly passLabels = new Uint32Array(SLOTS * GPU_TIMED_PASSES);
 	/** Per slot, the scope of each pass that the frame times one by one. */
@@ -163,6 +165,7 @@ export class GpuTimer {
 	private slot = -1;
 	private passes = 0;
 	private renderMask = 0;
+	private renderMaskHigh = 0;
 	/** The place in the frame of the first pass that this frame times alone. */
 	private firstTimed = 0;
 	/** How far along the frame the timed passes stand, from 0 to 1. */
@@ -251,6 +254,7 @@ export class GpuTimer {
 		this.slot = -1;
 		this.passes = 0;
 		this.renderMask = 0;
+		this.renderMaskHigh = 0;
 		if (!this.recorder.timesFrame(this.drawn++, sampleEvery)) return;
 		if (this.pending[this.next] !== 0) return;
 		this.slot = this.next;
@@ -282,7 +286,10 @@ export class GpuTimer {
 		if (pass < GPU_TIMED_PASSES) {
 			this.passLabels[this.slot * GPU_TIMED_PASSES + pass] = label;
 			this.scopes[this.slot * GPU_TIMED_PASSES + pass] = scope;
-			if (render) this.renderMask |= 1 << pass;
+			if (render) {
+				if (pass < 32) this.renderMask |= 1 << pass;
+				else this.renderMaskHigh |= 1 << (pass - 32);
+			}
 			return this.passWriteSets[this.slot]?.[pass];
 		}
 		const later = this.laterWrites[this.slot];
@@ -322,7 +329,8 @@ export class GpuTimer {
 		}
 		this.passCounts[slot] = this.passes - first;
 		this.firsts[slot] = first;
-		this.renderMasks[slot] = this.renderMask;
+		this.renderMasks[slot * 2] = this.renderMask;
+		this.renderMasks[slot * 2 + 1] = this.renderMaskHigh;
 		this.endedAt[slot] = this.now();
 	}
 
@@ -378,7 +386,7 @@ export class GpuTimer {
 		}
 		buffer.unmap();
 		// The frame's times count from the beginning of its first pass that the GPU timed, or from
-		// the later passes' span where the GPU timed none of the seven. Each timestamp is two 32-bit
+		// the later passes' span where the GPU timed none of the passes timed alone. Each timestamp is two 32-bit
 		// words, low word first. Differences from that beginning stay exact as numbers, where whole
 		// timestamps may not.
 		const timedEnd = FIRST_PASS + 2 * timed;
@@ -407,12 +415,12 @@ export class GpuTimer {
 		// The frame's time is the span of its passes: the latest pass end less the earliest pass
 		// begin. Passes may overlap on a tile GPU, so adding their own times would count the overlap
 		// again. A pass that the GPU left untimed, or timed out of order, stays out of the frame's
-		// parts and of its span, and the frame keeps the others. The passes after the seven share one
-		// span, which keeps their time out of the seventh pass's figure and keeps the frame's span
-		// whole.
+		// parts and of its span, and the frame keeps the others. The passes after those timed alone
+		// share one span, which keeps their time out of the last timed pass's figure and keeps the
+		// frame's span whole.
 		let earliest = marked ? markBegin : 0;
 		let latest = 0;
-		// A frame with more passes than the seven has the later passes' span right after them.
+		// A frame with more passes than those timed alone has the later passes' span right after them.
 		const spansEnd = later ? LATER_PASS + 2 : timedEnd;
 		for (let at = FIRST_PASS; at < spansEnd; at += 2) {
 			if (!ordered(times, at)) continue;
@@ -424,7 +432,11 @@ export class GpuTimer {
 			return;
 		const recorder = this.recorder;
 		recorder.begin(this.frames[slot] as number);
-		recorder.gpuPasses(passes, this.renderMasks[slot] as number);
+		recorder.gpuPasses(
+			passes,
+			this.renderMasks[slot * 2] as number,
+			this.renderMasks[slot * 2 + 1] as number,
+		);
 		recorder.gpuTick(commonStep(times, count));
 		const firstTimed = this.firsts[slot] as number;
 		recorder.gpuTime(0, marked && firstTimed === 0 ? -markEnd / NS_PER_MS : UNTIMED);
@@ -434,9 +446,10 @@ export class GpuTimer {
 			const end = times[at + 1] as number;
 			let time = (end - (times[at] as number)) / NS_PER_MS;
 			let known = ordered(times, at);
-			if (turns && known) {
+			if (known) {
 				// What the pass adds to the frame: from the latest end of the passes before it, where
-				// it began while they still ran.
+				// it began while they still ran. A tile GPU overlaps its passes, so their own spans
+				// can run into each other.
 				time = Math.max(0, end - Math.max(times[at] as number, passed)) / NS_PER_MS;
 				known = pass > 0 || firstTimed === 0;
 				passed = Math.max(passed, end);
@@ -445,7 +458,13 @@ export class GpuTimer {
 			recorder.gpuPassRole(pass, this.passLabels[slot * GPU_TIMED_PASSES + pass] as number);
 			recorder.gpuScope(pass, this.scopes[slot * GPU_TIMED_PASSES + pass] as number);
 		}
-		const laterMs = ((times[LATER_PASS + 1] as number) - (times[LATER_PASS] as number)) / NS_PER_MS;
+		// What the passes after those timed alone add to the frame: their span less the latest end of
+		// the timed passes, where it began while they still ran.
+		const laterMs =
+			Math.max(
+				0,
+				(times[LATER_PASS + 1] as number) - Math.max(times[LATER_PASS] as number, passed),
+			) / NS_PER_MS;
 		recorder.gpuLater(later && !turns && ordered(times, LATER_PASS) ? laterMs : UNTIMED);
 		recorder.commit(spanMs);
 	}

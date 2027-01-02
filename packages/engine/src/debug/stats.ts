@@ -1,17 +1,17 @@
 // Frame figures for the stats overlay and `debug.frameStats`: means per frame over windows of about
 // half a second of presented frames, read from the rings of the metrics buffer, and the memory
 // figures that the engine's threads publish in its header. Reading takes in only the records written
-// since the last read and allocates nothing, so a sketch may read every frame. The figures live in a
-// typed array, and the published object's properties read them, because a fraction stored in an
-// object property is a new heap object in some browsers.
+// since the last read. A window keeps one record for each GPU pass the first time it times that pass,
+// and allocates nothing else, so a sketch may read every frame. The figures live in a typed array,
+// and the published object's properties read them, because a fraction stored in an object property
+// is a new heap object in some browsers.
 
 import type { QualityPreset } from '../quality/presets';
 import { stepMs } from '../shared/gpu-clock';
-import { scopeName, scopePlace } from '../shared/gpu-scope';
+import { passStepName, scopePlace } from '../shared/gpu-scope';
 import { MEMORY_AREA_COUNT, MEMORY_AREA_VALUES } from '../shared/memory-area';
 import {
 	Counter,
-	GPU_TIMED_PASSES,
 	GpuCounter,
 	memoryAreaFigures,
 	memoryFigures,
@@ -51,7 +51,7 @@ export interface FrameStatsThread {
  * @category api/stats
  */
 export interface FrameStatsStep {
-	/** The step's name, such as `shadows` or `bloom 2`, or a sketch pass's own name. */
+	/** The step's name: what the pass draws for, such as `shadow cascade 0` or `opaque`, or a sketch pass's own name. */
 	readonly name: string;
 	/**
 	 * The step's GPU time per frame in milliseconds, over the frames the GPU timed that recorded
@@ -112,11 +112,16 @@ export interface FrameStats {
 	 */
 	readonly gpuStepMs: number | null;
 	/**
-	 * The GPU time per frame of each step of the frame that the GPU timed one by one, in the order
-	 * the frame runs them: the engine's own passes, by their step, and a sketch's pass by its place.
-	 * A tile GPU overlaps the passes, so the steps do not add up to `gpuMs`. The engine times one
-	 * frame in eleven and at most seven passes in it. The passes after them share one figure, named
-	 * `later passes`, which no scope names. Empty on WebGL2, which times the whole frame alone.
+	 * The GPU time per frame of each step of the frame that the GPU timed: the engine's own passes,
+	 * by their step, and a sketch's pass by its place. A step's mean is per frame where it ran.
+	 * `copies` comes first, then the passes the engine times one by one, in the order that the
+	 * window first timed each, then any `later passes`. Each figure is what its pass adds to the
+	 * frame, where a tile GPU overlaps the passes. The engine times one frame in eleven and each
+	 * pass of it one by one, up to sixty-four passes. The passes after them share one figure, named
+	 * `later passes`, which no scope names. A pass that the GPU left untimed stays out. A pass whose
+	 * added time was 0 in every frame stays out too. The steps hold no `between passes`, so they
+	 * leave out the gaps between passes and the start mark's own time, which `gpuMs` includes.
+	 * Empty on WebGL2, which times the whole frame alone.
 	 */
 	readonly gpuSteps: readonly FrameStatsStep[];
 	/** Mean draw calls per frame, over every pass. */
@@ -323,35 +328,31 @@ function drawnMean(sums: Float64Array, counter: number): number {
 const NO_STEPS: readonly FrameStatsStep[] = Object.freeze([]);
 
 /**
- * The GPU time per frame of each pass that the GPU records timed one by one, by its scope, over
- * the frames that timed the pass, then of the passes after them. A pass that the GPU left untimed
- * stays out of the list.
+ * The GPU time per frame of each pass that the GPU records timed one by one, named by the pass's
+ * role over the frames that timed the pass, then of the passes after the timed ones. A pass that
+ * the GPU left untimed stays out of the list.
  */
 function gpuStepsOf(gpu: RingSums): readonly FrameStatsStep[] {
 	const steps: FrameStatsStep[] = [];
-	const copies = gpu.phaseRecords[0] as number;
+	const copies = gpu.copiesRecords;
 	if (copies > 0)
 		steps.push({
 			name: 'copies',
-			ms: (gpu.phaseSums[0] as number) / copies,
+			ms: gpu.copiesSums / copies,
 			place: 0,
 		});
-	const passes = Math.min(gpu.last[GpuCounter.Passes] as number, GPU_TIMED_PASSES);
-	for (let pass = 0; pass < passes; pass++) {
-		const timed = gpu.phaseRecords[1 + pass] as number;
-		if (timed <= 0) continue;
-		const id = gpu.last[GpuCounter.Scope + pass] as number;
+	for (const step of gpu.gpuSteps) {
 		steps.push({
-			name: scopeName(id),
-			ms: (gpu.phaseSums[1 + pass] as number) / timed,
-			place: scopePlace(id),
+			name: passStepName(step.label, step.scope),
+			ms: step.ms / step.count,
+			place: scopePlace(step.scope),
 		});
 	}
-	// The passes after the seven share one span, which no scope names, so they keep a figure apart
-	// from the seventh pass's own.
+	// The passes after those timed one by one share one span, which no scope names, so they keep a
+	// figure apart from the timed passes' own. A window with a record that had them keeps them,
+	// whatever the newest record drew.
 	const later = gpu.laterRecords;
-	if ((gpu.last[GpuCounter.Passes] as number) > GPU_TIMED_PASSES && later > 0)
-		steps.push({ name: 'later passes', ms: gpu.laterSums / later, place: 0 });
+	if (later > 0) steps.push({ name: 'later passes', ms: gpu.laterSums / later, place: 0 });
 	return Object.freeze(steps);
 }
 
