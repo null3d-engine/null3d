@@ -356,7 +356,9 @@ The figures are 64-bit numbers, so a total above 4 GiB keeps its value.
 
 `gpuMs` and `gpuPassMs` need GPU timer queries. Some WebGPU devices offer timestamp queries. On WebGL2, most desktop browsers offer `EXT_disjoint_timer_query_webgl2` and most phones do not; there `gpuMs` covers the frame as a whole, and `gpuPassMs` is empty. Without timer queries both are null.
 
-`gpuMs` is the latest pass end less the earliest pass begin, not the sum of the passes' own times. A tile GPU overlaps the spans of its passes, so a sum counts the shared time more than once. A browser gives no period for its timestamps, so `gpuStepMs` finds the step between them as the greatest common divisor of the offsets that the timer reads back. It is null when they look exact.
+`gpuMs` is the latest pass end less the earliest pass begin. A tile GPU overlaps the spans of its passes. Each pass's figure in `gpuPassMs` is therefore what it adds to the frame: its end less the latest end of the passes before it. Where a pass began while those still ran, the figure starts at their latest end. The copies, the passes, any `later passes` and `between passes` cover `gpuMs` when the browser timed every pass. `between passes` holds the gaps between passes and the start mark's own time. A pass that the GPU left untimed is left out.
+
+A browser gives no period for its timestamps. So `gpuStepMs` finds the step between them as the greatest common divisor of the offsets that the timer reads back. It is null when they look exact.
 
 Start Chrome with `--enable-webgpu-developer-features --disable-dawn-features=timestamp_quantization` to turn off its timestamp rounding.
 
@@ -369,11 +371,13 @@ Start Chrome with `--enable-webgpu-developer-features --disable-dawn-features=ti
 | `shadow cascade 1`, `shadow tile 2`, `shadow hero` | A shadow pass, by what casts into it |
 | `opaque`, `transparent`, `final` | The camera's passes, by what they draw |
 | `bloom 0`, `ambient occlusion 2`, `depth of field 1` | A step of a post effect, by its place in the effect's chain |
-| `between passes` | The time from the end of one pass to the start of the next, in a frame of more than one pass where the browser times every pass |
+| `between passes` | The gaps between passes and the start mark's own time, in a frame of more than one pass where the browser times every pass |
+
+A pass's figure is the time it adds to the frame. A tile GPU can begin a pass while the passes before it still run. The figure starts at the latest end of the passes before it instead. The `later passes` figure is added after the timed passes in the same way. So the parts of a frame cover its time when the browser timed every pass.
 
 A pass whose role has a place among the passes of that role, such as a shadow cascade, prints it. A role without a place, such as `final`, prints only its name. A pass whose role is the same in each frame keeps its name where the number of passes before it changes.
 
-A pass that skips frames, such as a shadow map that is kept, has figures of the frames where it ran alone. To see what it adds to a frame, multiply its mean by `ms.count / stats.gpuMs.count`, the share of the timed frames where it ran. The timer times the first seven passes of a frame one by one, and gives the rest together as `later passes`.
+A pass that skips frames, such as a shadow map that is kept, has figures of the frames where it ran alone. To see what it adds to a frame, multiply its mean by `ms.count / stats.gpuMs.count`, the share of the timed frames where it ran. The timer times each pass of a frame one by one, up to sixty-four passes. Any passes after them share one figure, named `later passes`, which is what they add to the frame.
 
 These figures time the GPU's work only. Work that the browser does outside the passes shows in `gpuLatencyMs` and in the frame rates.
 

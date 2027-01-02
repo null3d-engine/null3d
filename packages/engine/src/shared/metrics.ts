@@ -92,12 +92,12 @@ export const COUNTER_NAMES = [
 export type CounterName = (typeof COUNTER_NAMES)[number];
 
 /**
- * Passes that a GPU record times one by one. A GPU record's phase slots hold the time before the
- * frame's first pass, which the copies recorded there take, then the time of each of these passes
- * in order. The passes after them share one figure of their own, which no scope names, so a pass
- * never reads as another step's time.
+ * Passes that a GPU record times one by one. A GPU record holds the time, the role and the scope
+ * of each of these passes, so a frame of this many passes or fewer has every pass timed and named.
+ * The passes after them share one figure of their own, which no scope names, so a pass never reads
+ * as another step's time.
  */
-export const GPU_TIMED_PASSES = PHASE_NAMES.length - 1;
+export const GPU_TIMED_PASSES = 64;
 
 /** A GPU record's time for a part of the frame that the browser gave no timestamps for. */
 export const UNTIMED = -1;
@@ -136,17 +136,26 @@ const INTERVAL = 3;
 const PHASES = 4;
 const COUNTERS = PHASES + PHASE_NAMES.length;
 /**
- * A GPU record's label of each pass that the timer times alone, in the order of the pass slots
- * after the copies. The label says what the pass draws for, so a frame's parts name a pass rather
- * than its position. The spare words of a record hold them.
+ * A GPU record's label of each pass that it times one by one, in the order of the timed passes. The
+ * label says what the pass draws for, so a frame's parts name a pass rather than its position.
  */
 const PASS_ROLES = COUNTERS + COUNTER_NAMES.length;
+/** A GPU record's scope of each pass that it times one by one, in the same order as its label. */
+const SCOPES = PASS_ROLES + GPU_TIMED_PASSES;
+/**
+ * A GPU record's time slots: 0 holds the copies before the frame's first pass, then one slot for
+ * each pass that it times one by one.
+ */
+const SLOT_TIMES = SCOPES + GPU_TIMED_PASSES;
 /**
  * The word of a GPU record that holds the time of the passes after those it times one by one. They
  * share one figure, so no scope claims another pass's time.
  */
-const LATER = PASS_ROLES + GPU_TIMED_PASSES;
-const RECORD_WORDS = LATER + 1;
+const LATER = SLOT_TIMES + GPU_TIMED_PASSES + 1;
+/** Words in a record of the GPU ring, which alone holds the pass slots. */
+const GPU_RECORD_WORDS = LATER + 1;
+/** Words in a record of every other ring: the CPU phases and the counters. */
+const BASE_RECORD_WORDS = COUNTERS + COUNTER_NAMES.length;
 
 // Int32 words of the header, then one written count per ring.
 const CAPACITY = 0;
@@ -262,8 +271,27 @@ const GPU_EVERY = GPU_TIMES + 1;
 const HEADER_WORDS = GPU_TIMES + 2;
 const WRITTEN = HEADER_WORDS;
 
-function recordsStart(rings: number): number {
-	return Math.ceil((HEADER_WORDS + rings) / RECORD_WORDS) * RECORD_WORDS;
+/** The words in one record of each ring: the GPU ring's hold the pass slots, the others do not. */
+function recordWords(ring: number): number {
+	return ring === Role.Gpu ? GPU_RECORD_WORDS : BASE_RECORD_WORDS;
+}
+
+/** The first word of each ring, and the words in one record of it. */
+function ringLayout(
+	rings: number,
+	capacity: number,
+): { readonly starts: Int32Array; readonly strides: Int32Array; readonly words: number } {
+	const starts = new Int32Array(rings);
+	const strides = new Int32Array(rings);
+	// The rings begin after the header and the written counts, on a whole number of float pairs.
+	let at = Math.ceil((HEADER_WORDS + rings) / 2) * 2;
+	for (let ring = 0; ring < rings; ring++) {
+		const stride = recordWords(ring);
+		starts[ring] = at;
+		strides[ring] = stride;
+		at += capacity * stride;
+	}
+	return { starts, strides, words: at };
 }
 
 /** A metrics buffer with rings for the sketch, render and GPU roles and each job worker. */
@@ -273,7 +301,7 @@ export function createMetricsBuffer(
 	capacity = RING_RECORDS,
 ): ArrayBufferLike {
 	const rings = Role.Job + jobWorkers;
-	const bytes = (recordsStart(rings) + rings * capacity * RECORD_WORDS) * 4;
+	const bytes = ringLayout(rings, capacity).words * 4;
 	const buffer = shared ? new SharedArrayBuffer(bytes) : new ArrayBuffer(bytes);
 	const header = new Int32Array(buffer, 0, HEADER_WORDS);
 	header[CAPACITY] = capacity;
@@ -288,6 +316,9 @@ class MetricsViews {
 	readonly floats: Float32Array;
 	readonly capacity: number;
 	readonly rings: number;
+	/** The first word of each ring and the words in one record of it. */
+	readonly starts: Int32Array;
+	readonly strides: Int32Array;
 
 	constructor(buffer: ArrayBufferLike) {
 		this.header = new Int32Array(buffer);
@@ -296,12 +327,15 @@ class MetricsViews {
 		this.floats = new Float32Array(buffer);
 		this.capacity = this.header[CAPACITY] as number;
 		this.rings = this.header[RINGS] as number;
+		const layout = ringLayout(this.rings, this.capacity);
+		this.starts = layout.starts;
+		this.strides = layout.strides;
 	}
 
 	/** First word of the record with this sequence number in a ring. */
 	record(ring: number, sequence: number): number {
 		return (
-			recordsStart(this.rings) + (ring * this.capacity + (sequence % this.capacity)) * RECORD_WORDS
+			(this.starts[ring] as number) + (sequence % this.capacity) * (this.strides[ring] as number)
 		);
 	}
 
@@ -507,7 +541,7 @@ export class FrameRecorder {
 		const at = this.views.record(this.ring, this.sequence);
 		Atomics.store(words, at + SEQUENCE, 0);
 		words[at + FRAME] = frame;
-		floats.fill(0, at + BUSY, at + RECORD_WORDS);
+		floats.fill(0, at + BUSY, at + (this.views.strides[this.ring] as number));
 		this.at = at;
 	}
 
@@ -535,11 +569,15 @@ export class FrameRecorder {
 		this.views.words[this.at + COUNTERS + counter] = value;
 	}
 
-	/** A GPU record's pass count, and which of its passes are render passes, one bit each. */
-	gpuPasses(passes: number, renderPasses: number): void {
+	/**
+	 * A GPU record's pass count, and which of its passes are render passes: one bit each, in two
+	 * words for passes 0 to 31 and 32 to 63.
+	 */
+	gpuPasses(passes: number, renderPasses: number, renderPassesHigh = 0): void {
 		const { words } = this.views;
 		words[this.at + COUNTERS + GpuCounter.Passes] = passes;
 		words[this.at + COUNTERS + GpuCounter.RenderPasses] = renderPasses;
+		words[this.at + COUNTERS + GpuCounter.RenderPassesHigh] = renderPassesHigh;
 	}
 
 	/** A GPU record's step between its frame's timestamps, in nanoseconds, or 0 when it has none. */
@@ -549,7 +587,7 @@ export class FrameRecorder {
 
 	/** A GPU record's time in one slot: 0 for the copies before the first pass, then one per pass. */
 	gpuTime(slot: number, ms: number): void {
-		this.views.floats[this.at + PHASES + slot] = ms;
+		this.views.floats[this.at + SLOT_TIMES + slot] = ms;
 	}
 
 	/** A GPU record's time of the passes after those that it times one by one, or `UNTIMED`. */
@@ -567,7 +605,7 @@ export class FrameRecorder {
 	 * records, or 0 where no scope names it.
 	 */
 	gpuScope(pass: number, id: number): void {
-		this.views.words[this.at + COUNTERS + GpuCounter.Scope + pass] = id;
+		this.views.words[this.at + SCOPES + pass] = id;
 	}
 
 	/** Time since the previous presented frame, recorded by the thread that presents. */
@@ -744,8 +782,15 @@ export interface RingRecords {
 	intervals: number[];
 	phases: number[][];
 	counters: number[][];
-	/** Each GPU record's pass labels, in the order of its pass slots after the copies. */
+	/**
+	 * Each GPU record's time of the copies before its first pass (slot 0) and of each pass that it
+	 * timed one by one (slot 1 onward, in the pass's order).
+	 */
+	gpuTimes: number[][];
+	/** Each GPU record's label of each pass that it timed one by one, in the same order. */
 	passRoles: number[][];
+	/** Each GPU record's scope of each pass that it timed one by one, in the same order. */
+	scopes: number[][];
 	/** Each GPU record's time of the passes after those it timed one by one, or `UNTIMED`. */
 	later: number[];
 }
@@ -757,7 +802,9 @@ function emptyRecords(): RingRecords {
 		intervals: [],
 		phases: PHASE_NAMES.map(() => []),
 		counters: COUNTER_NAMES.map(() => []),
+		gpuTimes: Array.from({ length: GPU_TIMED_PASSES + 1 }, () => []),
 		passRoles: Array.from({ length: GPU_TIMED_PASSES }, () => []),
+		scopes: Array.from({ length: GPU_TIMED_PASSES }, () => []),
 		later: [],
 	};
 }
@@ -938,8 +985,12 @@ export class MetricsReader {
 					out.phases[p]?.push(floats[at + PHASES + p] as number);
 				for (let c = 0; c < COUNTER_NAMES.length; c++)
 					out.counters[c]?.push(words[at + COUNTERS + c] as number);
-				for (let p = 0; p < GPU_TIMED_PASSES; p++)
+				for (let p = 0; p <= GPU_TIMED_PASSES; p++)
+					out.gpuTimes[p]?.push(floats[at + SLOT_TIMES + p] as number);
+				for (let p = 0; p < GPU_TIMED_PASSES; p++) {
 					out.passRoles[p]?.push(words[at + PASS_ROLES + p] as number);
+					out.scopes[p]?.push(words[at + SCOPES + p] as number);
+				}
 				out.later.push(floats[at + LATER] as number);
 				if (!this.views.holds(at, sequence)) {
 					dropLast(out);
@@ -1016,6 +1067,18 @@ export class RefreshRate {
 	}
 }
 
+/** One step of a frame's GPU work that a window timed: the passes of one role and scope, summed. */
+export interface GpuStepSum {
+	/** The pass's role label, or 0 where the pass names no role. */
+	label: number;
+	/** The pass's scope, which names its step and, for a view's pass, its place. */
+	scope: number;
+	/** The time of the passes of the window that carried this step, in ms in all. */
+	ms: number;
+	/** The count of those passes. */
+	count: number;
+}
+
 /**
  * Sums the records that one ring receives, for code that judges the frames during play, such as
  * the quality governor. `add` takes in the records written since its last call, and `clear` starts
@@ -1034,16 +1097,16 @@ export class RingSums {
 	 * are 0 until one such record comes.
 	 */
 	readonly last = new Float64Array(COUNTER_NAMES.length);
+	/** The records of the window that gave the copies before the first pass a time above 0. */
+	copiesRecords = 0;
+	/** The window's sum of the copies' time over those records, in ms. */
+	copiesSums = 0;
 	/**
-	 * The records of the window whose phase slot held a time above 0, by phase index. A pass that a
-	 * GPU record did not time adds nothing to its phase's mean.
+	 * The window's steps of the GPU work, one for each pass role and scope that a record timed,
+	 * in the order that the window first timed each. A pass that skips frames keeps one step, whose
+	 * mean counts the frames where it ran.
 	 */
-	readonly phaseRecords = new Float64Array(PHASE_NAMES.length);
-	/**
-	 * The window's sums of the phase slots that held a time above 0, by phase index. The sums leave
-	 * out a slot's untimed figure, so a pass that some records did not time still reads its mean.
-	 */
-	readonly phaseSums = new Float64Array(PHASE_NAMES.length);
+	readonly gpuSteps: GpuStepSum[] = [];
 	/** The records of the window that timed the passes after those timed one by one. */
 	laterRecords = 0;
 	/** The window's sum of the later passes' figure over those records. */
@@ -1070,7 +1133,8 @@ export class RingSums {
 	 * Sums `ring`'s records from those written after this call. With `detail`, the sums also hold
 	 * each phase and each counter. With `stepCounter`, `commonStep` keeps the greatest common
 	 * divisor of those counter values, for a figure that the records measure as a step. With
-	 * `keep`, `last` and `phaseRecords` keep the newest record's counters and each phase's count.
+	 * `keep`, `last` keeps the newest record's counters, and the GPU time slots and steps keep the
+	 * passes of the window with their roles and scopes.
 	 * A record whose interval reaches `spanMs` counts in `spans` instead of the sums, apart from the
 	 * longest busy time.
 	 */
@@ -1119,12 +1183,34 @@ export class RingSums {
 			if (keep) {
 				for (let c = 0; c < COUNTER_NAMES.length; c++)
 					this.last[c] = words[at + COUNTERS + c] as number;
-				for (let p = 0; p < PHASE_NAMES.length; p++) {
-					const ms = floats[at + PHASES + p] as number;
-					if (ms > 0) {
-						this.phaseRecords[p] = (this.phaseRecords[p] as number) + 1;
-						this.phaseSums[p] = (this.phaseSums[p] as number) + ms;
+				const passes = Math.min(
+					words[at + COUNTERS + GpuCounter.Passes] as number,
+					GPU_TIMED_PASSES,
+				);
+				const copies = floats[at + SLOT_TIMES] as number;
+				if (copies > 0) {
+					this.copiesRecords++;
+					this.copiesSums += copies;
+				}
+				for (let p = 0; p < passes; p++) {
+					const ms = floats[at + SLOT_TIMES + 1 + p] as number;
+					if (!(ms > 0)) continue;
+					const label = words[at + PASS_ROLES + p] as number;
+					const scope = words[at + SCOPES + p] as number;
+					let sum: GpuStepSum | undefined;
+					for (let k = 0; k < this.gpuSteps.length; k++) {
+						const each = this.gpuSteps[k] as GpuStepSum;
+						if (each.label === label && each.scope === scope) {
+							sum = each;
+							break;
+						}
 					}
+					if (!sum) {
+						sum = { label, scope, ms: 0, count: 0 };
+						this.gpuSteps.push(sum);
+					}
+					sum.ms += ms;
+					sum.count++;
 				}
 				const later = floats[at + LATER] as number;
 				if (later > 0) {
@@ -1151,8 +1237,9 @@ export class RingSums {
 	/** Starts a new window: the sums and the step go back to zero, and the place in the ring stays. */
 	clear(): void {
 		this.sums.fill(0);
-		this.phaseRecords.fill(0);
-		this.phaseSums.fill(0);
+		this.copiesRecords = 0;
+		this.copiesSums = 0;
+		this.gpuSteps.length = 0;
 		this.last.fill(0);
 		this.laterRecords = 0;
 		this.laterSums = 0;
@@ -1210,7 +1297,9 @@ function dropLast(records: RingRecords): void {
 	records.intervals.pop();
 	for (const values of records.phases) values.pop();
 	for (const values of records.counters) values.pop();
+	for (const values of records.gpuTimes) values.pop();
 	for (const values of records.passRoles) values.pop();
+	for (const values of records.scopes) values.pop();
 	records.later.pop();
 }
 

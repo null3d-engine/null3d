@@ -576,11 +576,14 @@ describe('gpuPassStats', () => {
 		const gpu = new FrameRecorder(buffer, Role.Gpu);
 		frames.forEach(({ copies, passes, render, frameMs, roles, later }, index) => {
 			gpu.begin(index + 1);
-			let renderPasses = 0;
+			let renderLow = 0;
+			let renderHigh = 0;
 			render.forEach((isRender, pass) => {
-				if (isRender) renderPasses |= 1 << pass;
+				if (!isRender) return;
+				if (pass < 32) renderLow |= 1 << pass;
+				else renderHigh |= 1 << (pass - 32);
 			});
-			gpu.gpuPasses(passes.length, renderPasses);
+			gpu.gpuPasses(passes.length, renderLow, renderHigh);
 			gpu.gpuTime(0, copies);
 			passes.slice(0, GPU_TIMED_PASSES).forEach((ms, pass) => {
 				gpu.gpuTime(1 + pass, ms);
@@ -748,22 +751,39 @@ describe('gpuPassStats', () => {
 		expect(gpuPassStats(gpuRecords([]))).toBeNull();
 	});
 
-	it('keeps the passes after the seventh apart from the seventh', () => {
-		const own = [0.5, 1, 1.5, 2, 2.5, 3, 4];
+	it('keeps the render kind of each pass past the 32nd in a second mask word', () => {
+		const passes = Array.from({ length: 40 }, () => 0.5);
+		const render = passes.map((_, pass) => pass === 33 || pass === 35);
+		const parts = gpuPassStats(gpuRecords([{ copies: 0.1, passes, render, frameMs: 20.1 }]));
+		const names = (parts ?? [])
+			.filter((part) => part.name !== 'copies' && part.name !== 'between passes')
+			.map((part) => part.name);
+		expect(names[0]).toBe('compute 1');
+		expect(names[32]).toBe('compute 33');
+		expect(names[33]).toBe('render 1');
+		expect(names[34]).toBe('compute 34');
+		expect(names[35]).toBe('render 2');
+		expect(names[39]).toBe('compute 38');
+	});
+
+	it('keeps the passes after those timed one by one apart from the last timed pass', () => {
+		const own = Array.from({ length: GPU_TIMED_PASSES }, (_, pass) => (pass + 1) * 0.5);
+		const ownMs = own.reduce((sum, ms) => sum + ms, 0);
+		const frameMs = 0.25 + ownMs + 11;
 		const parts = gpuPassStats(
 			gpuRecords([
 				{
 					copies: 0.25,
 					passes: [...own, 5, 6],
-					render: Array.from({ length: 9 }, () => true),
-					frameMs: 30,
+					render: Array.from({ length: own.length + 2 }, () => true),
+					frameMs,
 					later: 11,
 				},
 			]),
 		);
 		const byName = new Map(parts?.map((part) => [part.name, part.ms.median]));
-		// The seventh pass reports only its own time, and the two after it share one figure.
-		expect(byName.get('render 7')).toBe(4);
+		// The last timed pass reports only its own time, and the two after it share one figure.
+		expect(byName.get(`render ${GPU_TIMED_PASSES}`)).toBe(own[own.length - 1] as number);
 		expect(byName.get('later passes')).toBe(11);
 		expect(parts?.map((part) => part.name)).toEqual([
 			'copies',
@@ -772,8 +792,30 @@ describe('gpuPassStats', () => {
 			'between passes',
 		]);
 		// The parts still cover the frame: the gap between them is what is left.
-		const ownMs = own.reduce((sum, ms) => sum + ms, 0);
-		expect(byName.get('between passes')).toBeCloseTo(30 - (0.25 + ownMs + 11), 9);
+		expect(byName.get('between passes')).toBeCloseTo(0, 9);
+	});
+
+	it('times every pass of a frame with up to the limit, each with its own name and time', () => {
+		const passes = Array.from({ length: GPU_TIMED_PASSES }, (_, pass) => pass + 0.25);
+		const roles = passes.map((_, pass) => label('shadow cascade', pass));
+		const parts = gpuPassStats(
+			gpuRecords([
+				{
+					copies: 0.1,
+					passes,
+					render: passes.map(() => true),
+					roles,
+					frameMs: 0.1 + passes.reduce((sum, ms) => sum + ms, 0),
+				},
+			]),
+		);
+		const named =
+			parts?.filter((part) => part.name !== 'copies' && part.name !== 'between passes') ?? [];
+		expect(named.length).toBe(GPU_TIMED_PASSES);
+		named.forEach((part, pass) => {
+			expect(part.name).toBe(`shadow cascade ${pass}`);
+			expect(part.ms.median).toBeCloseTo(passes[pass] as number, 9);
+		});
 	});
 });
 
