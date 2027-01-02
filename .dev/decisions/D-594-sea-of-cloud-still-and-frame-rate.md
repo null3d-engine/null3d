@@ -201,7 +201,7 @@ repository and the references come from that build.
 - `crates/null3d-render/src/cloud_history.rs` gains a case; the core wasm stays within its budget
   (582,255 bytes of Brotli against 582,656).
 - [D-586](D-586-stored-clouds.md) now describes the store without the shares, with one near read.
-- Not measured: the production build's frame rate on this Mac; WebGL2's frame rate on a desktop; the
+- Not measured: the production build's frame rate on this computer; WebGL2's frame rate on a desktop; the
   SwiftShader pictures.
 
 ## Owner ruling

@@ -20,7 +20,7 @@ still shows the grove's structure?
 
 ## Rule
 
-- The default Low preset holds 60 fps on this Mac (M3 Max, 1512x860 at DPR 2), measured when other
+- The default Low preset holds 60 fps on this computer (M3 Max, 1512x860 at DPR 2), measured when other
   helpers are not building.
 - The demo keeps what it teaches: trees of the kinds and places, the undergrowth, the clover-like
   meadow grass and the single wind field that bends them all, with the plant materials unchanged.
@@ -96,7 +96,7 @@ repository; the before pictures are the pre-change build and the after pictures 
 
 ## Consequences
 
-- The demo holds 60 fps at Low on this Mac; the first cut's finer thinning and coarser level do not
+- The demo holds 60 fps at Low on this computer; the first cut's finer thinning and coarser level do not
   return.
 - The grass docs picture `docs/images/api/grass/grass-grove.webp` is redrawn at High.
 - The gallery clip needs re-recording.

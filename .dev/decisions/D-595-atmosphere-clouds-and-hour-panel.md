@@ -32,7 +32,7 @@ steers it?
 
 ## Data
 
-On this Mac (M3 Max, 1512x860 at DPR 2, Chrome for Testing 156). The machine was shared with other
+On this computer (M3 Max, 1512x860 at DPR 2, Chrome for Testing 156). The machine was shared with other
 helpers; readings list the load when it could be noted.
 
 ### The look options at High
