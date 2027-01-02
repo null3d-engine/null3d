@@ -449,7 +449,7 @@ impl Transparent {
         draws_group: u32,
         records_at: u32,
         meshes: &MeshBuffers,
-        groups: impl Fn(&mut DrawList) -> Result<(), RecordError>,
+        groups: &dyn Fn(&mut DrawList) -> Result<(), RecordError>,
         hidden: &dyn Fn(u32) -> bool,
         (particles, frame_at): (&ParticlePass, u32),
         vertex_draws: &VertexDrawTable,

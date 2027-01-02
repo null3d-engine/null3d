@@ -457,7 +457,8 @@ impl CellCulling {
             }
         }
         for (_, batch) in input.batches.iter() {
-            if batch.is_dynamic() || batch.frame() != input.frame {
+            let drawn = !input.batches.in_overlay(batch);
+            if !drawn || batch.is_dynamic() || batch.frame() != input.frame {
                 continue;
             }
             if batch.cell_changes().count > 0 {
@@ -517,7 +518,10 @@ impl CellCulling {
             self.bounds.add(cells[s], &spheres, s);
             self.copy_sphere(position, &spheres, s);
         }
-        for (_, batch) in input.batches.iter().filter(|(_, b)| !b.is_dynamic()) {
+        for (_, batch) in input.batches.iter() {
+            if batch.is_dynamic() || input.batches.in_overlay(batch) {
+                continue;
+            }
             let rows = batch.world(parity).spheres();
             let active = batch.frame_active_count(parity) as usize;
             for (row, &cell) in batch.cells()[..active].iter().enumerate() {

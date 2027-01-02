@@ -40,8 +40,8 @@ use crate::cells::{CellCulling, CellMask, CellOrder, MOVING};
 use crate::data_texture::{self, DataTexture, TextureRows, write_row_values};
 use crate::debug_view::DebugView;
 use crate::frame::{
-    BatchBucketKeys, FrameInput, HIDDEN, KeyCounts, REBUILD_BYTES_PER_SOURCE, RecordError,
-    RowMirror, SceneSettings, UPLOAD_BLOCK, UploadArena, batch_row_mirror, bucket_of,
+    BatchBucketKeys, FrameInput, HIDDEN, KeyCounts, OverlayUploads, REBUILD_BYTES_PER_SOURCE,
+    RecordError, RowMirror, SceneSettings, UPLOAD_BLOCK, UploadArena, batch_row_mirror, bucket_of,
     collect_bucket_keys, drawn_rows, floats_as_bytes, grown_size, joined_rows, mark_mirrored,
     words_as_bytes, write_lent,
 };
@@ -793,6 +793,9 @@ pub(super) struct Layout {
     /// The batches whose rows took another place at the last rebuild, or are new: their places in
     /// [`Layout::batch_bases`]. The GPU holds the matrices of every other batch.
     placed: Vec<u32>,
+    /// The ids of the batches that the overlays drew at the last rebuild. Their world matrices stay
+    /// off the GPU, so a batch that returns to the scene uploads whole.
+    overlaid: Vec<u32>,
     /// True when the GPU lacks the matrices of every row.
     matrices_missing: bool,
     /// The batches and their first sources before the last rebuild, in slot order.
@@ -1528,7 +1531,10 @@ impl Layout {
             // Both lists follow the batches' slots, so one walk pairs them.
             let slot = |raw: u32| Handle::from_raw(raw).slot();
             while last.next_if(|(old, _)| slot(*old) < id.slot()).is_some() {}
-            if owns_sources && last.next_if_eq(&&(id.raw(), sources)).is_none() {
+            if owns_sources
+                && (last.next_if_eq(&&(id.raw(), sources)).is_none()
+                    || self.overlaid.contains(&id.raw()))
+            {
                 self.placed.push(index as u32);
             }
             self.batch_bases.push((id.raw(), sources));
@@ -1539,6 +1545,11 @@ impl Layout {
         }
         if sources > limit {
             return Err(RecordError::TooManySources { limit });
+        }
+        if owns_sources {
+            self.overlaid.clear();
+            let overlaid = batches.iter().filter(|(_, b)| batches.in_overlay(b));
+            self.overlaid.extend(overlaid.map(|(id, _)| id.raw()));
         }
         self.sources = sources;
         // The tables below grow with plain pushes, which cannot report a refused request. They keep
@@ -1646,6 +1657,10 @@ impl Layout {
         };
         let world = scene.world(parity);
         let any_key = |slot: usize| {
+            // An object on an overlay's layer draws in the overlays alone (see [`crate::overlay`]).
+            if scene.in_overlay(slot) {
+                return None;
+            }
             let object = scene.flags()[slot];
             let own = scene.materials()[slot];
             let material = if drawn.overrides() {
@@ -1707,6 +1722,9 @@ impl Layout {
         // outlines. Sprites sized in pixels of the screen have no bounds in the world, so culling
         // keeps them; sprites cast no shadows.
         let batch_keys = |batch: &InstanceBatch| -> Option<BatchBucketKeys> {
+            if batches.in_overlay(batch) {
+                return None;
+            }
             let bits = batch.shadows();
             match drawn {
                 Drawn::Casters if bits & flags::CAST_SHADOWS == 0 => return None,
@@ -3178,6 +3196,12 @@ impl Layout {
                 new_ranges |= note_row_ranges(batch.changed_ranges(), base, ranges, held, changes);
             }
             let now = batch.frame_active_count(parity);
+            // A batch in no bucket, as one on an overlay's layer, holds hidden entries whatever its
+            // rows do. So a menu's list that changes its length writes nothing of the scene's.
+            if bucket == HIDDEN && mirror_bucket == HIDDEN {
+                self.batch_rows[index].active = now;
+                continue;
+            }
             let moved = batch.cell_changes();
             let mut rows = (now != was).then(|| (was.min(now), was.max(now)));
             if moved.count > 0 {
@@ -3219,6 +3243,7 @@ impl Layout {
     pub(super) fn upload_row_values(
         &self,
         list: &mut DrawList,
+        over: &mut OverlayUploads,
         input: &FrameInput<'_>,
         parity: usize,
         everything: bool,
@@ -3228,7 +3253,12 @@ impl Layout {
         }
         let mut upload = |base: u32, batch: &InstanceBatch, start: u32, count: u32| {
             let values = batch.world(parity).row_values();
-            write_row_values(list, ids::ROW_VALUES, base, values, start, count)
+            let first = list.len();
+            write_row_values(list, ids::ROW_VALUES, base, values, start, count)?;
+            if input.batches.in_overlay(batch) {
+                over.mark(first..list.len());
+            }
+            Ok::<(), RecordError>(())
         };
         let batches = input.batches.iter().zip(&self.batch_bases);
         if everything || input.snapshot.overflowed() {
@@ -3301,7 +3331,7 @@ impl Layout {
             upload(0, scene, 0, input.scene.slots().high_water())?;
             for (index, (_, batch)) in input.batches.iter().enumerate() {
                 let new = left.next_if_eq(&&(index as u32)).is_some();
-                if new || every_row {
+                if (new || every_row) && !input.batches.in_overlay(batch) {
                     let active = batch.frame_active_count(parity);
                     let base = self.batch_bases[index].1;
                     upload(base, batch.world(parity).matrices(), 0, active)?;
@@ -3350,6 +3380,9 @@ impl Layout {
             let Ok(batch) = input.batches.get(Handle::from_raw(range.target)) else {
                 continue;
             };
+            if input.batches.in_overlay(batch) {
+                continue;
+            }
             upload(
                 base,
                 batch.world(parity).matrices(),

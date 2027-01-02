@@ -153,6 +153,8 @@ pub enum PassRole {
     StillCascade = 67,
     /// The capsule shadows over the camera's ambient occlusion.
     Capsule = 68,
+    /// The overlays' objects over the finished picture, on the canvas.
+    Overlays = 69,
 }
 
 impl PassRole {
@@ -233,6 +235,7 @@ impl PassRole {
             Self::SunReach => "shadow reach",
             Self::StillCascade => "still cascade",
             Self::Capsule => "capsule shadows",
+            Self::Overlays => "overlays",
         }
     }
 
@@ -342,6 +345,7 @@ impl PassRole {
         Self::SunReach,
         Self::StillCascade,
         Self::Capsule,
+        Self::Overlays,
     ];
 }
 

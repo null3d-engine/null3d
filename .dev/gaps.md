@@ -23,6 +23,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Command line tool: `docs`, `port`, `skills` and `doctor` commands; behavior tests in `test`. docs/cli/null3d.md. No workaround.
 - Feature draws in a scene pass or a reflection pass. docs/api/feature-draws.md. Naming one throws E1223.
 - Add-on effects after the tone curve, or in a scene or reflection pass; effect reads of normals, motion vectors, history and the shadow atlas. docs/api/feature-effects.md, docs/api/features.md. Other frame points throw E1223.
+- Overlays draw no lit materials, lines, particles, posed meshes or text layout, and test no depth. docs/api/overlays.md. Use unlit materials, and give lower render orders to what lies behind. On WebGL2, a batch made with `dynamic: true` uploads all its rows in each frame, also when none changed: leave the option out for a menu.
 - Transparent instance draws for add-ons. docs/api/feature-instances.md.
 - The first picture after a canvas resize differs a little from the ones after it on WebGPU and WebGL2 (by under one level of 255 on average), with motion blur on or off. No docs page. The cause is not known, and the next pictures are right.
 - Motion blur takes one unit as one meter when it looks for jumps. In a scene built in centimeters, a weapon at the camera's eye can streak for a frame, and a quick start of the camera can draw a sharp frame. docs/api/post.md. Build the scene in meters.

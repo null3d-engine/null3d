@@ -60,6 +60,7 @@ export interface CompiledMaterial<Uniforms extends Readonly<Record<string, Unifo
 	readonly meshless?: boolean;
 	readonly objectIds: boolean;
 	readonly permutations?: number;
+	readonly readsTime: boolean;
 	readonly sceneDepth: boolean;
 	readonly shapesDepth: boolean;
 	readonly textures: readonly CompiledTexture<Textures>[];

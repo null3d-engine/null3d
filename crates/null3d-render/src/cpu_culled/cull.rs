@@ -615,6 +615,61 @@ impl Culling {
         Ok(())
     }
 
+    /// Makes an output for each of `views` overlays, with room for the rows and draws of `layout`.
+    pub(super) fn reserve_overlays(
+        &mut self,
+        layout: &SortedLayout,
+        views: usize,
+    ) -> Result<(), TryReserveError> {
+        self.add_views(views)?;
+        for view in &mut self.views {
+            layout.reserve_view(&mut view.sorted)?;
+        }
+        Ok(())
+    }
+
+    /// Makes each view write its index list again, after its layout changed.
+    pub(super) fn forget_lists(&mut self) {
+        for view in &mut self.views {
+            view.listed.forget();
+        }
+    }
+
+    /// Lists each overlay's rows of `layout` for the frame, in the order that they draw.
+    /// `frames` gives each overlay's values, or `None` for one that the frame does not draw.
+    /// The overlays draw no other rows.
+    pub(super) fn sort_overlays(
+        &mut self,
+        input: &FrameInput<'_>,
+        layout: &SortedLayout,
+        frames: &[Option<ViewFrame>],
+    ) -> Result<(), TryReserveError> {
+        let (parity, scene, batches) = (input.parity(), input.scene, input.batches);
+        for (view, frame) in self.views.iter_mut().zip(frames) {
+            view.frame = *frame;
+            let Some(frame) = frame else {
+                continue;
+            };
+            view.offsets.update(scene, &frame.camera);
+            let entries = &mut view.sorted_entries[parity];
+            entries.clear();
+            renew_room(entries, layout.rows() as usize)?;
+            layout.sort(
+                input.jobs,
+                Some(frame),
+                None,
+                scene,
+                batches,
+                parity,
+                &mut view.sorted,
+            );
+            for &item in view.sorted.items() {
+                entries.push(layout.row(item, batches).entry);
+            }
+        }
+        Ok(())
+    }
+
     /// Makes room for the layout's runs, in `space` for the culling of one view, and an output for
     /// each of `views`. Each view writes its index list again, into textures that may be new. A
     /// view's own lists get their room as it culls: a view that never draws takes none, and the
@@ -635,9 +690,7 @@ impl Culling {
             space.try_reserve(room.rows, room.runs, room.by_row, room.buckets)?;
         }
         self.add_views(views)?;
-        for view in &mut self.views {
-            view.listed.forget();
-        }
+        self.forget_lists();
         Ok(())
     }
 

@@ -97,6 +97,8 @@ fn masked_custom() -> Shading {
         caster: true,
         object_ids: false,
         shapes_depth: false,
+        unlit: false,
+        reads_clock: true,
     })
 }
 
@@ -411,6 +413,8 @@ fn opaque_custom(template: u32, whole_shader: bool) -> Shading {
         caster: false,
         object_ids: false,
         shapes_depth: false,
+        unlit: false,
+        reads_clock: true,
     })
 }
 

@@ -133,6 +133,7 @@ pub mod occlusion;
 pub mod offset_alloc;
 pub mod outline;
 pub mod output;
+pub mod overlay;
 pub mod parallel_record;
 pub mod particles;
 pub mod patches;

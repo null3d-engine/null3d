@@ -107,6 +107,7 @@ import {
 } from './lighting-roles';
 import type { LineBatch, LineChecks, LineMode, LineOptions, LineValues } from './lines';
 import type { CoreMemory, ViewHolder } from './memory';
+import { checkOverlayOptions, Overlay, OverlayCheck, type OverlayOptions } from './overlay';
 import type { ParticleBuffer, ParticleBufferOptions } from './particles';
 import { type PickHit, ScenePicks } from './picks';
 import {
@@ -3571,6 +3572,23 @@ export class InstanceBatch implements ViewHolder {
 	}
 
 	/**
+	 * Sets where the rows draw among the blended objects, and on an overlay, lower first, as
+	 * `Mesh.setRenderOrder` does for a mesh. The default is 0. Rows of one order draw farthest
+	 * first in the scene, and in their row order on an overlay. It allocates nothing.
+	 */
+	setRenderOrder(order: number): void {
+		const call = 'setRenderOrder';
+		if (DEV) checkNumber(call, 'order', order, this);
+		const { core } = this.scene;
+		core.callValues()[0] = order;
+		core.check(core.glue.setBatchRenderOrder(this.id), call, undefined, true);
+		for (const part of this.parts) {
+			core.callValues()[0] = order;
+			core.glue.setBatchRenderOrder(part);
+		}
+	}
+
+	/**
 	 * Makes every row cast the shadows of the lights that cast them, or stop, as
 	 * `Mesh.setCastShadows` does for a mesh. The default is false. A change rebuilds the engine's
 	 * tables of what it draws.
@@ -4511,6 +4529,10 @@ export class Scene implements ViewHolder {
 	declare readonly unmarkedWrites: UnmarkedWrites | undefined;
 	/** @internal Development builds' check of static batch rows written without `markDirty`. */
 	declare readonly unmarkedRows: UnmarkedRows | undefined;
+	/** The live overlays, in the order that they draw. */
+	private readonly overlays: Overlay[] = [];
+	/** Development builds' check of the objects on an overlay's layers, from the first overlay. */
+	private overlayCheck: OverlayCheck | undefined;
 	/** @internal The scene's animated objects, from the first model with animations on. */
 	animations: SceneAnimations | undefined;
 	/** @internal The scene's property animations, from the first animated property. */
@@ -4585,6 +4607,7 @@ export class Scene implements ViewHolder {
 		for (const batch of new Set(this.batchSlots))
 			if (batch !== undefined && batch.destroyedFrame < 0) batch.destroy();
 		for (const view of [...this.canvasViews]) if (view.live) view.destroy();
+		for (const overlay of [...this.overlays]) overlay.destroy();
 		this.reflectionProbes?.removeAll();
 		// The look, so a scene that sets none of it draws as a new engine's does.
 		this.sceneBackground?.clear();
@@ -5217,6 +5240,11 @@ export class Scene implements ViewHolder {
 			const pass = passes[place];
 			if (pass?.camera === camera)
 				camera.sendLens(this.core, C.CAMERA_TARGET_PASS_VIEWS + place, pass.layers);
+		}
+		const { overlays } = this;
+		for (let k = 0; k < overlays.length; k++) {
+			const overlay = overlays[k] as Overlay;
+			if (overlay.camera === camera) overlay.sendLens(camera);
 		}
 	}
 
@@ -6470,6 +6498,61 @@ export class Scene implements ViewHolder {
 	/** @internal True when the point in CSS pixels lies in `rect`, as fractions of the canvas. */
 	viewHolds(rect: readonly number[], x: number, y: number): boolean {
 		return this.frameCameras.holds(rect, x, y);
+	}
+
+	/**
+	 * Draws the objects on `layers` over the finished picture, at the canvas's own pixels: a menu, a
+	 * score or a map. They show their own sRGB colors, and stay sharp at every render scale. The
+	 * overlay measures in CSS pixels from the canvas's top-left corner, with y up, unless `camera`
+	 * gives it a camera of the scene. Its objects draw in the order of their `setRenderOrder`, with
+	 * no depth test, and leave the scene's views, shadows, reflections and passes.
+	 *
+	 * An overlay draws meshes, instance batches and sprites with unlit materials, and custom
+	 * materials whose WGSL declares `fn unlit`. It draws nothing of lit materials, lines, particles
+	 * and posed meshes, which development builds report as E1227. A later overlay covers an earlier
+	 * one. The call downloads the overlay's shaders, and the objects show once they are built.
+	 *
+	 * Throws E1501 for a fifth overlay. Development builds throw E1207 for layers that are not a
+	 * mask, and E1213 for a mask that is 0 or includes layer 0, or for a value that is no camera.
+	 */
+	createOverlay(options: OverlayOptions): Overlay {
+		const call = 'createOverlay';
+		if (DEV) {
+			checkLayers(call, options.layers);
+			checkOverlayOptions(call, options);
+		}
+		const layers = options.layers >>> 0;
+		const place = this.core.glue.createOverlay(layers);
+		if (place === 0)
+			throw new EngineError(
+				'E1501',
+				`scene.${call}() failed: ${this.overlays.length} overlays exist already, the most that a scene takes.`,
+			);
+		this.makers?.materials.shaders.need('overlays');
+		const overlay = new Overlay(this, place, layers, options.camera ?? null);
+		this.overlays.push(overlay);
+		this.lightingEdits++;
+		return overlay;
+	}
+
+	/** @internal Takes an overlay that `overlay.destroy` removed off the scene's list. */
+	forgetOverlay(overlay: Overlay): void {
+		const index = this.overlays.indexOf(overlay);
+		if (index >= 0) this.overlays.splice(index, 1);
+		this.lightingEdits++;
+	}
+
+	/**
+	 * @internal Development builds: the error of an object on an overlay's layers that no overlay
+	 * draws, once for each object, or undefined.
+	 */
+	checkOverlays(): EngineError | undefined {
+		const { overlays } = this;
+		if (overlays.length === 0) return undefined;
+		let layers = 0;
+		for (let k = 0; k < overlays.length; k++) layers |= (overlays[k] as Overlay).layers;
+		this.overlayCheck ??= new OverlayCheck(this);
+		return this.overlayCheck.check(layers, this.objectSlots, this.batchSlots);
 	}
 
 	/** @internal Takes a view that `view.destroy` removed off the list that `viewAt` reads. */

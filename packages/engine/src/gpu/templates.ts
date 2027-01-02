@@ -130,6 +130,10 @@ import {
 	TEMPLATE_MOTION_BLUR_SPREAD,
 	TEMPLATE_MOTION_VIEW,
 	TEMPLATE_OUTLINE_MASK,
+	TEMPLATE_OVERLAY_SPRITE,
+	TEMPLATE_OVERLAY_SPRITE_MAP,
+	TEMPLATE_OVERLAY_UNLIT,
+	TEMPLATE_OVERLAY_UNLIT_MAP,
 	TEMPLATE_PARTICLE,
 	TEMPLATE_PARTICLE_DEPTH,
 	TEMPLATE_PARTICLE_LIT,
@@ -498,6 +502,37 @@ export const ENGINE_TEMPLATES: readonly EngineTemplate[] = [
 		ownPrepass: true,
 		meshPrepass: true,
 		early: 'play',
+	},
+	// The basic material and sprites on an overlay, in the canvas pass after the final pass.
+	{
+		template: TEMPLATE_OVERLAY_UNLIT,
+		label: 'mesh overlay unlit',
+		shader: 'overlay_unlit',
+		layouts: [LAYOUT_FRAME],
+		meshLocations: [0],
+		objects: true,
+	},
+	{
+		template: TEMPLATE_OVERLAY_UNLIT_MAP,
+		label: 'mesh overlay unlit map',
+		shader: 'overlay_unlit_map',
+		layouts: [LAYOUT_FRAME, LAYOUT_TEXTURES],
+		meshLocations: [0, 2, 3],
+		objects: true,
+	},
+	{
+		template: TEMPLATE_OVERLAY_SPRITE,
+		label: 'mesh overlay sprite',
+		shader: 'overlay_sprite',
+		layouts: [LAYOUT_FRAME],
+		meshLocations: [0, 2],
+	},
+	{
+		template: TEMPLATE_OVERLAY_SPRITE_MAP,
+		label: 'mesh overlay sprite map',
+		shader: 'overlay_sprite_map',
+		layouts: [LAYOUT_FRAME, LAYOUT_TEXTURES],
+		meshLocations: [0, 2],
 	},
 	// Wide lines.
 	{

@@ -59,7 +59,7 @@ use crate::frame::{
     words_as_bytes,
 };
 use crate::pipelines::built_by_or_first;
-use crate::view::{MAX_VIEW_IDS, ViewFrame, ViewId};
+use crate::view::{SCENE_VIEW_IDS, ViewFrame, ViewId};
 use null3d_core::levels::LevelRule;
 
 /// Words of the occlusion phases' values: the view-projection matrix, the render size, the
@@ -390,7 +390,7 @@ impl Culling {
                 &[
                     ids::CELL_OFFSETS,
                     MAX_CELLS,
-                    MAX_VIEW_IDS as u32,
+                    SCENE_VIEW_IDS as u32,
                     1,
                     format::RGBA32_FLOAT,
                     texture_usage::TEXTURE_BINDING | texture_usage::COPY_DST,

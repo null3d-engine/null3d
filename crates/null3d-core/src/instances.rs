@@ -69,7 +69,7 @@ use crate::error::{CoreError, Resource};
 use crate::frames::next_frame;
 use crate::handle::{Handle, SlotAllocator};
 use crate::jobs::JobSystem;
-use crate::layers::DEFAULT_LAYERS;
+use crate::layers::{DEFAULT_LAYERS, shares_layer};
 use crate::lines::{self, LineLook, LineMode, Segment};
 use crate::math::{
     self, Affine, IDENTITY_ROTATION, compose4, deinterleave3, max_axis_scale4, mul4, transpose4,
@@ -288,6 +288,8 @@ pub struct InstanceBatch {
     /// True when culling must keep every row: an add-on's own cull, or a page's count, decides
     /// what draws.
     unculled: bool,
+    /// The render order of every row in the sorted passes, 0 from the start.
+    render_order: f32,
 }
 
 impl InstanceBatch {
@@ -545,6 +547,7 @@ impl InstanceBatch {
             origin_local: [0.0; 3],
             version: 0,
             unculled: false,
+            render_order: 0.0,
         })
     }
 
@@ -839,6 +842,17 @@ impl InstanceBatch {
     /// True when the batch or its rows draw in a distance range.
     pub fn has_range(&self) -> bool {
         !self.row_ranges.is_empty() || self.draw_range[0] > 0.0 || self.draw_range[1].is_finite()
+    }
+
+    /// The render order of every row, which the sorted passes take before the rows' depth.
+    pub fn render_order(&self) -> f32 {
+        self.render_order
+    }
+
+    /// Sets the render order of every row. The renderer reads it when it sorts, so a change needs
+    /// no rebuild and no update of the rows.
+    pub fn set_render_order(&mut self, order: f32) {
+        self.render_order = order;
     }
 
     /// Sets the layer mask of every row. The renderer reads it when it culls, so a change needs
@@ -1884,9 +1898,14 @@ pub struct BatchTable {
     kernels: Vec<Option<RowKernel>>,
     work: Vec<WorkItem>,
     work_needed: usize,
-    /// True when the last update recomputed any row, so a batch moved. The still-camera
-    /// accumulation reads it: a frame with no other change is still only when no batch row moved.
+    /// True when the last update recomputed any row of a batch that the scene's views draw, so a
+    /// batch moved. The still-camera accumulation reads it: a frame with no other change is still
+    /// only when no batch row moved.
     changed: bool,
+    /// The same for the batches of the overlays.
+    overlay_changed: bool,
+    /// The layers of the overlays (see [`Self::set_overlay_layers`]).
+    overlay_layers: u32,
     /// True when an update changed any row's mirror bit since [`Self::take_mirror_changed`].
     mirror_changed: bool,
     epoch: AtomicU32,
@@ -1897,6 +1916,7 @@ pub struct BatchTable {
 
 impl BatchTable {
     /// Adds the bytes that the table and its batches hold to the memory register.
+    #[optimize(size)]
     pub fn account(&self, register: &mut MemoryRegister) {
         let mut use_ = MemoryUse::default();
         for array in [
@@ -1927,16 +1947,41 @@ impl BatchTable {
             work: Vec::new(),
             work_needed: 0,
             changed: true,
+            overlay_changed: false,
+            overlay_layers: 0,
             mirror_changed: false,
             epoch: AtomicU32::new(0),
             retired: Vec::new(),
         }
     }
 
-    /// True when the last [`BatchTable::update`] recomputed any row. A table that no frame has
-    /// updated reads as changed.
+    /// True when the last [`BatchTable::update`] recomputed any row of a batch that the scene's own
+    /// views draw: one on no layer of an overlay. A table that no frame has updated reads as
+    /// changed.
     pub fn changed(&self) -> bool {
         self.changed
+    }
+
+    /// True when the last [`BatchTable::update`] recomputed any row of a batch of an overlay.
+    pub fn overlay_changed(&self) -> bool {
+        self.overlay_changed
+    }
+
+    /// Sets the layers of every overlay together, which the scene's storage holds too
+    /// ([`crate::scene::SceneStorage::set_overlay_layers`]). A batch on one of them draws in the
+    /// overlay alone.
+    pub fn set_overlay_layers(&mut self, mask: u32) {
+        self.overlay_layers = mask;
+    }
+
+    /// The layers of the overlays, 0 while the scene has none.
+    pub fn overlay_layers(&self) -> u32 {
+        self.overlay_layers
+    }
+
+    /// True when `batch` belongs to an overlay, so no view of the scene draws it.
+    pub fn in_overlay(&self, batch: &InstanceBatch) -> bool {
+        shares_layer(batch.layers, self.overlay_layers)
     }
 
     /// True when an update changed any row's mirror bit since the last call.
@@ -2133,12 +2178,19 @@ impl BatchTable {
     pub fn update(&mut self, jobs: &JobSystem, frame: u32, cells: &mut CellTable) {
         free_retired(&mut self.retired, frame);
         self.work.clear();
+        (self.changed, self.overlay_changed) = (false, false);
         for slot in self.ids.live().iter_ones() {
             let rows = self.rows_of(slot);
             let batch = self.batches[slot as usize].as_mut().expect("live");
             let kernel = batch.prepare(frame, cells, &rows);
             if let Some(k) = &kernel {
                 let words = k.words();
+                let changed = if shares_layer(batch.layers, self.overlay_layers) {
+                    &mut self.overlay_changed
+                } else {
+                    &mut self.changed
+                };
+                *changed |= words > 0;
                 let mut w = 0;
                 while w < words {
                     let end = (w + WORDS_PER_CHUNK).min(words);
@@ -2151,7 +2203,6 @@ impl BatchTable {
             }
             self.kernels[slot as usize] = kernel;
         }
-        self.changed = !self.work.is_empty();
         let (work, kernels) = (&self.work, &self.kernels);
         let rows = work
             .iter()

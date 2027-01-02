@@ -87,6 +87,7 @@ function rowCalls(log: string[]): SpriteBatchRows {
 	return {
 		setActiveCount: (count) => log.push(`active ${count}`),
 		setLayers: (mask) => log.push(`layers ${mask}`),
+		setRenderOrder: (order) => log.push(`order ${order}`),
 		markDirty: (start, count) => log.push(`dirty ${start} ${count}`),
 		destroy: () => log.push('destroy'),
 		destroyedFrame: -1,
@@ -219,10 +220,11 @@ describe('sprite batches', () => {
 		const sprites = new SpriteBatch(core, 7, 5, material, rowCalls(log));
 		sprites.setActiveCount(3);
 		sprites.setLayers(6);
+		sprites.setRenderOrder(4);
 		sprites.markDirty();
 		sprites.markDirty(2);
 		sprites.destroy();
-		expect(log).toEqual(['active 3', 'layers 6', 'dirty 0 5', 'dirty 2 3', 'destroy']);
+		expect(log).toEqual(['active 3', 'layers 6', 'order 4', 'dirty 0 5', 'dirty 2 3', 'destroy']);
 		// The batch's own material goes with it, so batches made and destroyed in turn never fill
 		// the material table.
 		expect(destroyedMaterials).toEqual([1]);
@@ -371,8 +373,9 @@ describe('point batches', () => {
 		expect(() => points.setSize(-1)).toThrow('points.setSize got -1');
 		points.setActiveCount(2);
 		points.setLayers(6);
+		points.setRenderOrder(4);
 		points.markDirty(1);
 		points.destroy();
-		expect(log).toEqual(['dirty 0 3', 'active 2', 'layers 6', 'dirty 1 2', 'destroy']);
+		expect(log).toEqual(['dirty 0 3', 'active 2', 'layers 6', 'order 4', 'dirty 1 2', 'destroy']);
 	});
 });

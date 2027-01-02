@@ -255,6 +255,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'api/points', group: 'Sprites, points, lines and vertex draws' },
 	{ id: 'api/lines', group: 'Sprites, points, lines and vertex draws' },
 	{ id: 'api/vertex-draws', group: 'Sprites, points, lines and vertex draws' },
+	{ id: 'api/overlays', group: 'Sprites, points, lines and vertex draws' },
 	{ id: 'api/input', group: 'Interaction' },
 	{ id: 'api/raycast', group: 'Interaction' },
 	{ id: 'api/ui', group: 'Interaction' },

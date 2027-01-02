@@ -37,6 +37,7 @@ import {
 	SCOPE_OUTLINE_MASK,
 	SCOPE_OUTPUT,
 	SCOPE_OUTPUT_BLOOM,
+	SCOPE_OVERLAYS,
 	SCOPE_PARTICLE_DEPTH_COPY,
 	SCOPE_PICK,
 	SCOPE_PICK_RESOLVE,
@@ -138,6 +139,7 @@ const NAMES: ReadonlyMap<number, string> = new Map([
 	[SCOPE_FINAL_BLOOM, 'final'],
 	[SCOPE_OUTPUT, 'output'],
 	[SCOPE_OUTPUT_BLOOM, 'output'],
+	[SCOPE_OVERLAYS, 'overlays'],
 ]);
 
 /** The scopes of a view, whose place is the sketch pass that the view draws into. */

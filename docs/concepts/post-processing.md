@@ -36,8 +36,9 @@ flowchart LR
     mask["Outline mask:<br/>outlined objects"] --> line
     final --> line["In the same pass:<br/>the outline's line,<br/>the color grading table,<br/>then dithering"]
     final -- "below the whole canvas,<br/>or while sharpening" --> scaled["A second step:<br/>sharpens the display color<br/>and scales it up, then<br/>the outline's line, the color<br/>grading table and dithering"]
-    line --> canvas["Canvas"]
-    scaled --> canvas
+    line --> overlays["Overlays, in the same pass:<br/>menus and text at<br/>the canvas's pixels"]
+    scaled --> overlays
+    overlays --> canvas["Canvas"]
 ```
 
 </details>
@@ -47,8 +48,9 @@ flowchart LR
 3. The HDR effects read the scene color in this order: the volumetric fog's light ([Sky, fog and environment light](environment.md#volumetric-fog)), custom effects, depth of field, motion blur, then bloom. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows that stage at golden hour, with sun rays between the trunks.
 4. In the FXAA mode, which every preset below Ultra uses, the final pass smooths edges with FXAA. It applies local exposure, adds bloom's glow, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
 5. In the same pass, it draws the outline's line, applies the color grading table when the sketch sets one, and dithers last.
+6. In the same pass again, the scene's [overlays](../api/overlays.md) draw over the finished picture at the canvas's own pixels. None of the steps before changes their colors. [Overlays after the final pass](#overlays-after-the-final-pass) says more.
 
-Steps 4 and 5 run as one pass only while the render scale cannot drop below the whole canvas. It can drop while the governor runs, as on phones and tablets by default, and then the work splits in two ([Below the whole canvas's render scale](#below-the-whole-canvass-render-scale)).
+Steps 4 to 6 run as one pass only while the render scale cannot drop below the whole canvas. It can drop while the governor runs, as on phones and tablets by default, and then the work splits in two ([Below the whole canvas's render scale](#below-the-whole-canvass-render-scale)).
 
 Every full-screen pass reads and writes the whole screen once more. On a phone at its full resolution that is tens of megabytes per frame, so the engine keeps such passes few. Bloom's passes draw small levels of a fixed size. The outline draws only a mask of the outlined meshes. The final pass reads their results without a pass of its own.
 
@@ -74,6 +76,16 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 ```
 
 The [`post.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/post.ts) module holds `post.set` and `post.addEffect`.
+
+## Overlays after the final pass
+
+An overlay draws last, inside the render pass that writes the canvas. So it needs no target of its own, and a phone's GPU stores the canvas once. It draws display colors and blends them on the display's sRGB values, as a browser blends HTML over a canvas. At a lower render scale, it draws after the upscale.
+
+Three kinds of frames end in another way:
+
+- On the 8-bit path with MSAA, a frame can end with the resolve of its samples. The overlays then draw in one more pass, which loads the canvas.
+- While the camera rests, the engine collects more samples of the scene and then stops drawing. A change of an overlay alone draws a frame from the collected colors, and the collected samples stay. [Still-camera accumulation](#still-camera-accumulation) describes them.
+- On an HDR display, the scene's highlights go above white. White of an overlay is the screen's normal white.
 
 ## Below the whole canvas's render scale
 
@@ -612,6 +624,7 @@ The engine finds a still view by comparing each frame's draw commands and upload
 - When a new version of a pipeline takes over in play, such as the one with the soft edges of the sun's shadow, the view starts to blend again. The blended picture then holds no frame of the old version.
 - Some views never blend. Their picture can change on the GPU alone, or with the clock alone, or the blend would mix what it cannot average. Those views draw every frame as before. Views with bloom, outlines, automatic or local exposure, screen-space reflections, temporal anti-aliasing, volumetric fog, particles or custom effects never blend. Nor do views with custom materials, a material with `toneMapped: false` on the HDR path, the physical sky or sharpening. A canvas that keeps its alpha, and the 8-bit color path, never blend either.
 - The history is one 16-bit target the size of the canvas: 8 bytes per pixel, about 17 MB at 1920 × 1080.
+- A change of an [overlay](../api/overlays.md) alone keeps the collected samples. Four things collect them again: an object that joins or leaves the overlay's layers, an overlay that comes or goes, new vertices of a mesh, and a texture or a material that the overlay shares with the scene.
 - Hold mode, and so the image tests, draws without it. The option `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
 
 ## Temporal anti-aliasing

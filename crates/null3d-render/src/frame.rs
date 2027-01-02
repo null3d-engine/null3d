@@ -13,6 +13,7 @@ use std::ops::Range;
 use std::sync::Mutex;
 
 use null3d_core::animation::Animations;
+use null3d_core::bitset::Bitset;
 use null3d_core::cells::{CellPosition, MAX_CELLS, ORIGIN_CELL};
 use null3d_core::culling::{CULL_CHUNK, CullRun, Frustum, ROW_CELLS};
 use null3d_core::handle::Handle;
@@ -70,6 +71,7 @@ use crate::motion;
 use crate::motion_blur::MotionBlurSettings;
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
+use crate::overlay::Overlays;
 use crate::particles::ParticleTable;
 use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass, StarMap};
 use crate::physical_sky_light::{AirModel, StandInCache};
@@ -392,7 +394,7 @@ pub(crate) fn settled(input: &FrameInput<'_>, enabled: bool) -> bool {
         && input.draws
         && !input.structure_changed
         && !input.pipelines_replaced
-        && !input.scene.rows_changed().any()
+        && !input.scene.scene_rows_changed()
         && !input.batches.changed()
 }
 
@@ -705,6 +707,9 @@ pub trait FrameBuilder {
     /// The generation of the plan's texture list. A list recorded under an older generation names
     /// textures that a later plan replaced, so the thread that draws skips that frame.
     fn plan_epoch(&self) -> u32;
+    /// True when the newest frame draws its overlays otherwise than the frame before, so the thread
+    /// that draws shows the frame even while the scene's view rests.
+    fn overlays_changed(&self) -> bool;
     /// How still the camera's view is: the frames it has accumulated, from 0 while it moves. The
     /// thread that draws rests once it has accumulated enough (see [`crate::still`]).
     fn still(&self) -> crate::still::Still {
@@ -1312,6 +1317,33 @@ pub(crate) struct HaltFigures {
     pub active: u32,
 }
 
+/// What a frame uploads for the overlays alone (see [`crate::overlay`]): the copies, in an arena
+/// apart from the scene's, and the commands that write them. The still-camera comparison leaves both
+/// out, so a menu that changes over a still view does not start the view's accumulation again.
+#[derive(Default)]
+pub(crate) struct OverlayUploads {
+    pub(crate) arena: UploadArena,
+    /// The words of the frame's list that only overlays read, in order.
+    marks: Vec<Range<usize>>,
+    /// True when the overlays draw otherwise than in the frame before.
+    pub(crate) changed: bool,
+}
+
+impl OverlayUploads {
+    /// Notes that the list's words in `words` upload for the overlays alone. No word says that the
+    /// overlays changed nothing.
+    pub(crate) fn mark(&mut self, words: Range<usize>) {
+        if !words.is_empty() {
+            self.changed = true;
+            self.marks.push(words);
+        }
+    }
+
+    pub(crate) fn marks(&self) -> &[Range<usize>] {
+        &self.marks
+    }
+}
+
 /// The draw list and the upload arena of each frame parity, and the frames' all-or-nothing rule.
 ///
 /// A frame that fails publishes an empty list, so the thread that draws replays nothing and the
@@ -1324,6 +1356,10 @@ pub(crate) struct HaltFigures {
 pub(crate) struct ParityLists {
     lists: [DrawList; 2],
     arenas: [UploadArena; 2],
+    /// What each parity's frame uploads for the overlays alone.
+    overlays: [OverlayUploads; 2],
+    /// True when the newest frame draws its overlays otherwise than the frame before.
+    overlays_changed: bool,
     /// The frame each parity recorded last, for the still-camera accumulation's comparison: the
     /// frame a parity records is compared with the one it recorded two frames ago, which used the
     /// same list, arena and addresses.
@@ -1352,6 +1388,8 @@ impl ParityLists {
                 DrawList::with_limit(words, limit),
             ],
             arenas: [UploadArena::default(), UploadArena::default()],
+            overlays: Default::default(),
+            overlays_changed: false,
             snapshots: Default::default(),
             flat: Vec::new(),
             still: crate::still::Still::default(),
@@ -1369,10 +1407,14 @@ impl ParityLists {
 
     /// Adds the bytes that the parities' upload arenas hold to the uploads area, and those of the
     /// draw lists and their snapshots to the draw-lists area.
+    #[optimize(size)]
     pub(crate) fn account(&self, register: &mut MemoryRegister) {
         let mut uploads = MemoryUse::default();
         for arena in &self.arenas {
             uploads.add(arena.memory_use());
+        }
+        for overlay in &self.overlays {
+            uploads.add(overlay.arena.memory_use());
         }
         register.add(area::UPLOADS, uploads);
         let mut lists = MemoryUse::default();
@@ -1401,6 +1443,28 @@ impl ParityLists {
         }
         let list = std::mem::replace(&mut self.lists[parity], DrawList::with_capacity(0));
         Ok((list, std::mem::take(&mut self.arenas[parity])))
+    }
+
+    /// Takes out what the frame's parity uploads for the overlays alone, emptied.
+    /// [`ParityLists::restore_overlays`] puts it back.
+    pub(crate) fn take_overlays(&mut self, frame: u32) -> Result<OverlayUploads, RecordError> {
+        let mut uploads = std::mem::take(&mut self.overlays[(frame & 1) as usize]);
+        uploads.changed = false;
+        uploads.marks.clear();
+        uploads.arena.begin_frame()?;
+        Ok(uploads)
+    }
+
+    /// Puts back what [`ParityLists::take_overlays`] took, once the frame recorded.
+    pub(crate) fn restore_overlays(&mut self, frame: u32, uploads: OverlayUploads) {
+        self.overlays_changed = uploads.changed;
+        self.overlays[(frame & 1) as usize] = uploads;
+    }
+
+    /// True when the newest frame draws its overlays otherwise than the frame before, so the thread
+    /// that draws shows it even while the scene's view rests.
+    pub(crate) fn overlays_changed(&self) -> bool {
+        self.overlays_changed
     }
 
     /// Puts back the list and the arena that [`ParityLists::take`] took, with the frame's
@@ -1618,6 +1682,8 @@ pub struct SceneSettings {
     shared_map_units: usize,
     /// What the camera's view draws behind every object, over the background color.
     background: Option<Background>,
+    /// The objects that draw over the finished picture.
+    overlays: Overlays,
     /// The layer that an add-on draws over the background, from the template the page sent.
     sky_layer: Option<SkyLayer>,
     /// The map of the real stars that the physical sky draws.
@@ -1890,6 +1956,7 @@ const BOTH_FACES_BIAS: DepthBias = DepthBias {
 
 impl SceneSettings {
     /// Settings with no scene content yet, whose cascades' shadow map stores `cascade_depth`.
+    #[optimize(size)]
     pub fn new(
         meshes: MeshStorage,
         max_materials: u32,
@@ -1904,6 +1971,7 @@ impl SceneSettings {
             map_groups: Vec::new(),
             shared_map_units: 0,
             background: None,
+            overlays: Overlays::default(),
             sky_layer: None,
             star_map: None,
             sky_light_buffers: 0,
@@ -2254,6 +2322,35 @@ impl SceneSettings {
         } else {
             self.output
         }
+    }
+
+    /// The overlays, whose objects draw over the finished picture (see [`crate::overlay`]).
+    pub fn overlays(&self) -> &Overlays {
+        &self.overlays
+    }
+
+    pub fn overlays_mut(&mut self) -> &mut Overlays {
+        &mut self.overlays
+    }
+
+    /// What the draws of the overlay at `place` read in this frame, or `None` while it draws
+    /// nothing. Without `clocked` its values leave the time out, so they stay equal from frame to
+    /// frame while nothing of the overlay changes.
+    #[optimize(size)]
+    pub(crate) fn overlay_frame(
+        &self,
+        place: usize,
+        input: &FrameInput<'_>,
+        clocked: bool,
+    ) -> Option<ViewFrame> {
+        let clock = if clocked { self.clock } else { [0.0; 4] };
+        self.overlays.get(place)?.frame(
+            input.scene,
+            input.parity(),
+            input.canvas,
+            self.pixel_ratio,
+            clock,
+        )
     }
 
     /// The materials' shading, or the debug view that draws in its place.
@@ -3274,6 +3371,9 @@ impl SceneSettings {
     pub fn set_background_source(&mut self, mut background: Option<Background>) {
         if let Some(background) = background.as_mut() {
             background.sun_visibility = self.sun_visibility();
+            // The scene shows the texture from now on, whatever overlay showed it alone before.
+            self.textures
+                .take_from_overlays(background.source.texture());
         }
         self.background = background;
         self.update_sky();
@@ -3572,7 +3672,8 @@ impl SceneSettings {
 
     /// Records the frame's texture work, writes each map's layer into its material's row when a
     /// map changed, or a texture's layer became ready or stopped drawing, then uploads the rows
-    /// that changed into `table`. While the textures near their memory budget, it also reads part
+    /// that changed into `table`. `noise` is the texture of the clouds' noise, which the sky's maps
+    /// read. While the textures near their memory budget, it also reads part
     /// of the scene for the budget's estimate of what each texture needs. Returns true when a map's
     /// bind group was made again, which render bundles that bind it must see.
     pub(crate) fn record_materials(
@@ -3580,9 +3681,9 @@ impl SceneSettings {
         input: &FrameInput<'_>,
         list: &mut DrawList,
         arena: &mut UploadArena,
+        over: &mut OverlayUploads,
         table: MaterialStorage,
-        sky: &PhysicalSkyPass,
-        noise: u32,
+        (sky, noise): (&PhysicalSkyPass, u32),
     ) -> Result<bool, RecordError> {
         let frame = input.frame;
         if self.textures.needs_estimate()
@@ -3596,7 +3697,11 @@ impl SceneSettings {
                 &view,
             );
         }
+        let start = list.len();
         let remade = self.textures.record(list, frame)?;
+        if !self.textures.scene_work() {
+            over.mark(start..list.len());
+        }
         // A map of the physical sky starts a fill from the panorama of the sky as it is now, which
         // the pass draws once the frame's texture work has made the map ready, so a held frame,
         // whose first frame makes it, fills it too.
@@ -3625,6 +3730,10 @@ impl SceneSettings {
             |first, second| textures.same_array(first, second),
             |map| textures.premultiplied(map),
         );
+        // The rows of materials that only overlays draw upload apart from the scene's.
+        let over_rows = !self.materials.take_scene_changed();
+        let start = list.len();
+        let arena = if over_rows { &mut over.arena } else { arena };
         if let Some(ids) = self.materials.take_changed() {
             let rows = self.materials.rows(ids.clone());
             let switches = (self.row_switches, &mut self.switched_rows);
@@ -3645,6 +3754,9 @@ impl SceneSettings {
                 first,
                 values,
             )?;
+        }
+        if over_rows {
+            over.mark(start..list.len());
         }
         Ok(remade)
     }
@@ -3683,6 +3795,8 @@ impl SceneSettings {
         match pipeline.template {
             template::INSTANCED_UNLIT_MAP
             | template::SPRITE_MAP
+            | template::OVERLAY_UNLIT_MAP
+            | template::OVERLAY_SPRITE_MAP
             | template::PARTICLE_MAP
             | template::PARTICLE_LIT_MAP => {
                 let map = self.materials.map(material - 1, MapSlot::BaseColor);
@@ -3717,6 +3831,7 @@ impl SceneSettings {
     /// custom material with textures, whose slots without a texture bind a white texel. A texture
     /// that moves to another array changes its material's group, and such a move comes with a
     /// rebuild.
+    #[optimize(size)]
     pub(crate) fn prepare_rebuild(&mut self, pipelines: &mut PipelineCache) {
         let count = self.materials.len();
         if self.materials.take_destroyed() {
@@ -4435,6 +4550,59 @@ impl SceneSettings {
         self.reshaped
             .note_texels(shapes, self.textures.new_texels());
         self.textures.forget_new_texels();
+    }
+
+    /// Finds the materials and the textures that only overlays draw, once the draw tables are built
+    /// again, so that a frame can tell what it uploads for the overlays alone. Anything else that
+    /// reads one of them keeps it out: an object or a batch of the scene, a material's level, the
+    /// background, an effect or a full-screen pass.
+    #[optimize(size)]
+    pub(crate) fn note_overlay_use(&mut self, scene: &SceneStorage, batches: &BatchTable) {
+        let (mut materials, mut textures) = (Bitset::default(), Bitset::default());
+        if scene.overlay_layers() != 0 {
+            let mut users = vec![0u32; self.materials.len() as usize + 1];
+            let objects = (0..scene.capacity() as usize + 1)
+                .filter(|&slot| scene.meshes()[slot] != 0 && scene.in_overlay(slot))
+                .map(|slot| scene.materials()[slot]);
+            let rows = batches
+                .iter()
+                .filter(|(_, batch)| batches.in_overlay(batch));
+            for material in objects.chain(rows.map(|(_, batch)| batch.material())) {
+                users[material as usize] += 1;
+            }
+            let ids = 0..self.materials.len();
+            let only = |id: u32| {
+                let used = users[id as usize + 1];
+                used != 0 && used == self.materials.users(id)
+            };
+            for id in ids.clone().filter(|&id| only(id)) {
+                materials.insert(id);
+                for map in self.materials.textures_of(id).filter(|map| !map.is_none()) {
+                    textures.insert(map.slot());
+                }
+            }
+            let mut drop = |map: Handle| {
+                if !map.is_none() {
+                    textures.clear(map.slot());
+                }
+            };
+            for id in ids.filter(|&id| !only(id) && self.materials.is_live(id)) {
+                self.materials.textures_of(id).for_each(&mut drop);
+            }
+            if let Some(background) = &self.background {
+                drop(background.source.texture());
+            }
+            let effects = self.effects().iter().map(|effect| &effect.maps);
+            let passes = self.views.iter().filter_map(|view| {
+                let fullscreen = view.fullscreen_pass().map(|pass| &pass.maps);
+                fullscreen.or(view.compute_pass().map(|pass| &pass.maps))
+            });
+            for maps in effects.chain(passes) {
+                maps.textures.into_iter().for_each(&mut drop);
+            }
+        }
+        self.materials.set_overlay_only(&materials);
+        self.textures.set_overlay_only(&textures);
     }
 
     /// The casters whose shapes changed before the frame that [`Self::shadow_frame`] planned last,
@@ -5179,6 +5347,36 @@ impl SceneSettings {
             return (!self.debug_view.is_debug()).then_some(key);
         }
         Some(self.debug_view.draw_key(key, light_map))
+    }
+
+    /// What the pair of `mesh` and `material` asks of the pipeline that draws it on an overlay, or
+    /// `None` for a pair that an overlay does not draw (see [`DrawKey::overlay`]). Debug views and
+    /// the scene's override material leave overlays alone.
+    pub(crate) fn overlay_pipeline_of(
+        &self,
+        mesh: u32,
+        material: u32,
+        row_values: bool,
+    ) -> Option<DrawKey> {
+        let (key, decal, _) = self.shading_key(mesh, material, row_values)?;
+        let shading = self.materials.shading(material - 1).ok()?;
+        if decal || !shading.draws_on_overlay() || self.materials.reads_scene_depth(material - 1) {
+            return None;
+        }
+        key.overlay()
+    }
+
+    /// True when an overlay draws the pair of `mesh` and `material`.
+    pub fn draws_on_overlay(&self, mesh: u32, material: u32) -> bool {
+        self.overlay_pipeline_of(mesh, material, false).is_some()
+    }
+
+    /// True when an overlay draws the object in `slot` of `scene` with a pair that overlays draw.
+    /// It poses no mesh, and a draw that makes its own vertices names its place in the frame
+    /// itself.
+    pub fn slot_draws_on_overlay(&self, scene: &SceneStorage, slot: usize) -> bool {
+        (scene.skins()[slot] | scene.morphs()[slot]) == 0
+            && self.vertex_draws.draw_of(slot as u32).is_none()
     }
 
     /// What the pair of `mesh` and `material` takes light from in the camera's view, whatever
@@ -7173,6 +7371,8 @@ mod tests {
             caster: true,
             object_ids: false,
             shapes_depth: false,
+            unlit: false,
+            reads_clock: true,
         })
     }
 

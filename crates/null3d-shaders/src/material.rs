@@ -448,6 +448,23 @@ fn calls_scene_depth(tokens: &[Token]) -> bool {
         .any(|name| calls_function(tokens, name))
 }
 
+/// The fields of the built-in `frame` that differ from one frame to the next.
+const TIME_FIELDS: [&str; 4] = ["time", "deltaTime", "index", "lastFrame"];
+
+/// True when the WGSL may read the frame's time: a field of `frame` that changes with each frame,
+/// all of `frame` under another name, or the clock that it comes from.
+fn reads_time(tokens: &[Token]) -> bool {
+    let named = ["FrameValues", "clock"];
+    tokens.iter().any(|token| named.contains(&token.text))
+        || TIME_FIELDS
+            .iter()
+            .any(|field| reads_field(tokens, field, |name| name == "frame"))
+        || tokens.windows(3).any(|three| {
+            three[1].text == "frame"
+                && (three[2].text == "as" || three[0].text == "=" && three[2].text == ";")
+        })
+}
+
 /// True when the WGSL reads `field` of a value: a `.` and the field's name, after a name that
 /// `holds` accepts.
 fn reads_field(tokens: &[Token], field: &str, holds: impl Fn(&str) -> bool) -> bool {
@@ -760,6 +777,9 @@ pub struct MaterialOutput {
     /// True when the WGSL reads the copy of the scene's depth through `sceneDepth` or
     /// `sceneDistance`, so its shading builds bind the copy.
     pub scene_depth: bool,
+    /// True when the WGSL may read the frame's time, so each frame may draw the material
+    /// otherwise.
+    pub reads_time: bool,
     /// True when the WGSL sets or reads the surface's alpha, so the material has the builds of
     /// alpha to coverage, the alpha hash, a masked shadow caster and a masked motion.
     pub alpha: bool,
@@ -1162,6 +1182,7 @@ impl Compiler {
             base_color: true,
             object_ids: inputs.contains(&OBJECT_IDS_DEF),
             scene_depth,
+            reads_time: reads_time(&tokens),
             alpha,
             permutations: every_bit(&variants),
         })
@@ -1281,6 +1302,7 @@ impl Compiler {
             base_color: false,
             object_ids: false,
             scene_depth: false,
+            reads_time: reads_time(&tokens),
             alpha: false,
             permutations: every_bit(&variants),
         })

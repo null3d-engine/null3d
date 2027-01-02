@@ -2090,6 +2090,33 @@
 		"verdict": "drawn and reviewed with the feature"
 	},
 	{
+		"id": "api/overlays/drawn-menu",
+		"pages": [
+			"api/overlays#under the opening paragraph",
+			"guides/ui-overlays#Choose how to draw the interface"
+		],
+		"source": "manual",
+		"steps": "Serve the repository with the development server. Open tests/pages/image.html?gpu=webgpu&preset=high&size=800x450&hold=3&sketch=/examples/drawn-menu/sketch.ts on a screen of two pixels to a CSS pixel, with maxPixelRatio set to 2 in tests/pages/image.ts. Save the captured frame.",
+		"alt": "A blue car on a stand in a dark paint shop. A see-through panel on the right lists six paints with swatches, names and prices. A small panel at the bottom left has four buttons for the render scale.",
+		"caption": "The [drawn menu demo](https://github.com/null3d-engine/null3d/tree/main/examples/drawn-menu). The engine draws both panels, with their text and buttons, on an overlay.",
+		"files": ["examples/drawn-menu/", "examples/lib/car-body.ts", "tests/pages/image.ts"],
+		"verdict": "shots-api__overlays.md"
+	},
+	{
+		"id": "api/overlays/text-in-scene-and-overlay",
+		"pages": ["api/overlays#under the opening paragraph"],
+		"source": "manual",
+		"steps": "Serve the repository with the development server. Open tests/pages/overlay-text.html?where=both&scale=0.5&preset=low&gpu=webgpu&tier=off on a screen of two pixels to a CSS pixel, and capture the page. Cut the two smaller lines of text from each panel, 360 by 112 pixels from 24 pixels across and 16 pixels below the panel's top. Put the scene's cut above the overlay's, and enlarge both four times with no smoothing.",
+		"alt": "The same two lines of text twice. Above, the letters are gray with rough, blurred edges. Below, they are white and sharp.",
+		"caption": "Text of 12 and 16 pixels at half the render scale, enlarged four times: on a see-through plane of the scene above, and on an overlay below.",
+		"files": [
+			"tests/pages/overlay-text.ts",
+			"tests/pages/lib/overlay-text.ts",
+			"tests/pages/sketches/overlay-text-sketch.ts"
+		],
+		"verdict": "shots-api__overlays.md"
+	},
+	{
 		"id": "api/terrain/terrain-demo",
 		"pages": ["api/terrain#under the intro"],
 		"source": "scripted",

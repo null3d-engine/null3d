@@ -408,6 +408,21 @@ fn a_surface_function_without_uniforms_has_none() {
 }
 
 #[test]
+fn a_material_says_whether_its_wgsl_reads_the_time_of_the_frame() {
+    let reads = |body: &str| {
+        let source = format!(
+            "fn unlit(input: SurfaceInput) -> vec4f {{\n    {body}\n    return vec4f(input.uv, 0.0, 1.0);\n}}"
+        );
+        compile_with(&source, None, &[0]).unwrap().reads_time
+    };
+    assert!(reads("let t = frame.time;"));
+    assert!(reads("let t = f32(frame.index);"));
+    assert!(reads("let all = frame;"));
+    assert!(!reads("let size = frame.resolution;"));
+    assert!(!reads("let time = 2.0 * input.uv.x;"));
+}
+
+#[test]
 fn a_uniform_of_another_type_is_refused_at_its_name() {
     let source = TINTED.replace("count: u32", "count: mat2x2f");
     let problem = only_problem(&source);
@@ -2738,6 +2753,31 @@ fn the_light_hooks_build_with_a_sway_and_a_cut_shape() {
     for (name, source) in shading_sources(&built) {
         assert!(source.contains("ambient_normal"), "{name}");
         assert!(source.contains("joined_occlusion"), "{name}");
+    }
+}
+
+#[test]
+fn an_unlit_surface_on_an_overlay_skips_the_fog_and_the_tone_curve() {
+    // An overlay draws an unlit material with the builds that hold the tone curve. Its pixels take
+    // the overlay's branch, and the fog, the curve and the vignette stay in the other one.
+    let built = compile_with(GLOW, None, &[permutation::TONE_MAP]).expect("the surface builds");
+    let sources: Vec<&str> = built
+        .variants
+        .iter()
+        .filter(|(name, _)| name.contains("tone_map"))
+        .filter_map(|(_, variant)| variant.wgsl.as_ref())
+        .map(|build| &*build.source)
+        .collect();
+    assert!(!sources.is_empty());
+    for source in sources {
+        let start = source.find("fn shade_unlit").expect("the unlit shading");
+        let body = &source[start..];
+        let body = &body[..body.find("\n}").expect("the end of the function")];
+        let (before, after) = body.split_once("else").expect("two branches");
+        assert!(before.contains("finish_overlay"), "{body}");
+        assert!(!before.contains("finish_exposed_material"), "{body}");
+        assert!(!before.contains("fogged"), "{body}");
+        assert!(after.contains("finish_exposed_material"), "{body}");
     }
 }
 

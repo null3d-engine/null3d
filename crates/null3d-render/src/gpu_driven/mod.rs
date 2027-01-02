@@ -147,6 +147,7 @@ mod lights;
 mod motion;
 mod occlusion_check;
 mod opaque;
+mod overlays;
 mod pyramid;
 mod seen;
 mod shadow;
@@ -175,8 +176,9 @@ use crate::dfg;
 use crate::environment;
 use crate::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, LayoutWanted,
-    MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
-    active_sources, bind_frame_group, floats_as_bytes, out_of_memory, unbound_buffer_bytes,
+    MaterialStorage, MeshBuffers, OverlayUploads, ParityLists, RecordError, SceneSettings,
+    StillMarks, UploadArena, active_sources, bind_frame_group, floats_as_bytes, out_of_memory,
+    unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, Role, ShadowPasses, TilePasses};
 use crate::graph::{GraphError, RenderGraph, RenderScale};
@@ -209,6 +211,7 @@ use feature_rows::FeatureRows;
 use layout::{Drawn, Layout};
 use lights::LightClusters;
 use opaque::{Bundle, FrameInputs};
+use overlays::OverlayPass;
 use pyramid::Pyramids;
 use skin::Skinning;
 use transparent::Transparent;
@@ -272,6 +275,7 @@ pub mod test_ids {
 /// shadow cascades' views after the camera views.
 mod ids {
     use crate::id_table::id_table;
+    use crate::overlay::MAX_OVERLAYS;
     use crate::shared_ids::{SHARED, SharedIds};
     use crate::view::{MAX_VIEW_IDS, MAX_VIEWS, ViewId};
 
@@ -329,6 +333,8 @@ mod ids {
         /// The camera view's sorted instances of the decal pass, then of its redraw.
         pub DECAL_INSTANCES, 1;
         pub REDRAW_INSTANCES, 1;
+        /// Each overlay's sorted instances.
+        pub OVERLAY_INSTANCES, MAX_OVERLAYS as u32;
         /// The subsurface objects' bucket table and bucket records, which the subsurface view's
         /// culling reads.
         pub SUBSURFACE_BUCKETS, 1;
@@ -913,6 +919,8 @@ pub struct GpuDrivenRenderer {
     /// draw again after the decals.
     redraw_layout: SortedLayout,
     redraws: Transparent,
+    /// The overlays, which draw over the finished picture.
+    overlay: OverlayPass,
     /// True when the redraw's layout holds the opaque pairs: some object is a decal, and decals
     /// skip some layers.
     redraws_built: bool,
@@ -1102,6 +1110,7 @@ impl GpuDrivenRenderer {
             decals: Transparent::with_buffers(ids::DECAL_INSTANCES),
             redraw_layout: SortedLayout::redraws(),
             redraws: Transparent::with_buffers(ids::REDRAW_INSTANCES),
+            overlay: OverlayPass::default(),
             redraws_built: false,
             decal_depth_bound: None,
             camera_frame: None,
@@ -1563,9 +1572,9 @@ impl GpuDrivenRenderer {
                 targets,
                 input.scene,
                 input.batches,
-                |index, _| (layout.batch_base(index), 0),
+                &|index, _| (layout.batch_base(index), 0),
                 0,
-                |slot, key| skinning.sorted_pipeline(slot as u32, key),
+                &|slot, key| skinning.sorted_pipeline(slot as u32, key),
                 weighted,
                 moment,
                 self.graph.single_targets(targets),
@@ -1579,15 +1588,39 @@ impl GpuDrivenRenderer {
                 self.graph.decal_targets(),
                 input.scene,
                 input.batches,
-                |index, _| (layout.batch_base(index), 0),
+                &|index, _| (layout.batch_base(index), 0),
                 0,
-                |_, _| SkinnedPipeline::NotSkinned,
+                &|_, _| SkinnedPipeline::NotSkinned,
                 None,
                 None,
                 None,
                 &mut self.key_counts,
             )
             .map_err(out_of_memory)?;
+        // The overlays' layout holds pairs only while an overlay exists.
+        self.settings.note_overlay_use(input.scene, input.batches);
+        if self.settings.overlays().any() {
+            let layout = &self.layout;
+            self.overlay
+                .layout
+                .rebuild(
+                    &self.settings,
+                    &mut self.pipelines,
+                    FrameGraph::overlay_targets(),
+                    input.scene,
+                    input.batches,
+                    &|index, _| (layout.batch_base(index), 0),
+                    0,
+                    &|_, _| SkinnedPipeline::NotSkinned,
+                    None,
+                    None,
+                    None,
+                    &mut self.key_counts,
+                )
+                .map_err(out_of_memory)?;
+        } else if !self.overlay.layout.is_empty() {
+            self.overlay.layout = SortedLayout::overlays();
+        }
         // The redraw's layout holds every opaque pair, so it is built only while decals skip
         // some layers.
         self.redraws_built = self.redraws_wanted();
@@ -1599,9 +1632,9 @@ impl GpuDrivenRenderer {
                     targets,
                     input.scene,
                     input.batches,
-                    |index, _| (layout.batch_base(index), 0),
+                    &|index, _| (layout.batch_base(index), 0),
                     0,
-                    |slot, key| skinning.sorted_pipeline(slot as u32, key),
+                    &|slot, key| skinning.sorted_pipeline(slot as u32, key),
                     None,
                     None,
                     None,
@@ -1755,6 +1788,7 @@ impl GpuDrivenRenderer {
         input: &FrameInput<'_>,
         list: &mut DrawList,
         arena: &mut UploadArena,
+        over: &mut OverlayUploads,
     ) -> Result<bool, RecordError> {
         // A failure before the bound is known leaves no bound to compare, so a later frame retries
         // only on a changed scene.
@@ -1968,6 +2002,13 @@ impl GpuDrivenRenderer {
         self.redraws
             .reserve(&self.redraw_layout, 1)
             .map_err(out_of_memory)?;
+        let overlays = self.settings.overlays().places();
+        self.overlay
+            .draws
+            .reserve(&self.overlay.layout, overlays)
+            .map_err(out_of_memory)?;
+        let overlays_draw = self.overlay.prepare(&self.settings, input);
+        self.graph.set_overlays(overlays != 0, overlays_draw);
         // The list starts with the pipelines it creates, so the thread that draws can start to
         // build them before it replays the rest (see `null3d_gpu::drawlist`).
         let mut created_pipelines = !self.created;
@@ -2529,9 +2570,9 @@ impl GpuDrivenRenderer {
             input,
             list,
             arena,
+            over,
             table,
-            &self.physical_sky,
-            SHARED.cloud_noise,
+            (&self.physical_sky, SHARED.cloud_noise),
         )?;
         self.settings.follow_new_texels(&self.casters.shapes);
         physical_sky::record_stars(
@@ -2614,6 +2655,7 @@ impl GpuDrivenRenderer {
             unbound_buffer_bytes(Some(self.config.storage_binding_bytes)),
         )?;
         self.bind_decal_groups(list)?;
+        self.overlay.bind(list, self.camera_frame)?;
         self.background.prepare(
             list,
             arena,
@@ -3035,8 +3077,13 @@ impl GpuDrivenRenderer {
         let others = [&self.casters, &self.outlined];
         self.layout
             .upload_matrices(list, input, parity, upload_everything, others, changed)?;
-        self.layout
-            .upload_row_values(list, input, parity, upload_everything || values_remade)?;
+        self.layout.upload_row_values(
+            list,
+            over,
+            input,
+            parity,
+            upload_everything || values_remade,
+        )?;
         self.layout.upload_object_ranges(list, arena)?;
         self.layout.update_skinned(input.scene)?;
         if shadows {
@@ -3478,6 +3525,17 @@ impl GpuDrivenRenderer {
         // step ended.
         self.copy_feature_counts(list, input.scene.world(parity).radii(), camera_view_mask())?;
 
+        // The overlays upload last, so what they upload moves no other copy of the frame.
+        self.overlay.upload(
+            list,
+            over,
+            &self.settings,
+            &self.skinning,
+            input,
+            binding_bytes,
+        )?;
+        self.graph.set_upload_marks(over.marks());
+
         // Without an object that may hide others, until occlusion culling's pipelines are built,
         // or while its check finds that its passes do not pay, the frame draws no occluders' depth
         // and builds no pyramid: each camera view culls once, as without occlusion culling, into
@@ -3559,7 +3617,7 @@ impl GpuDrivenRenderer {
         let (sorted, transparent) = (&self.sorted, &self.transparent);
         let (decal_layout, decals) = (&self.decal_layout, &self.decals);
         let (redraw_layout, redraws) = (&self.redraw_layout, &self.redraws);
-        let particles = &self.particles;
+        let (particles, overlay) = (&self.particles, &self.overlay);
         let (settings, meshes) = (&self.settings, &self.meshes);
         let motion_state = &mut self.motion;
         let blended_layer = self.graph.blended_layer();
@@ -3786,6 +3844,7 @@ impl GpuDrivenRenderer {
                         particles,
                     )
                 }
+                Role::Overlays => overlay.record(list, skinning, settings, meshes, particles),
                 Role::DecalRedraw => {
                     let view = ViewId::CAMERA;
                     // The redrawn objects read the tint map as the opaque pass does.
@@ -4239,6 +4298,7 @@ impl GpuDrivenRenderer {
                 opaque::bind_moment_frame(list, &inputs, store)?;
             }
             self.camera_frame = Some(inputs);
+            self.overlay.forget_groups();
             self.decal_frame_stale = true;
             // The moment layer's colour pass draws with the same textures, and the moment store.
             if let Some(store) = self.graph.moment_store() {
@@ -4336,7 +4396,8 @@ impl GpuDrivenRenderer {
             + SunReachPass::UPLOAD_BYTES;
         let sorted = Transparent::upload_bound(&self.sorted, camera_views)
             + Transparent::upload_bound(&self.decal_layout, 1)
-            + Transparent::upload_bound(&self.redraw_layout, 1);
+            + Transparent::upload_bound(&self.redraw_layout, 1)
+            + Transparent::upload_bound(&self.overlay.layout, self.settings.overlays().places());
         let particles = self
             .particles
             .upload_bound(self.settings.particles(), camera_views);
@@ -4540,7 +4601,14 @@ impl FrameBuilder for GpuDrivenRenderer {
             took = self.lists.take(input.frame);
         }
         let (mut list, mut arena) = took?;
-        let result = self.record_into(input, &mut list, &mut arena);
+        let result = match self.lists.take_overlays(input.frame) {
+            Ok(mut over) => {
+                let result = self.record_into(input, &mut list, &mut arena, &mut over);
+                self.lists.restore_overlays(input.frame, over);
+                result
+            }
+            Err(error) => Err(error),
+        };
         // A failed frame stores the forecast of the state it leaves, which is the state the next
         // frame forecasts from: the layout it built, and the settings it used.
         let halted_forecast = if result.is_err() {
@@ -4570,6 +4638,10 @@ impl FrameBuilder for GpuDrivenRenderer {
 
     fn still(&self) -> crate::still::Still {
         self.lists.still()
+    }
+
+    fn overlays_changed(&self) -> bool {
+        self.lists.overlays_changed()
     }
 
     fn occluded_entries(&self, _frame: u32) -> Option<u32> {
@@ -4708,6 +4780,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.transparent.forget_gpu();
         self.decals.forget_gpu();
         self.redraws.forget_gpu();
+        self.overlay.forget_gpu();
         self.decal_depth_bound = None;
         self.camera_frame = None;
         self.decal_frame_stale = true;

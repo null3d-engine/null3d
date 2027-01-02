@@ -194,6 +194,7 @@ pub struct Ground {
 impl Ground {
     /// The ground of a square of `size` meters with `side` cells along each side, whose lowest
     /// heights are `cells`, row by row. It hides nothing before it has a [`GroundDetail`].
+    #[optimize(size)]
     pub fn new(size: f64, side: u32, cells: &[f32]) -> Result<Option<Self>, TryReserveError> {
         let wide = side as usize;
         if !(size > 0.0 && size.is_finite())

@@ -465,6 +465,7 @@ impl Layout {
     /// meshes that draw their trees of cluster patches; the casters' layout draws the trees of
     /// `scene_trees`, the scene's, whose buffers the scene's upload makes.
     #[allow(clippy::too_many_arguments)]
+    #[optimize(size)]
     pub(super) fn rebuild(
         &mut self,
         settings: &SceneSettings,
@@ -502,7 +503,9 @@ impl Layout {
         let mut largest_static = 0;
         let mut value_rows = [0u32; 2];
         for (id, batch) in batches.iter() {
-            let dynamic = batch.is_dynamic();
+            // The overlays draw every batch from the resident texture, so a dynamic one on an
+            // overlay leaves the ring of streamed textures alone.
+            let dynamic = batch.is_dynamic() && !batches.in_overlay(batch);
             let rows = if dynamic {
                 &mut streamed
             } else {
@@ -620,6 +623,10 @@ impl Layout {
             }
         };
         let any_key = |slot: usize| {
+            // An object on an overlay's layer draws in the overlays alone (see [`crate::overlay`]).
+            if scene.in_overlay(slot) {
+                return None;
+            }
             let object = scene.flags()[slot];
             let own = scene.materials()[slot];
             let material = if drawn.overrides() {
@@ -657,6 +664,9 @@ impl Layout {
         // Instance batches cast and receive shadows as their shadow bits say, take no outlines,
         // and no animated instance skins them.
         let batch_keys = |batch: &InstanceBatch| -> Option<BatchBucketKeys> {
+            if batches.in_overlay(batch) {
+                return None;
+            }
             let bits = batch.shadows();
             match drawn {
                 Drawn::Casters if bits & flags::CAST_SHADOWS == 0 => return None,

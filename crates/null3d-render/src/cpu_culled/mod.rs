@@ -93,6 +93,7 @@ mod layout;
 mod lights;
 mod motion;
 mod opaque;
+mod overlays;
 mod skin;
 mod transparent;
 
@@ -120,9 +121,9 @@ use crate::dfg;
 use crate::environment;
 use crate::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, HIDDEN, HaltFigures, KeyCounts,
-    LayoutWanted, MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings,
-    StillMarks, UploadArena, bind_frame_group, drawn_rows, joined_rows, out_of_memory, settled,
-    unbound_buffer_bytes,
+    LayoutWanted, MaterialStorage, MeshBuffers, OverlayUploads, ParityLists, RecordError,
+    SceneSettings, StillMarks, UploadArena, bind_frame_group, drawn_rows, joined_rows,
+    out_of_memory, settled, unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, PrepassColor, Role, ShadowPasses, TilePasses};
 use crate::graph::{GraphError, RenderGraph, RenderScale};
@@ -147,10 +148,11 @@ use crate::transmission::{self};
 use crate::triangle_pass::draw_triangle;
 use crate::view::{MAX_VIEWS, ViewFrame, ViewId};
 use cull::Culling;
-use data::{RingSlot, SharedTextures, matrices_of, write_matrices, write_row_values};
+use data::{Remade, RingSlot, SharedTextures, matrices_of, write_matrices, write_row_values};
 use layout::{BatchSlot, ClusterBucket, Clusters, DeviceDraws, Drawn, Layout, RESIDENT, STREAMED};
 use lights::LightTextures;
 use opaque::{LitTextures, OFFSETS_BYTES, Opaque, PatchView, Shading, ViewUpload};
+use overlays::{OverlayPass, RowTextures};
 use skin::Skins;
 use transparent::Transparent;
 
@@ -510,6 +512,8 @@ pub struct CpuCulledRenderer {
     /// which draw again after the decals.
     redraw_layout: SortedLayout,
     redraws: Transparent,
+    /// The overlays, which draw over the finished picture.
+    overlay: OverlayPass,
     /// True when the redraw's layout holds the opaque pairs: some object is a decal, and decals
     /// skip some layers.
     redraws_built: bool,
@@ -560,6 +564,7 @@ pub struct CpuCulledRenderer {
 }
 
 impl CpuCulledRenderer {
+    #[optimize(size)]
     pub fn new(mut config: CpuCulledConfig) -> Self {
         assert!(
             config.max_materials <= sizes::MAX_MATERIALS,
@@ -649,6 +654,7 @@ impl CpuCulledRenderer {
             decals: Transparent::new(config.multi_draw),
             redraw_layout: SortedLayout::redraws(),
             redraws: Transparent::new(config.multi_draw),
+            overlay: OverlayPass::new(config.multi_draw),
             redraws_built: false,
             decal_records_at: 0,
             redraw_records_at: 0,
@@ -852,6 +858,7 @@ impl CpuCulledRenderer {
     /// shadow maps. `wanted` says which of the other layouts a pass draws: the outlined objects,
     /// the objects whose material has a scatter radius, and the objects whose material keeps its
     /// display color; and whether the scene's draws get their motion pipelines.
+    #[optimize(size)]
     fn rebuild_layout(
         &mut self,
         input: &FrameInput<'_>,
@@ -1029,9 +1036,9 @@ impl CpuCulledRenderer {
                 targets,
                 input.scene,
                 input.batches,
-                place,
+                &place,
                 RESIDENT,
-                |slot, key| skins.sorted_pipeline(slot, key),
+                &|slot, key| skins.sorted_pipeline(slot, key),
                 weighted,
                 moment,
                 self.graph.single_targets(targets),
@@ -1047,15 +1054,42 @@ impl CpuCulledRenderer {
                 targets,
                 input.scene,
                 input.batches,
-                place,
+                &place,
                 RESIDENT,
-                |_, _| SkinnedPipeline::NotSkinned,
+                &|_, _| SkinnedPipeline::NotSkinned,
                 None,
                 None,
                 None,
                 &mut self.key_counts,
             )
             .map_err(out_of_memory)?;
+        // The overlays' layout holds pairs only while an overlay exists. Their batches' rows are
+        // all in the resident texture.
+        self.settings.note_overlay_use(input.scene, input.batches);
+        if self.settings.overlays().any() {
+            let targets = self.with_draw_index(FrameGraph::overlay_targets());
+            self.overlay
+                .layout
+                .rebuild(
+                    &self.settings,
+                    &mut self.pipelines,
+                    targets,
+                    input.scene,
+                    input.batches,
+                    &place,
+                    RESIDENT,
+                    &|_, _| SkinnedPipeline::NotSkinned,
+                    None,
+                    None,
+                    None,
+                    &mut self.key_counts,
+                )
+                .map_err(out_of_memory)?;
+            self.overlay.rebuilt(self.config.multi_draw);
+        } else if !self.overlay.layout.is_empty() {
+            self.overlay.layout = SortedLayout::overlays();
+            self.overlay.rebuilt(self.config.multi_draw);
+        }
         // The redraw's layout holds every opaque pair, so it is built only while decals skip some
         // layers. Its rows are listed a second time, after the decals'.
         self.redraws_built = self.redraws_wanted();
@@ -1069,9 +1103,9 @@ impl CpuCulledRenderer {
                     targets,
                     input.scene,
                     input.batches,
-                    place,
+                    &place,
                     RESIDENT,
-                    |slot, key| skins.sorted_pipeline(slot, key),
+                    &|slot, key| skins.sorted_pipeline(slot, key),
                     None,
                     None,
                     None,
@@ -1263,6 +1297,11 @@ impl CpuCulledRenderer {
             + Transparent::upload_bound(&self.sorted, views, self.config.multi_draw)
             + Transparent::upload_bound(&self.decal_layout, 1, self.config.multi_draw)
             + Transparent::upload_bound(&self.redraw_layout, 1, self.config.multi_draw)
+            + Transparent::upload_bound(
+                &self.overlay.layout,
+                self.settings.overlays().places(),
+                self.config.multi_draw,
+            )
             + cascades
             + outline
             + shadows
@@ -1287,6 +1326,7 @@ impl CpuCulledRenderer {
     /// material it holds and one for each material's custom values, and three.js's table of
     /// specular terms in the columns after them, and of the shadows' settings block and comparison
     /// sampler.
+    #[optimize(size)]
     fn create_fixed(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         shadows::create_objects(list, SHARED.shadows, SHARED.shadow_sampler, None)?;
         list.push(
@@ -1348,15 +1388,15 @@ impl CpuCulledRenderer {
     /// Makes the data textures and each view's draw records big enough for their layouts, and each
     /// view's index list textures big enough for the frame's list, with room to grow. Binds a
     /// view's textures again when one is new, and those of the new views, from `first_new` for
-    /// each kind of view in turn. Returns true when the resident texture is new, so it needs every
-    /// row again.
+    /// each kind of view in turn. Returns which textures of rows are new: a new resident texture
+    /// needs every row again.
     fn size_resources(
         &mut self,
         list: &mut DrawList,
         input: &FrameInput<'_>,
         first_new: [usize; 6],
         rebuilt: bool,
-    ) -> Result<bool, RecordError> {
+    ) -> Result<Remade, RecordError> {
         let limit = self.config.max_texture_size;
         let [seconds, _] = self.settings.clock_seconds();
         let remade = if rebuilt {
@@ -1435,7 +1475,7 @@ impl CpuCulledRenderer {
                 }
             }
         }
-        Ok(remade.resident)
+        Ok(remade)
     }
 
     /// Uploads changed world matrices of the scene and of static batches into the resident
@@ -1516,6 +1556,10 @@ impl CpuCulledRenderer {
             let Ok(batch) = input.batches.get(slot.id) else {
                 continue;
             };
+            // The overlays upload their own rows (see [`overlays`]).
+            if input.batches.in_overlay(batch) {
+                continue;
+            }
             upload_rows(list, slot, batch, range.start, range.count)?;
         }
         if let Some((first, rows)) = span {
@@ -1570,6 +1614,7 @@ impl CpuCulledRenderer {
         input: &FrameInput<'_>,
         list: &mut DrawList,
         arena: &mut UploadArena,
+        over: &mut OverlayUploads,
     ) -> Result<bool, RecordError> {
         // A failure before the bound is known leaves no bound to compare, so a later frame retries
         // only on a changed scene.
@@ -1639,6 +1684,9 @@ impl CpuCulledRenderer {
         let redraws = self.redraws_built && skipped != 0;
         self.graph
             .set_decals(!self.decal_layout.is_empty(), redraws);
+        let overlays_draw = self.overlay.prepare(&self.settings, input)?;
+        let overlays = self.settings.overlays().any();
+        self.graph.set_overlays(overlays, overlays_draw);
         // The depth copy draws for the blended objects drawn whose material reads it; every live
         // material that reads it takes the groups, whose blank texel an earlier draw binds.
         self.graph
@@ -1857,6 +1905,9 @@ impl CpuCulledRenderer {
         let first_new_skin = self.skin_draws.views();
         self.skin_draws.add_views(list, skin_views)?;
         let camera_rebound = textures_made || probes_remade || lights_remade & 1 != 0;
+        if camera_rebound {
+            self.overlay.forget_groups();
+        }
         if skin_views > 0 && (first_new_skin < skin_views || camera_rebound) {
             Opaque::bind_frame(list, ViewId::SUBSURFACE, Some(lit_for(lit, ViewId::CAMERA)))?;
         }
@@ -1925,9 +1976,9 @@ impl CpuCulledRenderer {
             input,
             list,
             arena,
+            over,
             table,
-            &self.physical_sky,
-            SHARED.cloud_noise,
+            (&self.physical_sky, SHARED.cloud_noise),
         )?;
         self.settings.follow_new_texels(&self.casters.shapes);
         physical_sky::record_stars(
@@ -1987,7 +2038,9 @@ impl CpuCulledRenderer {
             if skin_views > 0 {
                 Opaque::bind_frame(list, ViewId::SUBSURFACE, Some(camera))?;
             }
+            self.overlay.forget_groups();
         }
+        self.overlay.bind(list, lit_for(lit, ViewId::CAMERA))?;
         let any_probes = self.settings.probes().any();
         let list_probes = self.probes_listed || any_probes;
         self.probes_listed = any_probes;
@@ -2077,7 +2130,8 @@ impl CpuCulledRenderer {
             first_new_skin,
             first_new_tone,
         ];
-        let new_texture = self.size_resources(list, input, first_new, rebuilt)?;
+        let rows_remade = self.size_resources(list, input, first_new, rebuilt)?;
+        let new_texture = rows_remade.resident;
         self.upload_resident(list, input, rebuilt || new_texture)?;
         let motion_on =
             motion && self.layouts_moving && self.graph.motion_draws() && motion_frame.is_some();
@@ -2243,6 +2297,22 @@ impl CpuCulledRenderer {
             camera.map(|values| &values.camera),
             lines_bytes,
         )?;
+        // The overlays upload last, so what they upload moves no other copy of the frame.
+        self.overlay.upload(
+            list,
+            over,
+            &self.settings,
+            input,
+            &RowTextures {
+                layout: &self.layout,
+                skins: self.skins.textures(),
+                remade: rebuilt || rows_remade.any,
+                everything: rebuilt || new_texture,
+                limit: self.config.max_texture_size,
+            },
+        )?;
+        self.graph.set_upload_marks(over.marks());
+        let overlay = &self.overlay;
         let (culling, opaque, lines) = (&self.culling, &self.opaque, &self.lines);
         let blended_layer = self.graph.blended_layer();
         let single_layer = self.graph.single_layer();
@@ -2505,7 +2575,7 @@ impl CpuCulledRenderer {
                         draws,
                         at,
                         meshes,
-                        bind,
+                        &bind,
                         &hidden,
                         (particles, opaque.frame_slot(view)),
                         vertex_draws,
@@ -2531,12 +2601,22 @@ impl CpuCulledRenderer {
                         draws,
                         at,
                         meshes,
-                        bind,
+                        &bind,
                         &hidden,
                         (particles, opaque.frame_slot(view)),
                         vertex_draws,
                     )
                 }
+                Role::Overlays => overlay.record(
+                    list,
+                    over,
+                    settings,
+                    meshes,
+                    light_textures.slot(ViewId::CAMERA),
+                    scene_blank,
+                    particles,
+                    vertex_draws,
+                ),
                 Role::DecalRedraw if culling.frame(ViewId::CAMERA).is_some() => {
                     let view = ViewId::CAMERA;
                     let at = opaque.sorted_records_at(view, layout) + redraw_records_at;
@@ -2556,7 +2636,7 @@ impl CpuCulledRenderer {
                         draws,
                         at,
                         meshes,
-                        bind,
+                        &bind,
                         &hidden,
                         (particles, opaque.frame_slot(view)),
                         vertex_draws,
@@ -2642,7 +2722,7 @@ impl CpuCulledRenderer {
                         ids::draws_group(view),
                         at,
                         meshes,
-                        bind,
+                        &bind,
                         &hidden,
                         (particles, opaque.frame_slot(view)),
                         vertex_draws,
@@ -3289,7 +3369,14 @@ impl FrameBuilder for CpuCulledRenderer {
             took = self.lists.take(input.frame);
         }
         let (mut list, mut arena) = took?;
-        let result = self.record_into(input, &mut list, &mut arena);
+        let result = match self.lists.take_overlays(input.frame) {
+            Ok(mut over) => {
+                let result = self.record_into(input, &mut list, &mut arena, &mut over);
+                self.lists.restore_overlays(input.frame, over);
+                result
+            }
+            Err(error) => Err(error),
+        };
         // A failed frame stores the forecast of the state it leaves, which is the state the next
         // frame forecasts from.
         let halted_forecast = if result.is_err() {
@@ -3322,6 +3409,10 @@ impl FrameBuilder for CpuCulledRenderer {
 
     fn still(&self) -> crate::still::Still {
         self.lists.still()
+    }
+
+    fn overlays_changed(&self) -> bool {
+        self.lists.overlays_changed()
     }
 
     fn visible_entries(&self, frame: u32) -> Option<u32> {
@@ -3446,6 +3537,7 @@ impl FrameBuilder for CpuCulledRenderer {
         self.skin_draws.forget_gpu();
         self.tone_culling.forget_gpu();
         self.tone_draws.forget_gpu();
+        self.overlay.forget_gpu();
         self.pick.reset_gpu();
         self.tiles.forget_gpu();
         self.cascades_held = false;

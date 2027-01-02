@@ -84,6 +84,14 @@ struct BruteItem {
     side: Side,
 }
 
+/// The layer of an overlay, whose objects draw over the scene, so no query finds them.
+const OVERLAY: u32 = 0b100;
+
+/// True when a query of `layers` finds what draws on the layers `on`.
+fn found(on: u32, layers: u32) -> bool {
+    on & layers != 0 && on & OVERLAY == 0
+}
+
 /// Every item a query may find, as the scene and batches hold them after the frame's updates.
 fn brute_items(
     scene: &SceneStorage,
@@ -96,7 +104,7 @@ fn brute_items(
     let table = scene.cell_table();
     for slot in scene.created().iter_ones() {
         let s = slot as usize;
-        if scene.meshes()[s] == 0 || world.radii()[s] < 0.0 || scene.layers()[s] & layers == 0 {
+        if scene.meshes()[s] == 0 || world.radii()[s] < 0.0 || !found(scene.layers()[s], layers) {
             continue;
         }
         items.push(BruteItem {
@@ -108,7 +116,7 @@ fn brute_items(
         });
     }
     for (id, batch) in batches.iter() {
-        if batch.frame() == 0 || batch.layers() & layers == 0 {
+        if batch.frame() == 0 || !found(batch.layers(), layers) {
             continue;
         }
         let world = batch.current_world();
@@ -244,7 +252,8 @@ fn queries_give_brute_force_answers_as_the_scene_changes() {
     };
     let static_rows = batches.create(200, false, false, 1, 1, 1.0).unwrap();
     let moving_rows = batches.create(150, true, false, 3, 2, 1.8).unwrap();
-    for id in [static_rows, moving_rows] {
+    let menu_rows = batches.create(20, false, false, 1, 1, 1.0).unwrap();
+    for id in [static_rows, moving_rows, menu_rows] {
         let batch = batches.get_mut(id).unwrap();
         for r in 0..batch.capacity() as usize {
             let p = position(&mut rng);
@@ -255,6 +264,12 @@ fn queries_give_brute_force_answers_as_the_scene_changes() {
         }
     }
     batches.get_mut(moving_rows).unwrap().set_layers(0b10);
+    batches
+        .get_mut(menu_rows)
+        .unwrap()
+        .set_layers(0b1 | OVERLAY);
+    scene.set_overlay_layers(OVERLAY);
+    batches.set_overlay_layers(OVERLAY);
     let mut live: Vec<(Handle, bool)> = Vec::new();
     let mut checked = [0u32; 4];
     for frame in 1..=10u32 {
@@ -274,6 +289,9 @@ fn queries_give_brute_force_answers_as_the_scene_changes() {
             commands.push(Command::set_material(h, 1 + rng.below(2)));
             if rng.below(4) == 0 {
                 commands.push(Command::set_layers(h, 0b10));
+            }
+            if rng.below(12) == 0 {
+                commands.push(Command::set_layers(h, 0b10 | OVERLAY));
             }
             live.push((h, dynamic));
         }

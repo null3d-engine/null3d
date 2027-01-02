@@ -15,7 +15,7 @@ HDR | local exposure | 1845 | d80a368e0d88fb51
 HDR | volumetric fog | 1921 | b7c190dd10aa9ec6
 HDR | outlines | 1816 | 6b1550828c7c5c93
 HDR | the depth prepass | 1890 | 572668f65d6f14fe
-HDR | a custom effect | 1773 | 86b61cd04009845d
+HDR | a custom effect | 1773 | d3130a841a01adf0
 HDR | a decal | 1825 | 3892750cc8d7c7e7
 HDR | the weighted layer | 1875 | aa1bd50f130d862a
 HDR | the one-sample layer | 1742 | 4a90029f13e2344e
@@ -26,9 +26,9 @@ HDR | the motion view | 1942 | 40e3e6721d33cde3
 HDR | the physical sky with clouds | 1979 | f0e83a706b2fcfab
 HDR | cloud shadows | 1923 | 25988d97d20677b7
 HDR | a mirror | 2134 | 2944d055f6dfa383
-HDR | a full-screen pass | 1895 | bf40ef8830a4ed16
+HDR | a full-screen pass | 1895 | 41c4af29076f7d15
 HDR | a lower render scale | 1848 | d8b86472ef1aa39f
-HDR | every feature at once | 5537 | 41682bc624119959
+HDR | every feature at once | 5537 | 5a1d3580d7ef6732
 HDR | moment transparency | 2215 | 1ee1d3d0edc8dc5c
 HDR, MSAA | nothing | 1711 | 61ef3fd4ea4ff98d
 HDR, MSAA | the skin's blur | 1937 | bf2198e814ac260f
@@ -47,7 +47,7 @@ HDR, MSAA | local exposure | 1857 | 50201c6ad89f72cc
 HDR, MSAA | volumetric fog | 1936 | bc48cb29ad60aff1
 HDR, MSAA | outlines | 1825 | 6409db8478615c89
 HDR, MSAA | the depth prepass | 1899 | 372ca839be3a04cc
-HDR, MSAA | a custom effect | 1783 | b8ccf2403112f2cb
+HDR, MSAA | a custom effect | 1783 | 4ad3b7253f55900c
 HDR, MSAA | a decal | 1834 | c374a5c58fffa50c
 HDR, MSAA | the weighted layer | 1925 | 31e7cf9f688c5a0d
 HDR, MSAA | the one-sample layer | 1890 | 01a80a6fb66ace65
@@ -58,9 +58,9 @@ HDR, MSAA | the motion view | 1955 | b925c432ef76bf5f
 HDR, MSAA | the physical sky with clouds | 1990 | 3afae9bd38aa68f2
 HDR, MSAA | cloud shadows | 1932 | d948ac0dd1fd94bc
 HDR, MSAA | a mirror | 2183 | 9bece4faf6b81e55
-HDR, MSAA | a full-screen pass | 1943 | b0d39cb68f90a31f
+HDR, MSAA | a full-screen pass | 1943 | 2ad14df8a7bf4d8e
 HDR, MSAA | a lower render scale | 1859 | 9f8160d54b94ad8a
-HDR, MSAA | every feature at once | 5489 | 3554d6d491e41d78
+HDR, MSAA | every feature at once | 5489 | d4ef0980d7ef8e2d
 HDR, MSAA | moment transparency | 2279 | f123e44a1c7ee3cd
 8-bit, MSAA | nothing | 1507 | 6756f36579258300
 8-bit, MSAA | the skin's blur | 1513 | cbd4de0b3962765e
@@ -90,7 +90,7 @@ HDR, MSAA | moment transparency | 2279 | f123e44a1c7ee3cd
 8-bit, MSAA | the physical sky with clouds | 1786 | 7c96a947012c3381
 8-bit, MSAA | cloud shadows | 1708 | f56f293c13050e3c
 8-bit, MSAA | a mirror | 2082 | fd75052e5ab7683b
-8-bit, MSAA | a full-screen pass | 1739 | de0f554325350d6b
+8-bit, MSAA | a full-screen pass | 1739 | 99d299b5e59f75e2
 8-bit, MSAA | a lower render scale | 1639 | 738bb89d1084bb65
 8-bit, MSAA | every feature at once | 2890 | 7800c2d3b925a7c4
 8-bit, MSAA | moment transparency | 2075 | 78a79fdb4e516208

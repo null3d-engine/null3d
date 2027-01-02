@@ -760,8 +760,13 @@ impl TextureStore {
             if material == 0 || !created.get(slot) {
                 continue;
             }
-            let cell = cells.coords(scene.cells()[slot as usize]);
-            let pixels = sphere_pixels(view, world, slot as usize, cell);
+            // An overlay has a camera of its own, and its text shows every texel.
+            let pixels = if scene.in_overlay(slot as usize) {
+                INSIDE
+            } else {
+                let cell = cells.coords(scene.cells()[slot as usize]);
+                sphere_pixels(view, world, slot as usize, cell)
+            };
             note(&mut sweep.pixels, material, pixels);
         }
         if sweep.object >= capacity {
@@ -769,6 +774,12 @@ impl TextureStore {
                 let world = batch.world(parity);
                 let count = batch.active_count();
                 let material = drawn_material(materials, override_material, batch.material());
+                // One row tells of an overlay's batch: its textures stay whole.
+                if sweep.row < count && batches.in_overlay(batch) {
+                    left = left.saturating_sub(1);
+                    note(&mut sweep.pixels, material, INSIDE);
+                    sweep.row = count;
+                }
                 while sweep.row < count && left > 0 {
                     let row = sweep.row;
                     sweep.row += 1;

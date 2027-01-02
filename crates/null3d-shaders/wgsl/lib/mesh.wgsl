@@ -776,8 +776,11 @@ fn keeps_display_color(m: Material) -> bool {
 
 /// Exposed linear color `c` of a fragment at `relative`, its position relative to the camera, seen
 /// through the scene's fog, whose color the core exposes and the sun may light. A material with fog
-/// off keeps its color.
+/// off keeps its color, and so does every surface of an overlay (the OVERLAY builds).
 fn fogged(c: vec3f, relative: vec3f, m: Material) -> vec3f {
+#ifdef OVERLAY
+    return c;
+#else
     if ((u32(m.strengths.z) & NO_FOG) != 0u) {
         return c;
     }
@@ -787,6 +790,7 @@ fn fogged(c: vec3f, relative: vec3f, m: Material) -> vec3f {
         return hazed;
     }
     return mix(hazed, fog_light(relative, factor), factor);
+#endif
 }
 
 /// The exposed light that the fog sends toward the camera in front of a point at `relative`, whose
@@ -1148,8 +1152,12 @@ fn finish_material(m: Material, c: vec3f, pixel: vec2f) -> vec4f {
 
 /// The color a fragment of material `m` writes for exposed linear color `c` at framebuffer
 /// position `pixel`: `finish_exposed`, apart from the tone curve for a material whose color is the
-/// display's already, which the vignette still darkens.
+/// display's already, which the vignette still darkens. The OVERLAY builds write the color that the
+/// display shows, encoded and nothing else.
 fn finish_exposed_material(m: Material, c: vec3f, pixel: vec2f) -> vec4f {
+#ifdef OVERLAY
+    return null3d::tonemap::finish_overlay(c);
+#else
 #ifdef TONE_MAP
     if (keeps_display_color(m)) {
         return null3d::tonemap::finish_unmapped(
@@ -1162,6 +1170,7 @@ fn finish_exposed_material(m: Material, c: vec3f, pixel: vec2f) -> vec4f {
     }
 #endif
     return finish_exposed(c, pixel);
+#endif
 }
 
 /// A direction from the mesh into the world: the instance's world matrix without its translation.

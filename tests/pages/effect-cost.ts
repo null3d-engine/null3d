@@ -22,7 +22,9 @@
 // background covers most of it. ?background=none leaves out its background color. The sharpen
 // effect draws the same wall of boxes, in two colors, and sharpens it at `?strength=`, 0.6 by
 // default, at the whole canvas's render scale, where the sharpening runs in the second step of the
-// two-step pass.
+// two-step pass. The overlay effect shows a menu of 1,000 letters and 20 panels on an overlay, at the
+// screen's whole pixel ratio. The canvas effect has no overlay: its off side halves the canvas's width
+// and height and its on side keeps them, with the same pixels of the scene on both.
 // ?antialias= sets the engine's anti-aliasing mode: with ?gpu=compat, msaa starts on the 8-bit path
 // and fxaa on HDR color, so two loads with count=0 give the cost of the move to HDR color. The effect's scene fills the window at the render scale that ?scale= fixes, 1 by default,
 // with the governor off. After a warm-up, the page measures play with the effect off and on in
@@ -78,6 +80,8 @@ const SKETCHES = {
 	sky: './sketches/sky-cost-sketch.ts',
 	vignette: './sketches/vignette-cost-sketch.ts',
 	sharpen: './sketches/sharpen-cost-sketch.ts',
+	overlay: './sketches/overlay-cost-sketch.ts',
+	canvas: './sketches/overlay-cost-sketch.ts',
 	lens: './sketches/lens-cost-sketch.ts',
 	compute: './sketches/compute-cost-sketch.ts',
 	clouds: './sketches/clouds-cost-sketch.ts',
@@ -155,7 +159,9 @@ run('effect-cost', async () => {
 	const area = `${kind === null ? '' : `&kind=${kind}`}${params.has('image') ? '&image' : ''}`;
 	/** The switches that a sketch uses to lift a small cost above the frame's own movement. */
 	const smallCost = `${repeat === null ? '' : `&repeat=${repeat}`}${clear ? '&clear' : ''}${bloomOff ? '&bloom=off' : ''}${bounceOff ? '&bounce=off' : ''}${reflection === null ? '' : `&reflection=${reflection}`}`;
-	sketch.search = `?scale=${scale}&fixed${size === null ? '' : `&size=${size}`}${count === null ? '' : `&count=${count}`}${taps === null ? '' : `&taps=${taps}`}${effect === 'blur' ? '&pan' : ''}${samples === null ? '' : `&samples=${samples}`}${meter === null ? '' : `&meter=${meter}`}${slices === null ? '' : `&slices=${slices}`}${steps === null ? '' : `&steps=${steps}`}${strength === null ? '' : `&strength=${strength}`}${aoScale === null ? '' : `&aoscale=${aoScale}`}${area}${moving ? '&moving' : ''}${base === null ? '' : `&base=${base}`}${fill === null ? '' : `&fill=${fill}`}${background === null ? '' : `&background=${background}`}${night ? '&night' : ''}${look === null ? '' : `&look=${encodeURIComponent(look)}`}${smallCost}${effect === 'subsurface-lut' ? '&cluster=1&maps=1' : ''}`;
+	/** The screen's pixel ratio, for the two effects that draw a canvas of the screen's own pixels. */
+	const ratio = effect === 'overlay' || effect === 'canvas' ? `&ratio=${devicePixelRatio}` : '';
+	sketch.search = `?scale=${scale}${ratio}&fixed${size === null ? '' : `&size=${size}`}${count === null ? '' : `&count=${count}`}${taps === null ? '' : `&taps=${taps}`}${effect === 'blur' ? '&pan' : ''}${samples === null ? '' : `&samples=${samples}`}${meter === null ? '' : `&meter=${meter}`}${slices === null ? '' : `&slices=${slices}`}${steps === null ? '' : `&steps=${steps}`}${strength === null ? '' : `&strength=${strength}`}${aoScale === null ? '' : `&aoscale=${aoScale}`}${area}${moving ? '&moving' : ''}${base === null ? '' : `&base=${base}`}${fill === null ? '' : `&fill=${fill}`}${background === null ? '' : `&background=${background}`}${night ? '&night' : ''}${look === null ? '' : `&look=${encodeURIComponent(look)}`}${smallCost}${effect === 'subsurface-lut' ? '&cluster=1&maps=1' : ''}`;
 	const engine = await createEngine({
 		canvas,
 		sketch,

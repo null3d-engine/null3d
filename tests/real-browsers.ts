@@ -1250,6 +1250,7 @@ export const TIMED_PLANS: ReadonlySet<string> = new Set([
 	'effects',
 	'effects-joined',
 	'sharpen',
+	'overlay',
 	'physical-sky',
 	'clouds',
 	'occlusion',

@@ -272,6 +272,7 @@ export {
 	addonNamespaces,
 	declareAddonNamespace,
 } from './scene/namespaces';
+export type { Overlay, OverlayOptions } from './scene/overlay';
 export type {
 	ParticleBuffer,
 	ParticleBufferOptions,

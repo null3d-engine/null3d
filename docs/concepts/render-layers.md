@@ -86,6 +86,14 @@ scene.createMesh({ mesh: caveRock, material: rock, layers: INTERIOR, castShadows
 
 The rule holds for spot and point lights too. To keep an object's shadow out of one light, leave that object's layer out of the light's mask.
 
+## Layers of an overlay
+
+An [overlay](../api/overlays.md) takes its objects by their layers, and draws them over the finished picture. An object on one of an overlay's layers leaves the scene. No camera draws it, whatever layers the camera has, and it casts no shadow. The mask of an overlay cannot include layer 0, where every object starts.
+
+An object on the layers of two overlays draws in both. Hiding an overlay does not give its objects back to the scene, and `overlay.destroy()` does.
+
+Creating or removing an overlay rebuilds the engine's tables of what it draws. So does an object that moves between a layer of the scene and a layer of an overlay. Show and hide a menu with `overlay.setEnabled` or `setVisible`, which rebuild nothing.
+
 ## How the engine tests layers
 
 The engine tests each mask while it culls the scene, beside the test against the camera's view. The [`layers.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/layers.rs) module holds the test that shares a bit. [Culling](culling.md) describes the rest of the cull.
@@ -100,6 +108,7 @@ A new mask rebuilds none of the engine's tables of what it draws. On WebGPU it r
 
 - [Objects and transforms](../api/objects.md): `setLayers` and the other object calls.
 - [Cameras](../api/cameras.md): the camera's layers.
+- [Overlays](../api/overlays.md): objects that draw over the finished picture.
 - [Scene](../api/scene.md): the `layers` option, and when changes take effect.
 - [Culling](culling.md): the test that masks join.
 - [Raycasting and spatial queries](../api/raycast.md) and [Custom passes and render targets](../guides/custom-passes.md): raycasts, overlap queries and declared render passes take layer masks too.

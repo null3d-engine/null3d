@@ -67,6 +67,7 @@ impl Scene {
                 layers: SetLayers::All(1),
             },
             orders: Some(&self.orders),
+            order: 0.0,
         }
     }
 

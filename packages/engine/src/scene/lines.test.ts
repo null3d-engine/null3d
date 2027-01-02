@@ -89,6 +89,7 @@ function rowCalls(log: string[]): LineBatchRows {
 	return {
 		setActiveCount: (count) => log.push(`active ${count}`),
 		setLayers: (mask) => log.push(`layers ${mask}`),
+		setRenderOrder: (order) => log.push(`order ${order}`),
 		markDirty: (start, count) => log.push(`dirty ${start} ${count}`),
 		destroy: () => log.push('destroy'),
 		destroyedFrame: -1,
@@ -301,6 +302,7 @@ describe('line batches', () => {
 		const lines = new LineBatch(core, 7, 5, material, rowCalls(log), checks);
 		lines.setActiveCount(3);
 		lines.setLayers(6);
+		lines.setRenderOrder(4);
 		lines.markDirty();
 		lines.markDirty(2);
 		lines.setWidth(4);
@@ -308,6 +310,7 @@ describe('line batches', () => {
 		expect(log).toEqual([
 			'active 3',
 			'layers 6',
+			'order 4',
 			'dirty 0 5',
 			'dirty 2 3',
 			'lines.setWidth width 4',

@@ -164,6 +164,8 @@ fn custom(textures: u32, row_values: bool) -> Shading {
         caster: true,
         object_ids: false,
         shapes_depth: false,
+        unlit: false,
+        reads_clock: true,
     })
 }
 

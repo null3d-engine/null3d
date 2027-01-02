@@ -59,6 +59,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::ops::Range;
 
+use null3d_core::bitset::Bitset;
 use null3d_core::handle::Handle;
 use null3d_gpu::drawlist::{sizes, state_flags, template, vertex};
 
@@ -143,6 +144,12 @@ pub struct CustomShading {
     /// True when its fragment shader can leave a sample that its triangle covers, or write a depth
     /// of its own, so a pass of its vertex shader alone draws another depth than its surface has.
     pub shapes_depth: bool,
+    /// True when its WGSL declares `fn unlit`, so its color is the one that it writes, with no
+    /// light: the custom materials that an overlay draws.
+    pub unlit: bool,
+    /// True when its WGSL may read the frame's time, so an overlay that draws with it shows
+    /// another picture in every frame.
+    pub reads_clock: bool,
 }
 
 impl CustomShading {
@@ -159,11 +166,24 @@ impl CustomShading {
             caster: false,
             object_ids: false,
             shapes_depth: false,
+            unlit: false,
+            reads_clock: true,
         })
     }
 }
 
 impl Shading {
+    /// True for a custom material whose WGSL may read the frame's time.
+    pub const fn reads_clock(self) -> bool {
+        matches!(
+            self,
+            Self::Custom(CustomShading {
+                reads_clock: true,
+                ..
+            })
+        )
+    }
+
     /// The render pipeline template that draws with this shading.
     pub const fn template(self) -> u32 {
         match self {
@@ -290,6 +310,15 @@ impl Shading {
     /// custom material's does whose WGSL discards pixels or writes its own depth.
     pub const fn shapes_depth(self) -> bool {
         matches!(self, Shading::Custom(custom) if custom.shapes_depth)
+    }
+
+    /// True when an overlay can draw with this shading: it shows its own color with no light.
+    pub const fn draws_on_overlay(self) -> bool {
+        match self {
+            Shading::Unlit | Shading::UnlitMap | Shading::Sprite | Shading::SpriteMap => true,
+            Shading::Custom(custom) => custom.unlit,
+            _ => false,
+        }
     }
 
     /// True when its shader reads the displacement map's values from the material's custom values:
@@ -1457,6 +1486,11 @@ pub struct MaterialTable {
     changed: Range<u32>,
     /// The ids whose custom values changed since the last upload; empty when none did.
     values_changed: Range<u32>,
+    /// True when one of those changes is of a material that the scene draws.
+    scene_changed: bool,
+    /// The materials that only overlays draw, by id (see [`crate::overlay`]). A change of their
+    /// values changes nothing that the scene's views draw.
+    overlay_only: Bitset,
     /// The kinds of values ([`change`]) that calls changed in each material since the last
     /// [`Self::drain_value_changes`], and the ids of the materials with any.
     value_changes: Vec<u8>,
@@ -1525,6 +1559,8 @@ impl MaterialTable {
             capacity,
             changed: 0..0,
             values_changed: 0..0,
+            scene_changed: false,
+            overlay_only: Bitset::new(capacity),
             value_changes: Vec::with_capacity(capacity as usize),
             changed_values: Vec::with_capacity(capacity as usize),
             maps_changed: false,
@@ -1614,6 +1650,7 @@ impl MaterialTable {
         // A new row's values start at zero on the GPU too; a reused row's hold the last material's.
         if reused || !matches!(shading, Shading::Custom(_)) || textures > 0 {
             self.values_changed = marked(&self.values_changed, id);
+            self.scene_changed |= !self.overlay_only.get(id);
         }
         self.mark_row(id);
         Ok(id)
@@ -1859,6 +1896,7 @@ impl MaterialTable {
         let differs = *row != *values;
         row.copy_from_slice(values);
         self.values_changed = marked(&self.values_changed, id);
+        self.scene_changed |= !self.overlay_only.get(id);
         if differs {
             self.note_change(id, change::OWN);
         }
@@ -2016,6 +2054,7 @@ impl MaterialTable {
             let start = id as usize * MATERIAL_FLOATS + copy;
             self.values[start..start + values.len()].copy_from_slice(values);
             self.values_changed = marked(&self.values_changed, id);
+            self.scene_changed |= !self.overlay_only.get(id);
         }
         Ok(())
     }
@@ -2046,6 +2085,7 @@ impl MaterialTable {
     /// Adds a row to the range that the next frame uploads.
     fn mark_row(&mut self, id: u32) {
         self.changed = marked(&self.changed, id);
+        self.scene_changed |= !self.overlay_only.get(id);
     }
 
     /// Gives a material a map in `slot`: a texture, or none with `Handle::NONE`, which the
@@ -2106,6 +2146,7 @@ impl MaterialTable {
         let margin = &mut self.margins[id as usize];
         *margin = margin.max(bias.abs()).max((scale + bias).abs());
         self.values_changed = marked(&self.values_changed, id);
+        self.scene_changed |= !self.overlay_only.get(id);
         self.maps_changed = true;
         if self.flags(id) & flag::HEIGHT_NORMALS != 0 {
             self.put_map(id, MapSlot::Normal, Handle::NONE, false);
@@ -2133,6 +2174,7 @@ impl MaterialTable {
         values[height::SCALE] = scale;
         values[height::BIAS] = bias;
         self.values_changed = marked(&self.values_changed, id);
+        self.scene_changed |= !self.overlay_only.get(id);
         if differs && self.has_heights(id) {
             self.note_change(id, change::HEIGHT);
         }
@@ -2404,6 +2446,13 @@ impl MaterialTable {
         maps
     }
 
+    /// Every texture that a material reads, with `Handle::NONE` among them: its maps, its
+    /// displacement map and its light map's direction map.
+    pub(crate) fn textures_of(&self, id: u32) -> impl Iterator<Item = Handle> + use<> {
+        let others = [self.displacement_map(id), self.light_map_direction(id)];
+        self.maps(id).into_iter().chain(others)
+    }
+
     /// The transmission or thickness map of a material, in that order, or `Handle::NONE`.
     pub fn volume_map(&self, id: u32, thickness: bool) -> Handle {
         self.volume
@@ -2477,8 +2526,22 @@ impl MaterialTable {
             .map_or(decal_mode::REPLACE, |v| v.round() as u32)
     }
 
+    /// Says which materials only overlays draw, by id, as the draw tables found them.
+    pub(crate) fn set_overlay_only(&mut self, only: &Bitset) {
+        self.overlay_only.clear_all();
+        for id in only.iter_ones() {
+            self.overlay_only.insert(id);
+        }
+    }
+
+    /// True once after a row or a custom value changed of a material that the scene draws.
+    pub(crate) fn take_scene_changed(&mut self) -> bool {
+        std::mem::take(&mut self.scene_changed)
+    }
+
     /// Marks every row changed, so the next frame uploads the whole table.
     pub fn mark_changed(&mut self) {
+        self.scene_changed = true;
         self.changed = 0..self.len();
         self.values_changed = 0..self.len();
     }
@@ -2606,6 +2669,7 @@ impl MaterialTable {
                     values[height::LAYER] = vertex;
                     values[height::PIXEL_LAYER] = pixel;
                     self.values_changed = marked(&self.values_changed, id);
+                    self.scene_changed |= !self.overlay_only.get(id);
                 }
             }
             // A custom material reads its textures' layers from its custom values, in both stages.
@@ -2621,6 +2685,7 @@ impl MaterialTable {
                 }
                 if moved {
                     self.values_changed = marked(&self.values_changed, id);
+                    self.scene_changed |= !self.overlay_only.get(id);
                 }
             }
         }
@@ -2649,7 +2714,7 @@ mod tests {
     fn templates_from_64_to_the_first_custom_one_belong_to_the_engine() {
         let mut table = MaterialTable::with_capacity(1);
         let first = template::CUSTOM_FIRST;
-        assert_eq!(first, 147);
+        assert_eq!(first, 151);
         let id = table
             .create(CustomShading::standard(first), 0, [1.0; 4])
             .unwrap();

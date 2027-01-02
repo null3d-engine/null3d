@@ -58,7 +58,19 @@ Thin geometry suffers most. Stair treads, roof edges and railings break into str
 
 A page that caps `maxPixelRatio` below the preset's cap gets that floor by default. [Thin geometry at a low render scale](../concepts/quality-presets.md#thin-geometry-at-a-low-render-scale) shows the fault and the settings that prevent it.
 
-Draw your interface in HTML over the canvas, where it stays sharp. To keep the whole canvas on a device, set `quality.set({ minRenderScale: 1 })`. The savings of the pixel ratio cap and the render scale multiply. At a ratio of 1.5 and a scale of 0.5, the phone above fills 0.19 million pixels.
+Draw your interface in HTML over the canvas, or in an [overlay](../api/overlays.md), which the engine draws at the canvas's own pixels. Both stay sharp at every render scale. To keep the whole canvas on a device, set `quality.set({ minRenderScale: 1 })`. The savings of the pixel ratio cap and the render scale multiply. At a ratio of 1.5 and a scale of 0.5, the phone above fills 0.19 million pixels.
+
+### A sharp interface over a softer scene
+
+An [overlay](../api/overlays.md) draws at the canvas's pixel ratio, and the scene at that ratio times the render scale. So a game can draw its menus at the phone's full ratio while the scene fills fewer pixels:
+
+```ts
+// The canvas has up to 3 device pixels per CSS pixel. The scene draws at most half of them across
+// and half of them down, and the governor can lower it to a third.
+quality.set({ maxPixelRatio: 3, maxRenderScale: 0.5, minRenderScale: 0.34 });
+```
+
+On the phone above, the scene then fills 0.74 million pixels at the scale of 0.5, as it does at a ratio of 1.5 with the whole canvas. The canvas itself has 2.96 million pixels, and the last step of the frame fills them all. It scales the image up, and then the overlay draws. That step costs GPU time and memory bandwidth in every frame, with an overlay or without one. Compare a `maxPixelRatio` of 2 and of 3 on the phones that you support ([Testing on real devices](#testing-on-real-devices)).
 
 ## Shadows
 
@@ -201,6 +213,7 @@ Desktop browsers that emulate a phone show neither its GPU nor its heat, so test
 
 ## Related pages
 
+- [Overlays](../api/overlays.md): menus and text at the canvas's own pixels.
 - [Choose the devices that your game supports](choose-devices.md): from your test runs to the store's rules.
 - [Quality presets](../concepts/quality-presets.md): how the engine chooses a preset, and each preset's settings.
 - [Quality API](../api/quality.md): the preset and settings in the sketch.

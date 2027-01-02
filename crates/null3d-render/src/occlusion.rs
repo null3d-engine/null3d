@@ -232,6 +232,7 @@ impl Occluders {
             }
             if scene.meshes()[s] == 0
                 || scene.skins()[s] != 0
+                || scene.in_overlay(s)
                 || scene.layers()[s] & frame.layers == 0
                 || !solid(
                     materials,

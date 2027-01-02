@@ -82,7 +82,9 @@
 // depth pyramid, trace it and copy the opaque colors in every frame.
 // `--coat-sheen` gives S1's boxes a clear coat and a sheen, the shaders of layered
 // materials. `--weighted` puts a column of smoke of the weighted blending over S1, whose 2,000
-// puffs rise in every frame, which the camera's weighted layer draws. `--decals` puts a ground
+// puffs rise in every frame, which the camera's weighted layer draws. `--overlay` draws a menu of 600 letter
+// quads on an overlay, which move and change their colors and atlas cells in every frame.
+// `--decals` puts a ground
 // with a batch of decals under S1, which turn every frame, so the decal pass culls, orders and
 // uploads their rows in every frame. `--passes` adds a full-screen pass that reads S1's color
 // at half the render size, whose texture a custom effect adds as a glow, and changes the pass's
@@ -172,6 +174,7 @@
 //   bun run bench:allocation --subsurface --gpu webgl2
 //   bun run bench:allocation --ssr --gpu webgl2
 //   bun run bench:allocation --weighted --gpu webgl2
+//   bun run bench:allocation --overlay --gpu webgl2
 //   bun run bench:allocation --decals --gpu webgl2
 //   bun run bench:allocation --particles --gpu webgl2
 //   bun run bench:allocation --passes --gpu webgl2
@@ -894,6 +897,7 @@ export const PAGE_SWITCHES: readonly PageSwitch[] = [
 	},
 	{ flag: '--coat-sheen', query: '&coatSheen' },
 	{ flag: '--weighted', query: '&weighted', budgets: WEIGHTED_BUDGETS },
+	{ flag: '--overlay', query: '&overlay' },
 	{ flag: '--decals', query: '&decals', passes: 1 },
 	{ flag: '--particles', query: '&particles', passes: 1 },
 	{ flag: '--passes', query: '&passes', passes: 2 },

@@ -172,6 +172,33 @@ const LEVEL_ROUNDING_TOLERANCE = {
 	maxDiffRatio: 16 / (MODELS_IMAGE.width * MODELS_IMAGE.height),
 };
 
+/** The sketch of the overlay tests: a menu of known colors over a scene with every effect on. */
+const OVERLAY_SKETCH = 'tests/pages/sketches/overlay-sketch.ts';
+
+/**
+ * A menu that an overlay draws, with text of 12, 16 and 24 pixels: over the whole scene, over the
+ * scene at half the render scale, over two views, and on the 8-bit path. The menu's pixels are the
+ * same in each (tests/image/overlay.spec.ts compares them).
+ */
+function overlayTests(): ImageTest[] {
+	const test = (name: string, query: string): ImageTest => ({
+		name,
+		sketch: `${OVERLAY_SKETCH}?text${query}`,
+		hold: 1,
+	});
+	return [
+		test('overlay', ''),
+		test('overlay-scale-50', '&scale=0.5'),
+		test('overlay-views', '&views'),
+		{
+			...test('overlay-8-bit', ''),
+			tiers: ['webgpu', 'webgl2'],
+			switches: ['hdr=off'],
+			expect: { hdr: false },
+		},
+	];
+}
+
 /** The sketch of the bloom tests: glowing shapes on a dark ground (bench/scenes/bloom.ts). */
 const BLOOM_SKETCH = 'tests/pages/sketches/bloom-sketch.ts';
 
@@ -1203,6 +1230,10 @@ function demoTest(demo: (typeof DEMOS)[number]): ImageTest {
 		...(demo.name === 'canvas-screen' && {
 			deviceTolerance: { threshold: 0.1, maxDiffRatio: 0.035 },
 		}),
+		// The browser paints the menu's words too, and each system shapes small letters its own way.
+		// Two Linux machines drew 3.81 per cent of the pixels differently, all of them in the words,
+		// and the limit sits a third above that.
+		...(demo.name === 'drawn-menu' && { deviceTolerance: { maxDiffRatio: 0.05 } }),
 		...(demo.swiftShaderSwitches && { swiftShaderSwitches: demo.swiftShaderSwitches }),
 		// The hero shadow is fine detail on one object, so its demo draws larger than the
 		// other demos, where the tile size's difference shows.
@@ -2355,6 +2386,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		expect: { rested: true },
 		timeoutSeconds: 120,
 	},
+	...overlayTests(),
 	...bloomTests(),
 	...dofTests(),
 	...motionBlurTests(),

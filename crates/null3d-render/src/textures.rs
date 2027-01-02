@@ -883,6 +883,11 @@ pub struct TextureStore {
     /// The slots of the textures whose texels changed since the last check, as
     /// [`Self::new_texels`] says.
     new_texels: Bitset,
+    /// True when the last recorded texture work did more than give new texels to textures that
+    /// only overlays draw.
+    scene_work: bool,
+    /// The textures that only overlays draw, by slot (see [`crate::overlay`]).
+    overlay_only: Bitset,
     /// True when the newest state of a pass moved to its target's other layers, so maps of the
     /// target read another layer, while every other texture stays as it was.
     pass_layers_changed: bool,
@@ -927,6 +932,8 @@ impl TextureStore {
             max_anisotropy: DEFAULT_MAX_ANISOTROPY,
             layers_changed: false,
             new_texels: Bitset::default(),
+            scene_work: false,
+            overlay_only: Bitset::default(),
             pass_layers_changed: false,
             stats: UploadStats::default(),
             placeholder: Handle::NONE,
@@ -2403,6 +2410,28 @@ impl TextureStore {
         self.new_texels.clear_all();
     }
 
+    /// Says which textures only overlays draw, by slot, as the draw tables found them.
+    pub(crate) fn set_overlay_only(&mut self, only: &Bitset) {
+        self.overlay_only.clear_all();
+        for slot in only.iter_ones() {
+            self.overlay_only.insert(slot);
+        }
+    }
+
+    /// Notes that the scene shows `texture` too, so its new texels reach a resting view.
+    pub(crate) fn take_from_overlays(&mut self, texture: Handle) {
+        if !texture.is_none() {
+            self.overlay_only.clear(texture.slot());
+        }
+    }
+
+    /// True when the last recorded texture work did more than give new texels to textures that
+    /// only overlays draw, such as an upload of a texture that the scene shows, or an array that
+    /// grew.
+    pub(crate) fn scene_work(&self) -> bool {
+        self.scene_work
+    }
+
     /// True once after the newest state of a pass moved to its target's other layers, so the maps
     /// of the target read another layer. A pass with an odd count of steps moves it in each frame
     /// that it runs. An even count writes both states and leaves the newest in the same layers, and
@@ -2460,6 +2489,7 @@ impl TextureStore {
     /// Records everything but the bind groups.
     fn record_work(&mut self, list: &mut DrawList, frame: u32) -> Result<(), RecordError> {
         self.recorded = frame;
+        let start = list.len();
         for &(id, _) in &self.retired {
             list.push(Op::DestroyTexture, &[id])?;
         }
@@ -2473,6 +2503,7 @@ impl TextureStore {
             list.push(Op::Submit, &[])?;
         }
         self.record_releases(list, frame)?;
+        self.scene_work = list.len() != start;
         self.upload(list, frame)?;
         for &(id, layer) in &self.finished {
             list.push(Op::GenerateMipmaps, &[id, layer])?;
@@ -2810,6 +2841,7 @@ impl TextureStore {
             {
                 continue;
             }
+            self.scene_work |= !self.overlay_only.get(index);
             let key = self.arrays[slot.array as usize].key;
             let id = self.array_id(slot.array);
             let levels = slot.source_levels(key);
@@ -3109,6 +3141,7 @@ impl TextureStore {
     /// Forgets every GPU object after the thread that draws replaced the GPU. Textures whose
     /// images the thread still holds, or whose data the store still holds, upload again from the
     /// start; the rest wait for new texels.
+    #[optimize(size)]
     pub fn reset_gpu(&mut self) {
         if self.apart {
             // The GPU holds what the load-only frames made. Only the render graph's targets are new.

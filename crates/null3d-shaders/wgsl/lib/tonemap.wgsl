@@ -48,6 +48,9 @@ const SCENE_COLOR_TRUNCATES: u32 = 2048u;
 /// operator's: the scene shaders store the exposed light itself in place of the display's color.
 /// The probe's filter decodes it, so a surface that reflects the probe takes the tone curve once.
 const RADIANCE: u32 = 5u;
+/// The tone-mapping code of an overlay's frame, which draws on the canvas after the final pass: a
+/// custom material that shows its own color writes it encoded and nothing else.
+const OVERLAY: u32 = 6u;
 
 /// Exposed linear scene color after the tone mapping: linear color from 0 to 1. Without tone
 /// mapping, the exposed color is clipped at 1. A probe's capture view on the 8-bit path stores the
@@ -201,4 +204,11 @@ fn finish_unmapped(
 #else
     return vec4f(limited, 1.0);
 #endif
+}
+
+/// The color that a surface of an overlay writes for linear color `c`: `c` from 0 to 1, encoded for
+/// the canvas. No curve, exposure, vignette or dither touches it, so a texel of an 8-bit sRGB
+/// texture comes out as it went in. A NaN draws black.
+fn finish_overlay(c: vec3f) -> vec4f {
+    return vec4f(linear_to_srgb(saturate(limit_hdr(c))), 1.0);
 }
