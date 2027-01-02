@@ -19,9 +19,10 @@ the keep-rule's bounds sat inside one march's spread. A half-size history now ta
 in each pixel and frame; the history is read back with one linear sample over the drawn corner;
 the keep-rule's bounds are 0.45 and 0.8; and High runs 32 steps per ray, which cuts the march's
 noise further. The owner approved the resulting picture. On this computer's GPU in a quiet window at
-load 4.8 to 5.1 the 32-step High look presents 48.4 fps with the GPU's frame at a median of 27.7 ms
-and a p95 of 37.7 ms; the Low preset controls before and after present 60.0 fps at 12.3 and
-12.2 ms. The original drew 19-20 fps at 98 ms, and the flat-layer cut drew 60 fps without the
+load 5.6 to 6.0 the 32-step High look presents 50.4 fps with the GPU's frame at a median of 26.0 ms
+and a p95 of 39.1 ms; the Low preset controls before and after present 60.0 fps at 12.0 and
+12.2 ms. An earlier quiet-window reading of the same build at load 4.8 to 5.1 gave 48.4 fps at
+27.7 ms. The original drew 19-20 fps at 98 ms, and the flat-layer cut drew 60 fps without the
 heaped look the owner chose. The owner chose the clean look at whatever frame rate it reaches. The
 demo's hour moves to a Time of day panel shared with the lighthouse demo: Auto runs the day, Manual
 holds the hour that the dial sets, and the pointer only orbits the camera.
@@ -72,7 +73,7 @@ helpers; readings list the load when it could be noted.
 | 16 steps, half-size history, random starts, linear read, same pines and chain | 51.8 | 26.9 | p95 33.3 ms | 6.24M | 98 |
 | 20 steps, same | 48.2 | 30.1 | p95 33.5 ms | 6.29M | 83 |
 | 24 steps, same | 44.7 | 32.4 | p95 33.7 ms | 6.27M | 82 |
-| 32 steps, same, the final High setting | 48.4 | 27.7 | p95 33.8 ms | 6.22M | 110 |
+| 32 steps, same, the final High setting | 50.4 | 26.0 | p95 33.3 ms | 6.15M | 128 |
 
 The first two rows are the figures recorded when the cut was made (load 4-13). The rows from 8 to 24
 steps are one quiet-window reading at load 4.7-4.9 (the load rose to 12 during the host's other
@@ -82,13 +83,16 @@ first recorded, at a GPU median of 10.1-11.3 ms by that build's frame record; th
 names every pass and gives the frame at 22.1 ms. The two GPU figures do not compare; the presented
 rates do, and the 8-step look reads 56.0 fps in the same quiet window as the rest.
 
-The 32-step row is a later quiet-window reading of the final build at load 4.8 to 5.1 (one-minute
-averages; the five- and fifteen-minute averages were 7.9 to 8.0 and 10.0). Its Low preset controls
-before and after read 60.0 fps at a GPU median of 12.3 and 12.2 ms (p95 14.3 and 14.0 ms). The High
-run drew 241 frames in 5 s at a frame interval median of 16.77 ms, p95 33.81 ms and p99 34.82 ms;
-its per-second presented rates were 37, 49, 48 and 49 fps, the first second while the clouds'
-history filled. The GPU's frame was at a median of 27.72 ms and p95 37.67 ms. Ultra runs 48 steps:
-see "The final High and Ultra settings" below.
+The 32-step rows are two quiet-window readings of the final build. The table row is the later
+reading at load 5.6 to 6.0 (one-minute averages; the five- and fifteen-minute averages were 7.9 to
+8.1 and 9.4 to 9.5). Its Low preset controls before and after read 60.0 fps at a GPU median of 12.0
+and 12.2 ms (p95 14.5 and 14.4 ms). The High run drew 251 frames in 5 s at a frame interval median
+of 16.67 ms, p95 33.35 ms and p99 34.16 ms; its per-second presented rates were 46, 46, 49, 53 and
+57 fps, the first seconds while the clouds' history filled. The GPU's frame was at a median of
+25.99 ms and p95 39.13 ms; the run drew 6.15M triangles in 128 draws. The earlier reading at load
+4.8 to 5.1 gave 48.4 fps, a GPU median of 27.72 ms (p95 37.67 ms), 241 frames and per-second rates
+of 37, 49, 48 and 49 fps; its Low controls read 60.0 fps at 12.3 and 12.2 ms and the run drew
+6.22M triangles in 110 draws. Ultra runs 48 steps: see "The final High and Ultra settings" below.
 
 ### The cloud tier's passes at High, quiet window
 
@@ -98,7 +102,7 @@ see "The final High and Ultra settings" below.
 | 16 | 5.17 | 4.77 | 2.57 | 5.59 | 51.8 |
 | 20 | 6.11 | 6.31 | 2.59 | 5.64 | 48.2 |
 | 24 | 9.69 | 9.11 | 6.74 | 5.60 | 44.7 |
-| 32 | 9.15 | 9.27 | 2.98 | 4.24 | 48.4 |
+| 32 | 8.77 | 8.41 | 2.23 | 4.00 | 50.4 |
 
 The physical sky draws its cloud-lighting table whenever the sun moves, which the demo's passing day
 does every frame. The 24-step row ran while host work raised the load, so its table figure and its
@@ -106,13 +110,23 @@ copies are higher than the rest.
 
 ### The final High and Ultra settings
 
-The final High reading at 32 steps was taken in a quiet window at load 4.8 to 5.1. Its per-pass
-medians in ms were: the two cloud passes 9.27 and 9.15, the cloud-lighting table (`sky 2`) 2.98,
-opaque 4.24, the last screen-bounce pass (`screen bounce 3`) 2.56, copies 1.35, the final pass with
-bloom 0.95, ambient occlusion 0.25 and 0.62, the three earlier screen-bounce passes 0.14, 0.58 and
-0.24, the shadow cascades 0.24, 0.17 and 0.07, the three local-exposure passes 0.28, 0.09 and 0.28,
-bloom 0.53, prepass 0.47, compute 0.27, between passes 0.17 and the transmission copy 0.08. The run
-drew 6.22M triangles in 110 draws.
+The final High reading at 32 steps was taken in a quiet window at load 5.6 to 6.0. Its per-pass
+medians in ms were: the two cloud passes 8.41 and 8.77, the cloud-lighting table (`sky 2`) 2.23,
+opaque 4.00, the last screen-bounce pass (`screen bounce 3`) 2.68, copies 2.69, the final pass with
+bloom 0.97, prepass 0.74, ambient occlusion 0.31 and 0.69, the three earlier screen-bounce passes
+0.13, 0.58 and 0.23, the shadow cascades 0.30, 0.17 and 0.06, the three local-exposure passes 0.28,
+0.09 and 0.28, bloom 0.53, compute 0.35, between passes 0.18 and the transmission copy 0.08. The
+run drew 6.15M triangles in 128 draws. The earlier quiet reading of the same build gave 48.4 fps at
+a GPU median of 27.72 ms, with the cloud passes at 9.15 and 9.27 ms and 6.22M triangles in 110
+draws.
+
+Ultra runs 48 steps at half size. In the same quiet spell Ultra presented 30.2 fps in 150 frames
+(frame interval median 33.33 ms, p95 50.16 ms and p99 51.63 ms; per-second rates 23, 28, 31 and
+30 fps) with the GPU's frame at a median of 51.70 ms and p95 76.89 ms. That is the Ultra preset as
+a whole: it drew 11.46M triangles in 110 draws, with 14.83 ms opaque, four shadow cascades, its own
+ambient-occlusion passes and 15.82 ms of copies. Its two cloud passes took 10.36 and 11.49 ms.
+Ultra was not tuned for frame rate; the 48 steps keep the top preset distinct and cleaner than
+High.
 
 ### Steps against the budget, full-size history
 
@@ -234,10 +248,12 @@ threshold.
 - The demo's `demos.ts` summary names the Time of day panel; the environment guide and
   `.dev/examples.md` describe Auto and Manual instead of a pointer that moves the hour. The Scale
   row in `.dev/examples.md` lists `shared-textures`.
-- The 32-step look presents 48.4 fps at High on this computer, below the 60 fps floor, and the owner
-  chose the clean look at whatever frame rate it reaches. The 16-step look read 51.8 fps and the
-  8-step cut 56.0 fps in an earlier quiet-window reading on an older build. More march steps cut
-  the grain and cost frames; Ultra's 48 steps are chosen for the top preset.
+- The 32-step look presents 50.4 fps at High on this computer in the later quiet-window reading
+  (48.4 fps in an earlier reading of the same build), below the 60 fps floor, and the owner chose
+  the clean look at whatever frame rate it reaches. The 16-step look read 51.8 fps and the 8-step
+  cut 56.0 fps in an earlier quiet-window reading on an older build. More march steps cut the grain
+  and cost frames; Ultra's 48 steps present 30.2 fps as the whole Ultra preset (11.46M triangles,
+  GPU median 51.70 ms).
 - The camera's cloud step and the history's size have unit tests in
   `crates/null3d-render/src/cloud_history.rs`; the reduced-scale test fails before the step takes
   the drawn corner. The 51 cloud image tests at resolution 1 and `demo-time-of-day` draw the same
