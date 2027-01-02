@@ -960,6 +960,9 @@ describe('the lowest quality tier', () => {
 			shadowFilter: 1,
 			farCascadeInterval: 8,
 			followMovingCasters: false,
+			lodThreshold: 16,
+			cardThinning: 64,
+			lodShadowThreshold: 16,
 		});
 		expect(cuts.depthPrepass).toBe(false);
 		expect(lowestTierCuts('webgpu', 0.25).minRenderScale).toBe(0.25);
@@ -976,6 +979,9 @@ describe('the lowest quality tier', () => {
 			shadowFilter: settings.shadowFilter,
 			farCascadeInterval: settings.farCascadeInterval,
 			followMovingCasters: settings.followMovingCasters,
+			lodThreshold: settings.lodThreshold,
+			cardThinning: settings.cardThinning,
+			lodShadowThreshold: settings.lodShadowThreshold,
 			depthPrepass: settings.depthPrepass,
 		});
 	});

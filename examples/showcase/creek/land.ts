@@ -1506,30 +1506,36 @@ export function rimLine(): Float32Array {
 
 /** Makes the ground's mesh, whose detail grows with the preset, and its material. */
 export function createLand(
-	{ scene, geometry, materials, textures }: SketchContext,
+	{ scene, geometry, materials, textures, quality }: SketchContext,
 	quads: number,
 	scans: Scans,
 ): Land {
 	const { arrays, rim } = landArrays(quads);
-	const material = materials.shader({
-		wgsl: groundWgsl,
-		vertexColors: true,
-		roughness: 1,
-		uniforms: {
-			gravel: [...RAKED],
-			spacing: RAKE.spacing,
-			box: [RAKE_BOX.x, RAKE_BOX.z, RAKE_BOX.size, RAKE_BOX.size],
-			water: WATER,
-			ripples: 0,
-			bedLight: 1,
-			relief: 0,
-		},
-		textures: {
-			scanColor: scans.color,
-			scanDetail: scans.detail,
-			rake: rakeMap(textures),
-		},
-	});
+	// The tier's weak GPUs draw the ground with the engine's plain lit material over its own vertex
+	// colors, without the scan layers, their borders and their noise.
+	const plain = scans.plain || quality.governor.lowest;
+	const material =
+		scans.plain || quality.governor.lowest
+			? materials.standard({ vertexColors: true, roughness: 1 })
+			: materials.shader({
+					wgsl: groundWgsl,
+					vertexColors: true,
+					roughness: 1,
+					uniforms: {
+						gravel: [...RAKED],
+						spacing: RAKE.spacing,
+						box: [RAKE_BOX.x, RAKE_BOX.z, RAKE_BOX.size, RAKE_BOX.size],
+						water: WATER,
+						ripples: 0,
+						bedLight: 1,
+						relief: 0,
+					},
+					textures: {
+						scanColor: scans.color,
+						scanDetail: scans.detail,
+						rake: rakeMap(textures),
+					},
+				});
 	const ground = scene.createMesh({
 		mesh: geometry.fromArrays(arrays),
 		material,
@@ -1545,10 +1551,10 @@ export function createLand(
 			if (ripples === bed.ripples && light === bed.bedLight) return;
 			bed.ripples = ripples;
 			bed.bedLight = light;
-			material.set(bed);
+			if (!plain) material.set(bed);
 		},
 		setRelief(on) {
-			material.set({ relief: on ? 1 : 0 });
+			if (!plain) material.set({ relief: on ? 1 : 0 });
 		},
 	};
 }

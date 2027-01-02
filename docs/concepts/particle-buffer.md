@@ -192,7 +192,7 @@ buffer.emitFrame(emitNumbers);
 
 `emitFrame(numbers)` writes the rate's births and the bursts between the frame's two times. It fires the sub-emitters that fall due by the end. It moves the time base when the time calls for it. `emitBurst(count, at, velocity)` writes particles at once. `emitted` counts the particles that the emitter has made.
 
-The core gives the object its culling sphere after each frame. The sphere covers the births of the last two lifetimes, grown by how far a particle can move. A system such as the add-on's follows a moving object with `setEmitterFollow`, and gives each sub-emitter's world place with `setEmitterEvents`.
+The core gives the object its culling sphere after each frame. The sphere covers the births of the last two lifetimes, grown by how far a particle can move, and holds a quarter more. Births that grow a little at a time keep the same sphere. The sphere changes when the births pass it, or when the births' box shrinks below four fifths of the radius the sphere was given with. A system such as the add-on's follows a moving object with `setEmitterFollow`, and gives each sub-emitter's world place with `setEmitterEvents`.
 
 ## The wind field
 

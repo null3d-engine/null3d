@@ -860,6 +860,43 @@ fn a_static_batch_at_rest_is_culled_and_drawn_by_cluster() {
     }
 }
 
+#[test]
+fn a_static_batch_of_one_row_is_listed_by_row() {
+    for (rows, clustered) in [(1u32, false), (2, true)] {
+        let mut world = world(true);
+        let mut mock = MockBackend::default();
+        world.record(true);
+        mock.replay(world.renderer.list(1).words()).unwrap();
+        // The rows stand in front of the camera, in view.
+        let batch = world.batches.create(rows, false, false, 1, 1, 0.9).unwrap();
+        let still = world.batches.get_mut(batch).unwrap();
+        for (row, position) in still
+            .positions_mut()
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
+            position.copy_from_slice(&[row as f32 * 2.0 - 8.0, 0.0, 0.0]);
+        }
+        step(&mut world, &mut mock, true);
+        step(&mut world, &mut mock, false);
+        let (listed, clusters) = bucket_counts(&world)[0];
+        if clustered {
+            assert_eq!(listed, 1, "{rows} rows cluster under the lit box object");
+            assert_eq!(clusters, 1, "{rows} rows list one cluster");
+        } else {
+            assert_eq!(
+                listed,
+                rows + 1,
+                "{rows} row and the lit box object list by row"
+            );
+            assert_eq!(clusters, 0, "{rows} row lists no cluster");
+            assert!(texture_writes(&world.commands(), CLUSTERS).is_empty());
+        }
+    }
+}
+
 /// The rows of the camera view's index list textures that the list creates, or `None`.
 fn made_list_rows(commands: &[(Op, Vec<u32>)]) -> Option<u32> {
     let mut made = commands

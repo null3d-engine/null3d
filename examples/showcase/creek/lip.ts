@@ -46,6 +46,12 @@ const WATER_LINE = { step: 0.18, past: 0.008 } as const;
 const ROWS = { top: 14, riser: 2, tread: 2, face: 9 } as const;
 /** The space between the mesh's columns, in meters. */
 const COLUMN = 0.08;
+/**
+ * The coarser rows and columns of a lip that a page starting in the lowest quality tier builds: about
+ * a tenth of the triangles, and the same rock's surface sampled more coarsely (D-590).
+ */
+const TIER_ROWS = { top: 5, riser: 1, tread: 1, face: 3 } as const;
+const TIER_COLUMN = 0.32;
 /** Linear colors of the lip's rock: wet and near black in the hollows, a dark warm grey on the ribs. */
 const WET = { deep: [0.02, 0.02, 0.0185], proud: [0.062, 0.06, 0.053] } as const;
 
@@ -105,10 +111,11 @@ export function waterLip(lip: number): WaterLip {
 }
 
 /** The arrays of one lip's rock. The lip's edge runs square to the way the creek leaves. */
-export function lipLedge(lip: number): MeshArrays {
+export function lipLedge(lip: number, coarser = false): MeshArrays {
 	const { ox, oz, middle, half, wide } = lipFrame(lip);
-	const columns = Math.ceil((2 * wide) / COLUMN) + 1;
-	const last = ROWS.top + ROWS.riser + ROWS.tread + ROWS.face;
+	const layout = coarser ? TIER_ROWS : ROWS;
+	const columns = Math.ceil((2 * wide) / (coarser ? TIER_COLUMN : COLUMN)) + 1;
+	const last = layout.top + layout.riser + layout.tread + layout.face;
 	const rows = last + 1;
 	const positions = new Float32Array(columns * rows * 3);
 	const colors = new Float32Array(columns * rows * 3);
@@ -146,21 +153,21 @@ export function lipLedge(lip: number): MeshArrays {
 			let out: number;
 			let y: number;
 			const wander = noise.value2(place * 4.3 + 17, row * 0.8);
-			if (row <= ROWS.top) {
-				const t = row / ROWS.top;
+			if (row <= layout.top) {
+				const t = row / layout.top;
 				out = lerp(-start, edge, 1 - (1 - t) ** 1.4);
 				const buried = Math.max(1 - side, 1 - smoothstep(t, 0, 0.2));
 				y = top(place, out) - LEDGE.buried * buried;
-			} else if (row <= ROWS.top + ROWS.riser) {
-				const t = (row - ROWS.top) / ROWS.riser;
+			} else if (row <= layout.top + layout.riser) {
+				const t = (row - layout.top) / layout.riser;
 				out = edge + 0.02 * wander * t;
 				y = lipTop - riser * t;
-			} else if (row <= ROWS.top + ROWS.riser + ROWS.tread) {
-				const t = (row - ROWS.top - ROWS.riser) / ROWS.tread;
+			} else if (row <= layout.top + layout.riser + layout.tread) {
+				const t = (row - layout.top - layout.riser) / layout.tread;
 				out = edge + (LEDGE.tread.out + 0.01 * wander) * t;
 				y = lipTop - riser - LEDGE.tread.fall * t * (1 + wander);
 			} else {
-				const t = (row - last + ROWS.face) / ROWS.face;
+				const t = (row - last + layout.face) / layout.face;
 				// The face breaks into blocks that only ever step back from the water.
 				const block = 0.16 * (0.5 + stepped(noise.value2(place * 1.7 + 5, t * 5 + lip), 0.25));
 				y = lerp(lipTop - riser - LEDGE.tread.fall, WATER - foot, t) + 0.05 * wander * (1 - t);
@@ -172,13 +179,13 @@ export function lipLedge(lip: number): MeshArrays {
 					block * smoothstep(t, 0, 0.3) -
 					LEDGE.back * t ** LEDGE.upright;
 			}
-			if (row > ROWS.top) y -= LEDGE.buried * (1 - side);
+			if (row > layout.top) y -= LEDGE.buried * (1 - side);
 			const v = (row * columns + column) * 3;
 			positions[v] = lip - oz * place + ox * out;
 			positions[v + 1] = y;
 			positions[v + 2] = middle + ox * place + oz * out;
 			const light =
-				(0.5 + noise.fbm2(place * 2.3 + 41, row * 0.35, 3)) * (row > ROWS.top ? 0.6 : 1);
+				(0.5 + noise.fbm2(place * 2.3 + 41, row * 0.35, 3)) * (row > layout.top ? 0.6 : 1);
 			for (let c = 0; c < 3; c++)
 				colors[v + c] = lerp(
 					WET.deep[c] as number,
@@ -222,7 +229,12 @@ function gridNormals(positions: Float32Array, columns: number, rows: number): Fl
 }
 
 /** Stands the rock of both lips. It wears the cliff's own rock, wet at the water. */
-export function createLips({ scene, geometry, materials }: SketchContext, scans: Scans): void {
+export function createLips(
+	{ scene, geometry, materials }: SketchContext,
+	scans: Scans,
+	/** True at a page start in the lowest quality tier, which builds the lips coarser (D-590). */
+	coarser = false,
+): void {
 	const material = mossyRock(materials, scans, {
 		rockTile: 1.8,
 		relief: 1.4,
@@ -237,5 +249,5 @@ export function createLips({ scene, geometry, materials }: SketchContext, scans:
 	// The rock lies level with the bed's gravel, so a simpler mesh of it would stand above the gravel in
 	// the shadow pass and lay its own shadow there.
 	for (const lip of [LIPS.west, LIPS.east])
-		standRock(scene, geometry.fromArrays({ ...lipLedge(lip), levels: false }), material);
+		standRock(scene, geometry.fromArrays({ ...lipLedge(lip, coarser), levels: false }), material);
 }

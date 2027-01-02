@@ -18,6 +18,7 @@ function page(preset: QualityPreset, choice = 'auto') {
 		highest: 'ultra' as QualityPreset,
 		renderScale: 1,
 		settings: { cardPixelRatio: 1 },
+		governor: { lowest: false },
 		onChange: (handler: () => void) => handlers.push(handler),
 	};
 	const viewport = { height: 900, pixelRatio: 2 };
@@ -37,7 +38,11 @@ function page(preset: QualityPreset, choice = 'auto') {
 		quality.preset = to;
 		for (const handler of handlers) handler();
 	};
-	return { quality, viewport, drawn, batch, ctx, move };
+	const tier = (lowest: boolean) => {
+		quality.governor.lowest = lowest;
+		for (const handler of handlers) handler();
+	};
+	return { quality, viewport, drawn, batch, ctx, move, tier };
 }
 
 const reach: PerPreset = (preset) => ({ low: 10, medium: 20, high: 30, ultra: 40 })[preset];
@@ -77,6 +82,73 @@ describe('the plants follow the preset', () => {
 
 	it('keep a plant without a share at every preset', () => {
 		expect(rowsAt(inOrder([{ from: 0.9 }, {}, { from: 0.2 }]), 0.1)).toBe(1);
+	});
+});
+
+describe("the plants of the lowest quality tier's coarser planting level", () => {
+	it('stands the tier share of the trees, and gives the preset share back on its exit', () => {
+		const { ctx, batch, drawn, tier } = page('low');
+		const fit = createPresetFit(ctx, { tierShare: 0.5 });
+		const stands = inOrder(fit.thin(spots, treeShare));
+		// Above the tier the stands hold the heaviest preset tried (High's 0.8).
+		expect(stands.length).toBe(standing(spots, 0.8).length);
+		fit.rows(batch, stands, treeShare);
+		expect(drawn.rows).toBe(standing(spots, 0.3).length);
+		tier(true);
+		fit.update();
+		expect(drawn.rows).toBe(standing(spots, 0.15).length);
+		tier(false);
+		fit.update();
+		expect(drawn.rows).toBe(standing(spots, 0.3).length);
+	});
+
+	it('gives each preset’s own share back at a tier start at every preset', () => {
+		for (const preset of ['low', 'medium', 'high', 'ultra'] as const) {
+			const { ctx, batch, drawn, tier } = page(preset);
+			tier(true);
+			const fit = createPresetFit(ctx, { tierShare: 0.5 });
+			const stands = inOrder(fit.thin(spots, treeShare));
+			// The preset's own share, at least the tier share of the heaviest preset tried.
+			const built = Math.max(treeShare(preset), treeShare('high') * 0.5);
+			expect([preset, stands.length]).toEqual([preset, standing(spots, built).length]);
+			fit.rows(batch, stands, treeShare);
+			expect([preset, drawn.rows]).toEqual([
+				preset,
+				standing(spots, treeShare(preset) * 0.5).length,
+			]);
+			tier(false);
+			fit.update();
+			// The tier's end gives the preset's own share back, not the capped one.
+			expect([preset, drawn.rows]).toEqual([preset, standing(spots, treeShare(preset)).length]);
+		}
+	});
+
+	it('keeps the tier share of a preset picked during play, and the whole share above the tier', () => {
+		const { ctx, batch, drawn, move, tier } = page('medium');
+		const fit = createPresetFit(ctx, { tierShare: 0.5 });
+		const stands = inOrder(fit.thin(spots, treeShare));
+		expect(stands.length).toBe(standing(spots, 0.8).length);
+		fit.rows(batch, stands, treeShare);
+		expect(drawn.rows).toBe(standing(spots, 0.55).length);
+		tier(true);
+		fit.update();
+		expect(drawn.rows).toBe(standing(spots, 0.275).length);
+		move('high');
+		fit.update();
+		expect(drawn.rows).toBe(standing(spots, 0.4).length);
+		tier(false);
+		fit.update();
+		expect(drawn.rows).toBe(standing(spots, 0.8).length);
+	});
+
+	it('leaves the planting as it is when no tier share is given', () => {
+		const { ctx, batch, drawn, tier } = page('low');
+		const fit = createPresetFit(ctx);
+		const stands = inOrder(fit.thin(spots, treeShare));
+		fit.rows(batch, stands, treeShare);
+		tier(true);
+		fit.update();
+		expect(drawn.rows).toBe(standing(spots, 0.3).length);
 	});
 });
 

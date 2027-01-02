@@ -166,6 +166,9 @@ export function createShowcaseEffects(
 					apply('fog', true);
 				}
 				stage.setShafts(lit);
+				// The scene hears of the press too, so one that keeps the shafts off, as the lowest
+				// tier does, can refuse it and turn the switch back.
+				apply('shafts', lit);
 				break;
 			case 'sky':
 			case 'fog':

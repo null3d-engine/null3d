@@ -17,13 +17,26 @@ import { rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { CASTER_LAYER, groundCover, groundTint, RIM, sameHeight, WATER } from './land';
 
-/** The two arrays of the scanned surfaces. */
-export interface Scans {
+/** The two arrays of the scanned surfaces and the ground's picture. */
+export interface FullScans {
 	readonly color: Texture;
 	readonly detail: Texture;
 	/** The garden's ground from above, which the foot of each rock and lantern wears. */
 	readonly ground: GroundPicture;
+	/** False: the full scan shaders draw the garden. True marks a plain tier start. */
+	readonly plain: false;
 }
+
+/**
+ * The garden's surfaces as a page that starts in the lowest quality tier draws them: with the
+ * engine's plain lit material, and neither scan array nor the ground picture loaded.
+ */
+export interface PlainScans {
+	readonly plain: true;
+}
+
+/** The garden's scanned surfaces, full or plain. */
+export type Scans = FullScans | PlainScans;
 
 /** The samples along each side of the ground's picture. */
 const GROUND_SAMPLES = 192;
@@ -32,7 +45,12 @@ const GROUND_SAMPLES = 192;
 export async function loadScans({
 	assets,
 	textures,
-}: Pick<SketchContext, 'assets' | 'textures'>): Promise<Scans> {
+	quality,
+}: Pick<SketchContext, 'assets' | 'textures' | 'quality'>): Promise<Scans> {
+	// A page that starts in the lowest quality tier draws the ground, rocks and lantern with the
+	// engine's plain lit material, which reads none of the scans, so it loads neither array nor the
+	// ground's picture.
+	if (quality.governor.lowest) return { plain: true };
 	const tiled = {
 		wrap: 'repeat',
 		anisotropy: 8,
@@ -54,7 +72,22 @@ export async function loadScans({
 			tint: groundTint,
 		},
 	);
-	return { color, detail, ground };
+	return { color, detail, ground, plain: false };
+}
+
+/**
+ * The options of the plain material that the tier draws a lantern with: its own maps, without the
+ * ground picture that blends the foot into the moss. The lantern model carries no vertex colors.
+ */
+export function plainLanternOptions(maps: {
+	readonly map?: Texture;
+	readonly normalMap?: Texture;
+}) {
+	return {
+		roughness: 0.92,
+		...(maps.map !== undefined && { map: maps.map }),
+		...(maps.normalMap !== undefined && { normalMap: maps.normalMap }),
+	};
 }
 
 /**
@@ -424,8 +457,16 @@ export const mossyRock = (
 		ledges = 0,
 		tone,
 	}: MossyRock = {},
-): Material<ShaderValues> =>
-	materials.shader({
+): Material<ShaderValues> => {
+	// The tier's surface keeps each rock's own tones and its shadow side, without the scan layers.
+	if (scans.plain)
+		return materials.standard({
+			vertexColors: true,
+			roughness: 0.92,
+			shadowSide,
+			...(tone !== undefined && { color: tone }),
+		});
+	return materials.shader({
 		wgsl: mossyRockWgsl,
 		vertexColors: true,
 		shadowSide,
@@ -455,6 +496,7 @@ export const mossyRock = (
 		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail, ...scans.ground.textures },
 	});
+};
 
 /**
  * A mesh with its colors and no texture coordinates. The rock and the ground take their scans from

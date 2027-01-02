@@ -9,6 +9,11 @@
 import type { Engine } from '@null3d/engine';
 import { DEMOS } from '../../examples/demos';
 import { startDemo } from '../../examples/lib/run';
+import {
+	GL_TIMING_CHANNEL,
+	GL_TIMING_REQUEST,
+	type GlTimingReport,
+} from '../../packages/engine/src/gpu/webgl2/call-timing';
 import { MemoryFigure, memoryFigures } from '../../packages/engine/src/shared/metrics';
 import { progress, run } from './lib/result';
 
@@ -22,8 +27,12 @@ const SECONDS = Number(params.get('seconds') ?? 5);
  * setting that holds the rate.
  */
 const SETTLE = Number(params.get('settle') ?? 0);
-/** How long the page waits for the scene to finish loading before it measures anyway. */
-const SETTLED_WAIT_MS = 30_000;
+/**
+ * How long the page waits for the scene to finish loading before it measures anyway. A tablet at
+ * the lowest quality tier grows the heavier showcases' models and builds their pipelines for up to
+ * about a minute after the first frame, and the measure must cover settled play, not that growth.
+ */
+const SETTLED_WAIT_MS = 120_000;
 /** How long the page waits for the calibration to end before it measures anyway. */
 const CHECK_WAIT_MS = 30_000;
 /**
@@ -76,6 +85,24 @@ requestAnimationFrame(function countPageFrame() {
 });
 
 /**
+ * The WebGL2 drawing thread's call times over the measure, by call name, or undefined when none
+ * answer. The page asks with `?gl-timing` (and `?gl-timing=sync` counts each call's wait for the
+ * browser's GPU process), so a device run can find where a WebGL2 frame's time goes.
+ */
+function glCallTimes(): Promise<GlTimingReport | undefined> {
+	const channel = new BroadcastChannel(GL_TIMING_CHANNEL);
+	return new Promise<GlTimingReport | undefined>((resolve) => {
+		const timeout = setTimeout(() => resolve(undefined), 3000);
+		channel.onmessage = (event: MessageEvent<GlTimingReport>) => {
+			if (event.data?.type !== 'gl-timing') return;
+			clearTimeout(timeout);
+			resolve(event.data);
+		};
+		channel.postMessage(GL_TIMING_REQUEST);
+	}).finally(() => channel.close());
+}
+
+/**
  * The render scale that the governor settled at, read from the stats overlay's heading once the
  * measure has ended. The overlay samples the page's own thread, so showing it after the window keeps
  * its cost out of the measured frames. Null when the heading never showed a scale.
@@ -95,6 +122,45 @@ async function settledScale(engine: Engine): Promise<string | null> {
 	} finally {
 		engine.stats(false);
 	}
+}
+
+/**
+ * The memory figures that the engine published during the measure: the GPU backend's textures and
+ * buffers, and the sketch thread's meshes, their limit and the levels that the limit dropped. Null
+ * before the thread that draws has published any.
+ */
+function memoryBreakdown(): Record<string, number | null> | null {
+	const buffer = (globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics;
+	if (!buffer) return null;
+	const figures = memoryFigures(buffer);
+	if (!figures[MemoryFigure.GpuPublishes]) return null;
+	const pick = (figure: number): number | null => {
+		const value = figures[figure] as number | undefined;
+		return value !== undefined && Number.isFinite(value) ? value : null;
+	};
+	return {
+		gpuTextureBytes: pick(MemoryFigure.GpuTextureBytes),
+		gpuBufferBytes: pick(MemoryFigure.GpuBufferBytes),
+		meshBytes: pick(MemoryFigure.MeshBytes),
+		meshLimitBytes: pick(MemoryFigure.MeshLimitBytes),
+		meshWantedBytes: pick(MemoryFigure.MeshWantedBytes),
+		droppedMeshLevels: pick(MemoryFigure.DroppedMeshLevels),
+		shadowBytes: pick(MemoryFigure.ShadowBytes),
+		shadowLimitBytes: pick(MemoryFigure.ShadowLimitBytes),
+	};
+}
+
+/**
+ * The drawing buffer's pixels that the thread that draws published during the measure, or null
+ * before it has published any. The canvas element's own width and height are those of the page's
+ * placeholder and do not follow the drawing buffer that the worker owns.
+ */
+function canvasPixels(): number | null {
+	const buffer = (globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics;
+	if (!buffer) return null;
+	const figures = memoryFigures(buffer);
+	const pixels = figures[MemoryFigure.Pixels] as number | undefined;
+	return pixels !== undefined && pixels > 0 ? pixels : null;
 }
 
 /**
@@ -133,6 +199,8 @@ run('demo-frames', async () => {
 		'without',
 		'walkers',
 		'shafts',
+		// A cost run's depth-prepass choice, where a sketch takes one.
+		'prepass',
 		// Holds the first frame until the scene's models stand, so a scene that fills in after its
 		// first frame is measured finished.
 		'grown',
@@ -141,14 +209,22 @@ run('demo-frames', async () => {
 	const runDemo = { ...demo, sketch };
 	const failures: string[] = [];
 	// No stats overlay: its sampling would take frames that this page measures.
+	/** The last growth mark that the scene posted, with the moment it arrived. */
+	let growth: { done?: unknown; total?: unknown; at: number } | undefined;
 	const engine = await startDemo({
 		canvas,
 		demo: runDemo,
 		stats: false,
 		settings: SHADOW_SETTINGS,
+		onMessage(type, data) {
+			if (type !== 'growing') return;
+			const mark = data as { done?: unknown; total?: unknown } | undefined;
+			growth = { done: mark?.done, total: mark?.total, at: performance.now() };
+		},
 	});
 	engine.onFailure((error) => failures.push(`${error.code}: ${error.message}`));
 	await engine.firstFrame;
+	const firstFrameAt = performance.now();
 	const bytesBeforeFirstFrame = downloadedBytes();
 	progress('the first frame drew');
 	// The calibration switches the preset, which rebuilds the scene's settings. Wait for it to end,
@@ -159,10 +235,15 @@ run('demo-frames', async () => {
 		new Promise((resolve) => setTimeout(resolve, CHECK_WAIT_MS)),
 	]);
 	// The loading overlay covers the scene, and a showcase's route stands still, until the scene has
-	// settled. Wait for that, so the measure covers the scene that a viewer sees.
+	// settled. Wait for that, so the measure covers the scene that a viewer sees. `settleMs` is how
+	// long after the first frame that took, or null when the wait ended first.
+	let settleMs: number | null = null;
 	const sceneSettled = await Promise.race([
 		engine.settled.then(
-			() => true,
+			() => {
+				settleMs = Math.round(performance.now() - firstFrameAt);
+				return true;
+			},
 			() => false,
 		),
 		new Promise<false>((resolve) => setTimeout(() => resolve(false), SETTLED_WAIT_MS)),
@@ -188,12 +269,16 @@ run('demo-frames', async () => {
 	countingPageFrames = false;
 	const pageSeconds = (performance.now() - startedAt) / 1000;
 	const memory = gpuMemory();
+	const breakdown = memoryBreakdown();
+	const pixels = canvasPixels();
+	const canvasSize = { width: canvas.width, height: canvas.height };
 	const { preset, lowestTier, pixelRatio } = engine.quality;
 	const renderScale = await settledScale(engine).catch(() => null);
 	const bytesTotal = downloadedBytes();
 	const { tier } = engine.capabilities;
 	const mode = { ...engine.mode };
 	const directDraws = engine.capabilities.directDraws;
+	const glTiming = params.has('gl-timing') ? await glCallTimes() : undefined;
 	await engine.destroy();
 	if (!(metrics.presentedFps > 0))
 		throw new Error(
@@ -206,6 +291,15 @@ run('demo-frames', async () => {
 		demo: demo.name,
 		// False when the measure began before the scene had loaded, so the route may have stood still.
 		sceneSettled,
+		// The milliseconds from the first frame until the scene settled, or null when the wait ended.
+		settleMs,
+		// The scene's last growth mark and how long after the first frame it arrived, for a page
+		// whose scene had not settled: it names the batch that was still landing.
+		growth: growth && {
+			done: growth.done,
+			total: growth.total,
+			afterFirstFrameMs: Math.round(growth.at - firstFrameAt),
+		},
 		seconds: metrics.seconds,
 		frames: metrics.frames,
 		presentedFps: metrics.presentedFps,
@@ -241,17 +335,30 @@ run('demo-frames', async () => {
 		pageFps: pageSeconds > 0 ? pageFrames / pageSeconds : null,
 		// The render scale at the end of the measure, after the governor's steps.
 		renderScale,
-		// The preset and the tier that the measure ended in, and the canvas that it drew.
+		// The preset and the tier that the measure ended in, and the canvas that it drew. The
+		// drawing buffer's pixel count is the figure that counts; the placeholder's sides are read
+		// before the engine is destroyed, and may not follow the worker's buffer.
 		preset,
 		lowestTier,
-		canvas: { width: canvas.width, height: canvas.height, pixelRatio },
+		canvas: { ...canvasSize, pixelRatio, pixels },
 		// What the GPU holds for the scene, and how often the browser took the GPU away.
 		gpuMemory: memory,
+		// The same memory split into the backend's textures, buffers and meshes and the mesh limit.
+		memory: breakdown,
 		gpuLosses: metrics.gpuLosses,
 		cpuMs: metrics.cpuMs,
 		// Each thread's own busy time, so a cost run can read the sketch thread apart from the rest.
 		threads: metrics.threads,
 		drawCalls: metrics.drawCalls,
+		// The WebGL2 drawing thread's call times over the measure, with ?gl-timing: each call's
+		// name, its time and count, and the calls of the measured frame that took longest, in order.
+		...(glTiming && {
+			glTiming: {
+				frames: glTiming.frames,
+				calls: glTiming.calls.slice(0, 40),
+				slowestFrame: glTiming.slowestFrame,
+			},
+		}),
 		// The engine's own stages of the start, so a slow first frame names its one-time cost.
 		load: metrics.load,
 		wasmBytes: metrics.downloadBytes.wasm,

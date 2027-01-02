@@ -367,6 +367,17 @@ impl Culling {
         self.views.get(view.index()).is_some_and(Option::is_some)
     }
 
+    /// True when a view has its compacted instance and indirect buffers: its compacted instances
+    /// are sized (`visible > 0`), as `size_buffers` sizes both together. Only a view that draws the
+    /// scene gets them; a view of a pass that draws no scene, such as a full-screen pass's, has
+    /// none.
+    pub(super) fn has_scene_buffers(&self, view: ViewId) -> bool {
+        self.views
+            .get(view.index())
+            .and_then(|buffers| buffers.as_ref())
+            .is_some_and(|buffers| buffers.visible > 0)
+    }
+
     /// Creates a view's parameter buffer, unless it exists.
     #[optimize(size)]
     pub(super) fn add_view(

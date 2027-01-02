@@ -2,8 +2,9 @@
 // the water and the wash about 35 m up the sand, and the map's border fade must stay outside it.
 import { describe, expect, it } from 'bun:test';
 import { type ShoreMap, shoreEdge } from '@null3d/water';
+import { PLANT_LAYER } from '../../lib/layers';
 import { BAY } from './island';
-import { SHORE } from './sea';
+import { SHORE, seaMirrorLayers, seaSegments } from './sea';
 
 const BOX: ShoreMap = {
 	origin: SHORE.origin,
@@ -27,5 +28,15 @@ describe('the bay’s shore box', () => {
 			}
 		}
 		expect(least).toBe(1);
+	});
+});
+
+describe('the lowest tier’s coarser sea', () => {
+	it('halves the surface segments and draws the sky alone into the mirror', () => {
+		expect(seaSegments(192, true)).toBe(96);
+		expect(seaSegments(192, false)).toBe(192);
+		expect(seaSegments(40, true)).toBe(32);
+		expect(seaMirrorLayers(true)).toBe(0);
+		expect(seaMirrorLayers(false)).toBe(1 | PLANT_LAYER);
 	});
 });

@@ -106,6 +106,7 @@ export interface TerrainOptions {
 	};
 	castShadows?: boolean;
 	chunkQuads?: number;
+	coarse?: boolean;
 	error?: number;
 	farShadows?: boolean;
 	height: ((x: number, z: number) => number) | Float32Array;

@@ -26,7 +26,7 @@ HDR | the motion view | 1942 | 40e3e6721d33cde3
 HDR | the physical sky with clouds | 1979 | f0e83a706b2fcfab
 HDR | cloud shadows | 1923 | 25988d97d20677b7
 HDR | a mirror | 2134 | 2944d055f6dfa383
-HDR | a full-screen pass | 1895 | bf40ef8830a4ed16
+HDR | a full-screen pass | 1820 | 33d95d9180a7199e
 HDR | a lower render scale | 1848 | d8b86472ef1aa39f
 HDR | every feature at once | 5537 | 41682bc624119959
 HDR | moment transparency | 2215 | 1ee1d3d0edc8dc5c
@@ -58,7 +58,7 @@ HDR, MSAA | the motion view | 1955 | b925c432ef76bf5f
 HDR, MSAA | the physical sky with clouds | 1990 | 3afae9bd38aa68f2
 HDR, MSAA | cloud shadows | 1932 | d948ac0dd1fd94bc
 HDR, MSAA | a mirror | 2183 | 9bece4faf6b81e55
-HDR, MSAA | a full-screen pass | 1943 | b0d39cb68f90a31f
+HDR, MSAA | a full-screen pass | 1850 | 8174dcd43c9e221d
 HDR, MSAA | a lower render scale | 1859 | 9f8160d54b94ad8a
 HDR, MSAA | every feature at once | 5489 | 3554d6d491e41d78
 HDR, MSAA | moment transparency | 2279 | f123e44a1c7ee3cd
@@ -90,7 +90,7 @@ HDR, MSAA | moment transparency | 2279 | f123e44a1c7ee3cd
 8-bit, MSAA | the physical sky with clouds | 1786 | 7c96a947012c3381
 8-bit, MSAA | cloud shadows | 1708 | f56f293c13050e3c
 8-bit, MSAA | a mirror | 2082 | fd75052e5ab7683b
-8-bit, MSAA | a full-screen pass | 1739 | de0f554325350d6b
+8-bit, MSAA | a full-screen pass | 1646 | 4e7b91b2f9e238e1
 8-bit, MSAA | a lower render scale | 1639 | 738bb89d1084bb65
 8-bit, MSAA | every feature at once | 2890 | 7800c2d3b925a7c4
 8-bit, MSAA | moment transparency | 2075 | 78a79fdb4e516208

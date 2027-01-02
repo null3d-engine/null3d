@@ -152,6 +152,12 @@ export interface TerrainOptions {
 	 * default is 16.
 	 */
 	blocksPerUpdate?: number;
+	/**
+	 * True draws the ground with a coarser material for the lowest quality tier: each layer reads
+	 * its color alone, with no hidden repeat, and the ground drops its variation patches and its
+	 * relief, roughness and occlusion maps. It needs `maps`. The default is false.
+	 */
+	coarse?: boolean;
 }
 
 /**
@@ -345,7 +351,7 @@ export class Terrain {
 	/** The options of the ground's surface, which `ground` hands on. */
 	private readonly source: Pick<
 		TerrainOptions,
-		'maps' | 'layers' | 'variation' | 'wetness' | 'splat'
+		'maps' | 'layers' | 'variation' | 'wetness' | 'splat' | 'coarse'
 	>;
 
 	/**
@@ -502,6 +508,7 @@ export class Terrain {
 				steepFaces,
 				variation: options.variation === true ? {} : options.variation || undefined,
 				wetness,
+				coarse: options.coarse,
 				quads,
 			});
 			return this.mapped.material;
@@ -594,7 +601,7 @@ export class Terrain {
 	 * call. It needs the `maps` option.
 	 */
 	ground(): TerrainGround {
-		const { maps, layers, variation, wetness, splat } = this.source;
+		const { maps, layers, variation, wetness, splat, coarse } = this.source;
 		if (!maps)
 			throw new Error(
 				'terrain.ground() needs a ground with `maps`. Pack the layers with terrainMaps() and pass its result to createTerrain() as `maps`.',
@@ -604,7 +611,9 @@ export class Terrain {
 			maps,
 			layers,
 			splat: splat ?? defaultSplat(this.field),
-			variation: variation === true ? {} : variation || undefined,
+			// A coarse ground draws no variation patches, so the ground picture that blends into it
+			// carries none either.
+			variation: coarse ? undefined : variation === true ? {} : variation || undefined,
 			wetness,
 			color: [...this.tint],
 		});

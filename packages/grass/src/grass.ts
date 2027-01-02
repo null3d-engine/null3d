@@ -676,7 +676,10 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const segments = Math.max(1, Math.floor(options.segments ?? 3));
 	const drawDistance = limitOf(options.drawDistance);
 	const shadowDistance = limitOf(options.shadowDistance);
-	const translucency = shareOf(options.translucency ?? TRANSLUCENCY);
+	// The lowest quality tier's weak GPUs draw the blades with the plain builds, without the light
+	// that shines through their tips. A page that names its own share keeps it.
+	const lowest = ctx.quality?.governor?.lowest === true;
+	const translucency = shareOf(options.translucency ?? (lowest ? 0 : TRANSLUCENCY));
 	/** The field's settings as the settings texture holds them, so a change costs one upload. */
 	const held = options.wind ? readingData(options.wind.air) : undefined;
 	const airSettings = held

@@ -20,6 +20,8 @@ import { activateAddonDebugView, hasAddonDebugView } from '@null3d/engine/intern
 import { cameraOnBoat } from '../../../tests/pages/lib/camera-on-boat';
 import { createOcean, type OceanBody } from './ocean';
 import { createWater, type Water, type WaterOptions, type WaterWind } from './water';
+import waterShader from './water.wgsl';
+import waterLowestShader from './water-lowest.wgsl';
 
 /** A scale that the governor gives a budget. */
 type OnScale = (scale: number) => void;
@@ -75,6 +77,9 @@ function fakeContext(start: QualityPreset = 'medium') {
 	const boxes: [readonly number[], readonly number[], string][] = [];
 	/** The options that each material was made with, and the arrays of each mesh. */
 	const shaderOptions: Record<string, unknown>[] = [];
+	/** The materials that the add-on made, in order, and the calls that swapped an object's material. */
+	const materialMade: object[] = [];
+	const swapped: { mesh: unknown; material: object }[] = [];
 	/** The values that each call of a material's `set` gave it. */
 	const uniforms: Record<string, unknown> = {};
 	const materialSets: Record<string, unknown>[] = [];
@@ -144,12 +149,20 @@ function fakeContext(start: QualityPreset = 'medium') {
 		},
 		scene: {
 			activeCamera: undefined as unknown,
-			createMesh: (options: { mesh: unknown }) => {
+			createMesh: (options: { mesh: unknown; material?: unknown }) => {
 				let mesh = options.mesh;
 				meshes.push(mesh as MeshArrays);
 				held.set(mesh, (held.get(mesh) as number) + 1);
 				// The sea moves its mesh about the camera, changes its shape and hides it on request.
+				let drawnMaterial = options.material as object;
 				return {
+					get material() {
+						return drawnMaterial;
+					},
+					setMaterial(next: object) {
+						drawnMaterial = next;
+						swapped.push({ mesh, material: next });
+					},
 					destroy: () => held.set(mesh, (held.get(mesh) as number) - 1),
 					setPosition: (...place: number[]) => void moves.push(place),
 					setRenderOrder: (order: number) => orders.push({ mesh, order }),
@@ -180,7 +193,8 @@ function fakeContext(start: QualityPreset = 'medium') {
 		materials: {
 			shader: (options: Record<string, unknown>) => {
 				shaderOptions.push(options);
-				return {
+				const made = {
+					destroyed: false,
 					set(values: Record<string, unknown>) {
 						materialSets.push(values);
 					},
@@ -189,8 +203,12 @@ function fakeContext(start: QualityPreset = 'medium') {
 						uniforms[name] = Array.isArray(value) ? [...value] : value;
 						uniformSets.push({ [name]: value });
 					},
-					destroy() {},
+					destroy() {
+						made.destroyed = true;
+					},
 				};
+				materialMade.push(made);
+				return made;
 			},
 		},
 		textures: {
@@ -232,6 +250,9 @@ function fakeContext(start: QualityPreset = 'medium') {
 		boxes,
 		/** The options of the material, and the arrays of the meshes, that the last water made. */
 		shaderOptions,
+		/** The materials that the add-on made, and the swaps of an object's material. */
+		materialMade,
+		swapped,
 		materialSets,
 		maps,
 		/** The last value of each uniform that the add-on changed by its name. */
@@ -804,27 +825,46 @@ describe('the water’s color along a low view', () => {
 	});
 });
 
-describe('a water surface with a state grid', () => {
-	/** A shared grid whose texture swaps, as a preset change makes it again. */
-	function fakeState(layer: number) {
-		return {
-			texture: { layer } as { layer: number },
-			pass: {},
-			origin: [0, 0] as const,
-			size: [32, 32] as const,
-			width: 32,
-			height: 32,
-			cell: [1, 1] as const,
-			runs: 0,
-			push() {},
-			clearPushes() {},
-			setSteps() {},
-			setEnabled() {},
-			update() {},
-			destroy() {},
-		};
-	}
+/** A shared grid whose texture swaps, as a preset change makes it again. */
+function fakeState(layer: number) {
+	const state = {
+		texture: { layer } as { layer: number },
+		pass: {},
+		origin: [0, 0] as const,
+		size: [32, 32] as const,
+		width: 32,
+		height: 32,
+		cell: [1, 1] as const,
+		runs: 0,
+		destroyed: 0,
+		/** The pushes waiting for the next step, and whether the solver pass is enabled. */
+		pushes: 0,
+		enabled: true,
+		enabledCalls: [] as boolean[],
+		push() {
+			// The real grid refuses more than 256 pushes in one frame.
+			if (++state.pushes > 256) throw new Error('a frame takes 256 pushes at most');
+		},
+		clearPushes() {
+			state.pushes = 0;
+		},
+		setSteps() {},
+		setEnabled(on: boolean) {
+			state.enabled = Boolean(on);
+			state.enabledCalls.push(state.enabled);
+		},
+		update() {
+			state.runs++;
+			state.pushes = 0;
+		},
+		destroy() {
+			state.destroyed++;
+		},
+	};
+	return state;
+}
 
+describe('a water surface with a state grid', () => {
 	it('rewrites the packed state layer when a new grid texture arrives without a wind field', () => {
 		const context = fakeContext();
 		const state = fakeState(1);
@@ -1283,5 +1323,231 @@ describe('the ripple that the wind raises', () => {
 			expect(() => waterOn(fakeContext(), { windRipple })).toThrow(/windRipple must be from 0/);
 		const water = waterOn(fakeContext(), { windRipple: 3.99 });
 		water.destroy();
+	});
+});
+
+describe('the lowest quality tier’s surface', () => {
+	it('draws the lighter surface in the tier, and swaps and restores around it', () => {
+		const context = fakeContext('low');
+		context.lowestTo(true);
+		const water = waterOn(context);
+		expect(context.shaderOptions).toHaveLength(1);
+		expect(context.shaderOptions[0]?.wgsl).toBe(waterLowestShader);
+		const lightMaterial = context.materialMade[0];
+		expect(context.swapped).toHaveLength(0);
+
+		// Leaving the tier builds the fuller surface, swaps it in and frees the light one.
+		context.lowestTo(false);
+		expect(context.shaderOptions).toHaveLength(2);
+		expect(context.shaderOptions[1]?.wgsl).toBe(waterShader);
+		const fullMaterial = context.materialMade[1];
+		expect(context.swapped).toHaveLength(1);
+		expect(context.swapped[0]?.material).toBe(fullMaterial);
+		expect((lightMaterial as { destroyed?: boolean }).destroyed).toBe(true);
+		// The fuller surface starts with the water's own uniforms and maps.
+		expect(context.shaderOptions[1]?.uniforms).toMatchObject({ ripple: 1 });
+		expect(context.shaderOptions[1]?.textures).toMatchObject({ mirror: expect.anything() });
+
+		// A second entry builds the light surface again and frees the fuller one.
+		context.lowestTo(true);
+		expect(context.shaderOptions).toHaveLength(3);
+		expect(context.shaderOptions[2]?.wgsl).toBe(waterLowestShader);
+		expect(context.swapped).toHaveLength(2);
+		expect(context.swapped[1]?.material).toBe(context.materialMade[2]);
+		expect((fullMaterial as { destroyed?: boolean }).destroyed).toBe(true);
+
+		// The tier's own switch sets neither a shader nor a material change twice for one state.
+		context.lowestTo(true);
+		expect(context.shaderOptions).toHaveLength(3);
+
+		// A destroyed water stops listening, so a later tier change builds nothing.
+		water.destroy();
+		context.lowestTo(false);
+		expect(context.shaderOptions).toHaveLength(3);
+	});
+
+	it('keeps the caustics and rain that the page set across a swap', () => {
+		const context = fakeContext('low');
+		context.lowestTo(true);
+		const water = waterOn(context);
+		water.setCaustics([0.3, 0.2, 0.1]);
+		water.setRain(0.5);
+		context.lowestTo(false);
+		const swapped = context.shaderOptions.at(-1) as { uniforms: SurfaceUniforms };
+		expect(swapped.uniforms.caustics).toEqual([0.3, 0.2, 0.1]);
+		expect(rainOf(swapped.uniforms)).toBeCloseTo(0.5, 3);
+		water.destroy();
+	});
+
+	it('takes a resized grid’s live texture when the tier flips before an update', () => {
+		const context = fakeContext('medium');
+		const state = fakeState(1);
+		const water = waterOn(context, {
+			state: state as unknown as NonNullable<WaterOptions['state']>,
+		});
+		// The grid resized, which destroys its old texture, and the tier flips before water.update.
+		const fresh = { layer: 0 };
+		state.texture = fresh;
+		context.lowestTo(true);
+		expect(context.shaderOptions).toHaveLength(2);
+		expect(context.shaderOptions[1]?.wgsl).toBe(waterLowestShader);
+		expect(
+			(context.shaderOptions[1] as { textures: Record<string, unknown> }).textures.surfaceState,
+		).toBe(fresh);
+		// Back to the fuller surface the same frame the grid resizes again.
+		const full = { layer: 1 };
+		state.texture = full;
+		context.lowestTo(false);
+		expect(context.shaderOptions).toHaveLength(3);
+		expect(context.shaderOptions[2]?.wgsl).toBe(waterShader);
+		expect(
+			(context.shaderOptions[2] as { textures: Record<string, unknown> }).textures.surfaceState,
+		).toBe(full);
+		water.destroy();
+	});
+
+	it('makes no state grid of its own at a tier start', () => {
+		const context = fakeContext('low');
+		context.lowestTo(true);
+		const water = waterOn(context, {
+			state: { origin: [0, 0], size: [32, 32] },
+		} as Partial<WaterOptions>);
+		expect(water.state).toBeUndefined();
+		expect(context.shaderOptions).toHaveLength(1);
+		expect(context.shaderOptions[0]?.wgsl).toBe(waterLowestShader);
+		water.destroy();
+	});
+
+	it('destroys its own grid in the tier, never binds it again, and makes a new one after', () => {
+		const context = fakeContext('low');
+		const stateOptions = { origin: [0, 0], size: [32, 32] } as Partial<WaterOptions>;
+		const water = waterOn(context, { state: stateOptions } as Partial<WaterOptions>);
+		const first = water.state;
+		expect(first).toBeDefined();
+		const grid = (first as { texture: object }).texture;
+		context.lowestTo(true);
+		expect(water.state).toBeUndefined();
+		const light = context.shaderOptions.at(-1) as {
+			wgsl: unknown;
+			textures: Record<string, unknown>;
+		};
+		expect(light.wgsl).toBe(waterLowestShader);
+		expect(light.textures.surfaceState).not.toBe(grid);
+		context.lowestTo(false);
+		expect(water.state).toBeDefined();
+		expect(water.state).not.toBe(first);
+		const full = context.shaderOptions.at(-1) as {
+			wgsl: unknown;
+			textures: Record<string, unknown>;
+			uniforms: Record<string, unknown>;
+		};
+		expect(full.wgsl).toBe(waterShader);
+		expect(full.textures.surfaceState).toBe((water.state as { texture: object }).texture);
+		expect(full.uniforms.stateBox).toEqual([0, 0, 32, 32]);
+		water.destroy();
+	});
+
+	it('keeps a shared grid stepping while the tier draws, while the surface reads none of it', () => {
+		const context = fakeContext('low');
+		context.lowestTo(true);
+		const state = fakeState(1);
+		const water = waterOn(context, {
+			state: state as unknown as NonNullable<WaterOptions['state']>,
+		});
+		const runs = state.runs;
+		water.update();
+		// A shared grid is the page's, so it keeps stepping and the water still names it.
+		expect(state.runs).toBe(runs + 1);
+		expect(water.state as unknown).toBe(state);
+		expect(state.enabledCalls).toEqual([]);
+		context.lowestTo(false);
+		water.update();
+		expect(state.runs).toBe(runs + 2);
+		water.destroy();
+	});
+
+	it('keeps a shared grid’s pushes under its cap through a tier entry and exit', () => {
+		const context = fakeContext('low');
+		context.lowestTo(true);
+		const state = fakeState(1);
+		const water = waterOn(context, {
+			state: state as unknown as NonNullable<WaterOptions['state']>,
+		});
+		// A page that pushes every frame would pass the grid's 256-push cap if the grid went unstepped.
+		for (let frame = 0; frame < 300; frame++) {
+			state.push();
+			water.update();
+			if (frame === 150) context.lowestTo(false);
+			if (frame === 200) context.lowestTo(true);
+		}
+		expect(state.runs).toBe(300);
+		water.destroy();
+	});
+});
+
+describe('the sea’s state grid in the lowest tier', () => {
+	it('stops an owned grid’s solver while the tier draws and starts it again after', () => {
+		const context = fakeContext('low');
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+			state: { origin: [0, 0], size: [32, 32] },
+		});
+		expect(ocean.state).toBeDefined();
+		const before = context.passEnabled.length;
+		context.lowestTo(true);
+		ocean.update();
+		expect(ocean.state).toBeUndefined();
+		expect(context.passEnabled.slice(before).at(-1)?.[1]).toBe(false);
+		expect(context.uniforms.stateBox).toEqual([0, 0, 0, 0]);
+		context.lowestTo(false);
+		ocean.update();
+		expect(ocean.state).toBeDefined();
+		expect(context.passEnabled.at(-1)?.[1]).toBe(true);
+		expect(context.uniforms.stateBox).toEqual([0, 0, 32, 32]);
+		ocean.destroy();
+	});
+
+	it('makes no owned grid at a tier start, and makes it when the tier ends', () => {
+		const context = fakeContext('low');
+		context.lowestTo(true);
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+			state: { origin: [0, 0], size: [32, 32] },
+		});
+		const made = context.shaderOptions.at(-1) as { uniforms: Record<string, unknown> };
+		expect(made.uniforms.stateBox).toEqual([0, 0, 0, 0]);
+		expect(ocean.state).toBeUndefined();
+		context.lowestTo(false);
+		ocean.update();
+		expect(ocean.state).toBeDefined();
+		expect(context.uniforms.stateBox).toEqual([0, 0, 32, 32]);
+		ocean.destroy();
+	});
+
+	it('keeps a shared grid stepping while the tier draws, stops the sea’s reads, and reads it after', () => {
+		const context = fakeContext('low');
+		context.lowestTo(true);
+		const state = fakeState(1);
+		const ocean = createOcean(context.ctx as unknown as SketchContext, {
+			camera: fakeCamera() as unknown as Camera,
+			state: state as unknown as NonNullable<WaterOptions['state']>,
+		});
+		const made = context.shaderOptions.at(-1) as { uniforms: Record<string, unknown> };
+		expect(made.uniforms.stateBox).toEqual([0, 0, 0, 0]);
+		// A shared grid is the page's: the sea still names it, the solver keeps stepping, and only
+		// the sea's reads stop.
+		expect(ocean.state as unknown).toBe(state);
+		const runs = state.runs;
+		ocean.update();
+		expect(state.runs).toBe(runs + 1);
+		expect(state.enabled).toBe(true);
+		expect(state.enabledCalls).toEqual([]);
+		context.lowestTo(false);
+		ocean.update();
+		expect(state.runs).toBe(runs + 2);
+		expect(state.enabledCalls).toEqual([]);
+		expect(ocean.state as unknown).toBe(state);
+		expect(context.uniforms.stateBox).toEqual([0, 0, 32, 32]);
+		ocean.destroy();
 	});
 });

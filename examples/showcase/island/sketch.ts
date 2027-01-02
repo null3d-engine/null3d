@@ -38,6 +38,7 @@ import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { highShowcaseSettings, keepHighShowcaseSettings } from '../../lib/showcase-high';
 import { createMoods, HOURS, isMood, type Stage, type StageMap } from '../../lib/stage';
 import { loadStars } from '../../lib/stars';
+import { tierWishes } from '../../lib/tier-wishes';
 import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { createBounce } from './bounce';
 import { createIslandCloth } from './cloth';
@@ -48,7 +49,14 @@ import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, plantFiles } from './models';
 import { inTurns } from './pace';
-import { partsOf } from './parts';
+import {
+	ISLAND_OWN,
+	islandOwnValues,
+	islandSteps,
+	islandTierCuts,
+	islandTierValues,
+	partsOf,
+} from './parts';
 import { groundHeight, ROADS } from './plan';
 import { createPoolWater } from './poolwater';
 import { type RoadPoint, SPINE } from './routes';
@@ -600,23 +608,42 @@ export default defineSketch(
 	async (ctx) => {
 		const { scene, assets, post, page, time } = ctx;
 		const preset = ctx.quality.preset;
+		/** True while the lowest quality tier draws the island's plainer form. */
+		let tier = ctx.quality.governor.lowest;
+		/** The island's cuts in the lowest quality tier, or its fuller look above it. */
+		const cuts = islandTierCuts(tier);
+		/**
+		 * The current preset's far sun shadow steps, which the tier sets to none and gives back. The
+		 * preset owns the setting, so every preset change writes its own value and the sketch reads it.
+		 */
+		const steps = islandSteps(ctx.quality.settings.landShadowSteps);
 		// A phone's range stands still. The stretchable range follows the town as the camera draws back,
 		// which on a phone would grow the shadow maps again over the far hills.
 		const stretchable = preset !== 'low';
 		page.post('loading', 'Raising the island');
 		// The species and the lawns take seconds to grow. A live page draws the island without them,
 		// on either GPU path, and lets them appear as they land; a held picture, a replay, or a page
-		// that asks with `?grown` waits, so its first frame shows the finished scene.
-		const grownFirst = ctx.engine.held || params.has('grown');
-		// Older sample files draw an older town. A picture must never show one, and a visitor still gets
-		// the scene, with the error in the page's log.
+		// that asks with `?grown` waits, so its first frame shows the finished scene. A page that
+		// starts in the lowest tier does the same on either GPU path: its late models and pipelines
+		// stand before the first frame rather than paced across a growth that can outlast the
+		// settle wait.
+		const forceGrown = ctx.engine.held || params.has('grown');
+		const grownFirst = forceGrown || tier;
+		// The tier draws no moving people or vehicles: their models, skills and shaders cost the
+		// weakest GPUs more than the life they add. Held pictures keep them.
+		const skipTraffic = tier && !forceGrown;
+		// Older sample files draw an older town. A picture or a page that waits for the finished scene
+		// must never show one, and a live visitor still gets the scene, with the error in the log.
 		const wrong = wrongFiles();
-		if (wrong && grownFirst) throw wrong;
+		if (wrong && forceGrown) throw wrong;
 		if (wrong) console.error(wrong);
 		// A first frame that waits for every model starts every download now, beside the build, and
-		// each load below takes its bytes from memory. A file that fails is reported by its load.
+		// each load below takes its bytes from memory. A file that fails is reported by its load. The
+		// tier makes no people or vehicles, so their model is not fetched.
 		if (grownFirst)
-			void assets.preload([...TOWN_FILES, ...plantFiles(), LIFE_MODEL]).catch(() => {});
+			void assets
+				.preload([...TOWN_FILES, ...plantFiles(), ...(skipTraffic ? [] : [LIFE_MODEL])])
+				.catch(() => {});
 		// The sky's light map builds on the GPU, and on a software GPU that takes minutes. Nothing that
 		// the visitor's controls need depends on it, so it builds beside the scene's own build and the
 		// stage takes it when it arrives. The room lights the studio alone, so the stage makes its map
@@ -633,7 +660,8 @@ export default defineSketch(
 				bias: 1,
 				contactDistance: 0.25,
 				// The sun's true size in the sky: a shadow is sharp at a wall's foot and soft far from its edge.
-				angularSize: 0.0093,
+				// The lowest quality tier keeps hard edges.
+				angularSize: cuts.angularSize,
 				// The range covers the whole town, so the near shadows of chairs and railings need a fourth, shorter
 				// cascade. Ultra also takes finer texels. High keeps its own 2,048, which draws its frames sooner:
 				// only leaf shadows close to the camera get softer, and the thinnest lines fade.
@@ -677,7 +705,10 @@ export default defineSketch(
 		// own content and settings have to hold the frame rate that High needs (D-554). Low keeps its own
 		// range, as its devices need the smaller picture to play at all.
 		ctx.quality.set({
-			physicalSky: true,
+			// The Island draws its physical sky, its far shadow cadence and full anisotropic filtering on
+			// every preset. The tier replaces the sky, the cadence and the anisotropy while it draws, and
+			// gives these back when it ends.
+			physicalSky: ISLAND_OWN.physicalSky,
 			bounceRays: 0,
 			// High fills its frame with its own cheaper values: the sky marches fewer cloud steps and
 			// ambient occlusion, with the effects that share its grid, draws on a smaller share of the
@@ -691,15 +722,16 @@ export default defineSketch(
 			governorLevels: false,
 			// The walls, the roads and the crowns are seen across the ground at a glancing angle, where a
 			// texture without anisotropy blurs into its own average.
-			maxAnisotropy: 16,
+			maxAnisotropy: ISLAND_OWN.maxAnisotropy,
 			// The sun's disk blurs a shadow's edge over more than a texel or two of its map, so a caster may
 			// change by that much unseen. The town's shutters and tiles then cast from their plain levels.
-			lodShadowThreshold: 2,
+			// A start in the lowest tier keeps the engine's tier cut, which the exit gives this value back over.
+			...(!tier && { lodShadowThreshold: ISLAND_OWN.lodShadowThreshold }),
 			// The far shadow maps draw in every other frame, which saves many triangles. A far moving shadow
 			// then lags behind its caster by up to a frame, and more shows on a slow device. The nearest map
 			// draws in each frame.
 			followMovingCasters: false,
-			farCascadeInterval: 2,
+			farCascadeInterval: ISLAND_OWN.farCascadeInterval,
 		});
 		// The engine's first check can still settle on another preset after this start, with the scale as
 		// the sketch left it. Low then takes a range whose floor is the lowest quality tier's, since a
@@ -722,6 +754,13 @@ export default defineSketch(
 		// camera's route come before the town: they need no part of it, and they post the HUD, so a
 		// visitor gets the controls while the island is still rising.
 		const stage = createIslandStage(ctx, sun, sky);
+		// The lowest tier starts with clear air, no lit shafts and no aerial perspective, so it asks
+		// for no fog volume's shaders and pays for no fog in each pixel.
+		if (tier) {
+			stage.show('fog', false);
+			stage.setShafts(false);
+			stage.setAerialPerspective(cuts.aerialPerspective);
+		}
 		// The lens follows the hour. The vignette eases from its strength by day to its strength by
 		// night. The eye settles around the hour's own brightness, so a dark lane and a bright harbor
 		// come a little closer, and the night stays night.
@@ -741,13 +780,17 @@ export default defineSketch(
 			const opened = !(Math.abs(sunny - high) < LENS_STEP);
 			if (opened) {
 				high = sunny;
-				const { low, high: day } = KEPT;
-				post.set({
-					localExposure: {
-						shadows: low.shadows + (day.shadows - low.shadows) * sunny,
-						highlights: low.highlights + (day.highlights - low.highlights) * sunny,
-					},
-				});
+				// The lowest tier draws no local exposure, so it writes none; the tier's end
+				// clears the held value and the next frame writes the look again.
+				if (!tier) {
+					const { low, high: day } = KEPT;
+					post.set({
+						localExposure: {
+							shadows: low.shadows + (day.shadows - low.shadows) * sunny,
+							highlights: low.highlights + (day.highlights - low.highlights) * sunny,
+						},
+					});
+				}
 			}
 			const mean = valueAt(BRIGHTNESS, stage.hours);
 			const low = mean - byLamps(EYE) - valueAt(TWILIGHT, stage.hours);
@@ -798,6 +841,12 @@ export default defineSketch(
 					case 'contact':
 						sun.setShadow({ contactDistance: on ? 0.25 : 0 });
 						break;
+					case 'fog':
+						if (tier && on) controls.set('fog', false);
+						break;
+					case 'shafts':
+						if (tier && on) controls.set('shafts', false);
+						break;
 					case 'ao':
 						post.set({ ao: on ? { radius: 0.7 } : false });
 						break;
@@ -847,7 +896,12 @@ export default defineSketch(
 
 		// The island's one wind field: the trees, the lawns and the pools' water read the same air.
 		const wind = createIslandWind(ctx, camera);
-		const land = createLand(ctx, PARTS.farShadows);
+		const land = createLand(
+			ctx,
+			PARTS.farShadows && cuts.farShadows,
+			cuts.terrainWetness,
+			cuts.terrainCoarse,
+		);
 		// The ground's first blocks start to build for the first view while the rest of the setup
 		// runs, and the page's loading card waits for them.
 		const first = new Float32Array(6);
@@ -855,9 +909,10 @@ export default defineSketch(
 		land.update(first);
 		ctx.engine.settleAfter(land.ready);
 		// `?harbour-state=off` leaves the harbour's state grid out, for a cost run or a look comparison.
+		// The sea add-on starts without it in the lowest tier and makes it when the tier ends.
 		const sea = OMITTED.has('sea')
 			? undefined
-			: createSea(ctx, camera, params.get('harbour-state') !== 'off', PARTS.shore);
+			: createSea(ctx, camera, params.get('harbour-state') !== 'off', PARTS.shore, tier);
 		const boatMoorings = harbourBoatMoorings(mooringSpots());
 		const boatPush = {
 			x: 0,
@@ -889,16 +944,18 @@ export default defineSketch(
 		const townSettled = grownFirst ? settleTown() : undefined;
 		// `?poolwater=off` is a documented cost switch, like `?walkers`: the pools within reach of the
 		// camera draw with the water add-on, and the switch leaves them as the gardens' flat quads for
-		// a cost run. Every far pool keeps its quad either way.
+		// a cost run. Every far pool keeps its quad either way. A page that starts in the lowest tier
+		// leaves the pools as the flat quads too: a pool body's surface brings a mirror view of its
+		// own, with its culling buffers and pipelines, to a tier that has little memory to spare.
 		const poolAsked = params.get('poolwater');
 		const poolwater =
-			poolAsked === 'off' || OMITTED.has('town')
+			poolAsked === 'off' || OMITTED.has('town') || tier
 				? undefined
 				: createPoolWater(ctx, camera, wind.field);
 		page.post('loading', 'Growing the trees');
 		// The people and the vehicles move by one motion system, as models or as placeholders. A held frame waits for them, so it never catches a placeholder, and
 		// it fails with a file that is missing.
-		const life = grownFirst ? await loadLifeModels(ctx) : undefined;
+		const life = grownFirst && !skipTraffic ? await loadLifeModels(ctx) : undefined;
 		// `?walkers=12` sets how many people draw as skinned walkers, so a cost run can compare counts.
 		const walkers = Number(params.get('walkers'));
 		const trafficOptions: TrafficOptions = {
@@ -939,6 +996,9 @@ export default defineSketch(
 		let cloth: { update(): void } | undefined;
 		/** The light that sunlit walls and paving send into the town's shade, once its grid is here. */
 		let bounce: BounceGrid | undefined;
+		/** The town's baked bounce light: no grid is made in the tier, and one loads when it ends. */
+		const makeBounce = (): BounceGrid | undefined =>
+			params.get('bounce') === 'off' ? undefined : createBounce(ctx, params, () => night);
 		/**
 		 * The downloads that a live page starts once its first frame has drawn: the forest's species
 		 * and lawns, the town's models and the people and vehicles. Started with the setup, they would
@@ -946,7 +1006,7 @@ export default defineSketch(
 		 * shader files would wait behind them. Each appears as it lands, and the page's growth bar
 		 * counts the three.
 		 */
-		const batches = 3;
+		const batches = skipTraffic ? 2 : 3;
 		let stood = 0;
 		// The page's loading card waits for the three, for the light that the stage's maps give and for
 		// the bounce light. The cloth stands before any of the three can end. A
@@ -983,8 +1043,8 @@ export default defineSketch(
 					},
 				);
 			void settleTown().then(landed, landed);
-			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params, () => night);
-			void settleTraffic().then(() => landed(), landed);
+			if (!tier) bounce = makeBounce();
+			if (!skipTraffic) void settleTraffic().then(() => landed(), landed);
 		};
 		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater).catch(end);
@@ -998,8 +1058,10 @@ export default defineSketch(
 			// never shows the plainer town that a live page falls back to.
 			const missing = (await townSettled) ?? grown.failure;
 			if (missing !== undefined) throw missing;
-			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params, () => night);
-			await bounce?.ready;
+			if (!tier) {
+				bounce = makeBounce();
+				await bounce?.ready;
+			}
 			// The stage writes the light its maps give before the first frame draws.
 			await stage.ready();
 		}
@@ -1008,21 +1070,84 @@ export default defineSketch(
 		// `?cloud-shade=off` starts without them, for a cost run or a bisect.
 		const shaded = params.get('cloud-shade') !== 'off';
 		const cloudShade = { ...CLOUD_SHADE, clouds: SHADE_CLOUDS, time: 0, intensity: 0 };
+		/** True once the cloud shadows reached the scene, so a live tier change can clear them. */
+		let cloudShadeAsked = false;
 		const updateCloudShade = (): void => {
 			const lit = controls.on.sky && controls.on.shadows && stage.mood !== 'Studio';
 			cloudShade.intensity = lit ? CLOUD_SHADE.intensity : 0;
 			cloudShade.time = time.now;
 			scene.setCloudShadows(cloudShade);
+			cloudShadeAsked = true;
 		};
 		// The air over the town's paving and roofs wobbles in the sun, and never in the studio.
 		// `?shimmer=off` starts without it, for a cost run or a pair of pictures.
 		const shimmer = params.get('shimmer') === 'off' ? undefined : createIslandShimmer(ctx, camera);
+		/** The visitor's fog and shaft wishes, which the lowest tier gives back when it ends. */
+		const wishes = tierWishes(controls);
+		/**
+		 * Lightens the island in the lowest quality tier without touching the four presets: the air
+		 * goes clear and the lit shafts leave, the aerial perspective clears, the sun's shadows
+		 * harden, the physical sky gives way to the analytic one, the cloud shade leaves, the far
+		 * shadow cadence thins, far sun shadows stop, the probe grid leaves, the local exposure's
+		 * passes leave, the anisotropic filtering drops and the water and sea add-ons lighten or
+		 * pause their state grids. Each cut comes
+		 * back when the tier ends, apart from the terrain's wet band and far height map, which are
+		 * made only at creation.
+		 */
+		const applyTier = (): void => {
+			const next = islandTierCuts(tier);
+			stage.setAerialPerspective(next.aerialPerspective);
+			sun.setShadow({ angularSize: next.angularSize });
+			// The tier's finishing passes leave the local exposure out. Its light, grid and atlas
+			// passes draw nothing, and the lens's own values come back when the tier ends.
+			post.set({ localExposure: tier ? false : {} });
+			high = Number.NaN;
+			if (next.bounce) {
+				bounce ??= makeBounce();
+				bounce?.update();
+			} else bounce?.clear();
+			// A preset picked while the tier draws clears the sketch's own settings and writes its
+			// own, and the cuts are written again over them; the tier's end gives back the sketch's
+			// own sky, cadence and anisotropy and the current preset's far sun shadow steps.
+			if (tier) {
+				wishes.enter();
+				if (cloudShadeAsked) scene.setCloudShadows(null);
+				void ctx.quality.set(islandTierValues(next));
+			} else {
+				wishes.leave();
+				if (shaded) updateCloudShade();
+				// A preset picked above the tier resets the sketch's own settings to that preset's, and a
+				// later exit from the tier writes the sketch's own values back over them.
+				void ctx.quality.set(islandOwnValues(steps.preset));
+			}
+		};
+		if (tier) {
+			applyTier();
+			film.refresh();
+		}
+		/** The preset the scene last saw, so a change chosen in the tier writes its cuts again. */
+		let lastPreset = ctx.quality.preset;
+		ctx.quality.onChange(() => {
+			const low = ctx.quality.governor.lowest;
+			const presetNow = ctx.quality.preset;
+			const presetChanged = presetNow !== lastPreset;
+			if (presetChanged) {
+				lastPreset = presetNow;
+				// A preset writes its own far sun shadow steps, which the tier then sets to none again.
+				steps.picked(ctx.quality.settings);
+			}
+			if (low !== tier) {
+				tier = low;
+				applyTier();
+				film.refresh();
+			} else if (tier && presetChanged) applyTier();
+		});
 		const eye: [number, number, number] = [0, 0, 0];
 		return {
 			onUpdate(dt) {
 				const t = time.now;
 				stage.update(dt);
-				if (shaded) updateCloudShade();
+				if (shaded && !tier) updateCloudShade();
 				// The scene's own ambient takes the hour, eased by the same share as the town's lamps.
 				const dawn = dawnShare(stage.hours);
 				const ambientNow = ambientAt(stage.lamps, dawn);
@@ -1042,7 +1167,7 @@ export default defineSketch(
 				wind.update();
 				night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
 				// The town's lamps take their hour first, since their bounce burns as they do.
-				bounce?.update();
+				if (!tier) bounce?.update();
 				land.update(eye);
 				town.update(t);
 				if (sea?.state) {

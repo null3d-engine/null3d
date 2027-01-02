@@ -31,6 +31,13 @@ const LAMP_STEP = 0.004;
 /** A demo's bounce light: `update` runs in each frame, and `ready` resolves with the grid loaded. */
 export interface BounceGrid {
 	update(): void;
+	/**
+	 * Puts the grid back on the scene now, with the lamps' light of the moment, whatever the last
+	 * update wrote. The lowest quality tier clears the grid and shows it again when the tier ends.
+	 */
+	show(): void;
+	/** Takes the grid off the scene. The next update or show puts it back. */
+	clear(): void;
 	readonly ready: Promise<void>;
 }
 
@@ -70,7 +77,7 @@ export function bounceGrid(
 					console.info(BAKED_PART + text.slice(at, at + PART));
 				console.info(`${BAKED_END}${text.length}`);
 			});
-		return { update() {}, ready: told(ready) };
+		return { update() {}, show() {}, clear() {}, ready: told(ready) };
 	}
 	let grid: Awaited<ReturnType<typeof assets.loadLightProbeGrid>> | undefined;
 	const ready = assets.loadLightProbeGrid(file, { group: 'bounce-light' }).then((loaded) => {
@@ -79,16 +86,28 @@ export function bounceGrid(
 	// The demo draws on without the light when the file fails, so the card opens then too.
 	engine.settleAfter(ready.catch(() => {}));
 	let shown = false;
+	const put = (): void => {
+		if (!grid) return;
+		shown = true;
+		grid.environmentWeight = 1;
+		grid.lampIntensity = lamps?.() ?? 1;
+		scene.setLightProbeGrid(grid);
+	};
 	const update = (): void => {
 		if (!grid) return;
 		const burn = lamps?.() ?? 1;
 		const held = grid.lampIntensity ?? 1;
 		// A step to darkness always counts, since the grid then reads fewer texels.
 		if (shown && Math.abs(burn - held) < LAMP_STEP && (burn > 0 || held === 0)) return;
-		shown = true;
-		grid.environmentWeight = 1;
-		grid.lampIntensity = burn;
-		scene.setLightProbeGrid(grid);
+		put();
 	};
-	return { update, ready: told(ready) };
+	const show = (): void => {
+		if (shown) return;
+		update();
+	};
+	const clear = (): void => {
+		shown = false;
+		scene.setLightProbeGrid(null);
+	};
+	return { update, show, clear, ready: told(ready) };
 }

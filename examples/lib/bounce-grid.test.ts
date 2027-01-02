@@ -7,6 +7,8 @@ const OPTIONS = { box: { min: [0, 0, 0], max: [1, 1, 1] }, file: 'grid.json' } a
 /** A sketch whose file arrives when the test says so, and the weights that the scene was given. */
 function sketch() {
 	const weights: number[] = [];
+	/** Every grid that the scene was given, with null where the grid was cleared. */
+	const calls: unknown[] = [];
 	const named: PromiseLike<unknown>[] = [];
 	let arrive = (): void => {};
 	const file = new Promise<object>((resolve) => {
@@ -15,12 +17,14 @@ function sketch() {
 	const context = {
 		engine: { settleAfter: (work: PromiseLike<unknown>) => named.push(work) },
 		scene: {
-			setLightProbeGrid: (grid: { environmentWeight: number; lampIntensity?: number }) =>
-				weights.push(grid.environmentWeight),
+			setLightProbeGrid: (grid: { environmentWeight: number; lampIntensity?: number } | null) => {
+				calls.push(grid);
+				if (grid) weights.push(grid.environmentWeight);
+			},
 		},
 		assets: { loadLightProbeGrid: () => file },
 	};
-	return { context, weights, named, arrive };
+	return { context, weights, calls, named, arrive };
 }
 
 test('the light is whole from the first update after its file is in', async () => {
@@ -70,7 +74,7 @@ test('a file that does not load leaves the demo running and prints why', async (
 test('the lamps follow the hour with no new light than a changed one', async () => {
 	const { context, arrive } = sketch();
 	const factors: unknown[] = [];
-	context.scene.setLightProbeGrid = (grid) => factors.push(grid.lampIntensity);
+	context.scene.setLightProbeGrid = (grid) => factors.push(grid?.lampIntensity);
 	let burn = 0;
 	const light = bounceGrid(context as unknown as SketchContext, new URLSearchParams(), {
 		...OPTIONS,
@@ -84,6 +88,32 @@ test('the lamps follow the hour with no new light than a changed one', async () 
 	}
 	// A page that opens by day starts with the lamps out, and one that ends the night puts them out whole.
 	expect(factors).toEqual([0, 0.5, 1, 0.002, 0]);
+});
+
+test('a cleared grid comes back with the lamps unchanged', async () => {
+	const { context, calls, arrive } = sketch();
+	let burn = 0;
+	const light = bounceGrid(context as unknown as SketchContext, new URLSearchParams(), {
+		...OPTIONS,
+		lamps: () => burn,
+	});
+	arrive();
+	await light.ready;
+	light.update();
+	const first = calls.at(-1);
+	expect(first).not.toBeNull();
+	light.clear();
+	expect(calls.at(-1)).toBeNull();
+	// The tier ends with the lamps where they stood: the grid comes back at once.
+	light.show();
+	expect(calls.at(-1)).toBe(first);
+	// A step to darkness still counts after a clear, and a later update writes nothing extra.
+	light.clear();
+	burn = 1;
+	light.update();
+	expect(calls.at(-1)).toBe(first);
+	light.update();
+	expect(calls).toHaveLength(5);
 });
 
 test('a bake lights the lamps first, and hands over the light of every bounce', async () => {

@@ -38,6 +38,7 @@ function stub(
 			lighting: readonly string[];
 			post: readonly string[];
 		};
+		apply?: (id: string, on: boolean) => void;
 	} = {},
 ) {
 	const seen: string[] = [];
@@ -138,7 +139,10 @@ function stub(
 			lighting: ['shadows', 'ao'],
 			post: ['dof', 'exposure'],
 		},
-		apply: (id, on) => seen.push(`${id} ${on}`),
+		apply: (id, on) => {
+			seen.push(`${id} ${on}`);
+			options.apply?.(id, on);
+		},
 		...(options.own !== undefined && { own: options.own }),
 		...(options.extra !== undefined && { extra: options.extra }),
 		mood: (mood) => seen.push(`mood ${mood}`),
@@ -287,6 +291,20 @@ describe('createShowcaseEffects', () => {
 		expect(seen).toEqual(['sky false', 'fog false', 'shadows false']);
 	});
 
+	it('tells the scene of a shafts press, so a scene that keeps them off can refuse it', () => {
+		// The lowest quality tier keeps the shafts off: the scene's answer turns the switch back.
+		let controls: ReturnType<typeof stub>['effects'] | undefined;
+		const { effects, shown } = stub({
+			apply(id, on) {
+				if (id === 'shafts' && on) controls?.set('shafts', false);
+			},
+		});
+		controls = effects;
+		effects.set('shafts', true);
+		expect(effects.on.shafts).toBe(false);
+		expect(shown).toEqual(['shafts true', 'shafts false']);
+	});
+
 	it('turns the lens on and off through the camera and the post pass', () => {
 		const { effects, seen, posts } = stub();
 		effects.set('dof', true);
@@ -404,7 +422,7 @@ describe('createShowcaseEffects', () => {
 			});
 	});
 
-	it("turns a scene's shafts through the stage, once for every scene", () => {
+	it("turns a scene's shafts through the stage and tells the scene too", () => {
 		const { effects, seen, shown, scene } = stub({
 			start: { sky: true, fog: true, shafts: false },
 			supported: {
@@ -418,8 +436,8 @@ describe('createShowcaseEffects', () => {
 		scene.handler?.('atmosphere', 'shafts');
 		expect(effects.on.shafts).toBe(true);
 		expect(shown).toContain('shafts true');
-		// One implementation: the scene's own apply never sees the switch.
-		expect(seen).not.toContain('shafts true');
+		// The scene hears of the switch too, so one that keeps the shafts off can refuse it.
+		expect(seen).toContain('shafts true');
 	});
 
 	it('turns the fog on with the shafts, on every showcase, and leaves it alone when they go off', () => {

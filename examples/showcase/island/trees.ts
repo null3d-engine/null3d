@@ -89,6 +89,7 @@ import {
 } from './plan';
 import { gardenRows, type RowPlant } from './plots';
 import {
+	buildShare,
 	createPresetFit,
 	every,
 	inOrder,
@@ -142,6 +143,16 @@ export const TREE_SHARE: Record<QualityPreset, number> = {
 
 /** The share of the plan's trees and shrubs at a preset. */
 export const treeShare: PerPreset = (preset) => TREE_SHARE[preset];
+
+/**
+ * The share of its preset's planting that the lowest quality tier stands: the tier draws a coarser
+ * planting level, a quarter of the trees, shrubs, undergrowth, turf, weeds, crops, flowers and
+ * vines (D-590). The tier's end gives the preset's own share back.
+ */
+export const TIER_PLANTING = 0.25;
+
+/** How many times nearer a tree hands its meshes over to its card in the lowest quality tier. */
+const TIER_HAND_OVER = 2;
 
 /** The distance past which the fallback spires' far cypresses draw, as their plainest form, in meters. */
 const FAR_SPIRES: Record<QualityPreset, number> = { low: 90, medium: 130, high: 130, ultra: 300 };
@@ -1214,8 +1225,11 @@ export async function createTrees(
 	const woods = contextOf(ctx, 'trees', without);
 	const bushes = contextOf(ctx, 'scrub', without);
 	const field = contextOf(ctx, 'grass', without);
-	const fit = createPresetFit(ctx);
-	const { kept, fills } = treeStands(treeShare(fit.holds));
+	const tier = ctx.quality.governor.lowest;
+	const fit = createPresetFit(ctx, { tierShare: TIER_PLANTING });
+	const { kept, fills } = treeStands(
+		buildShare(treeShare, ctx.quality.preset, fit.holds, TIER_PLANTING, tier),
+	);
 	const wind = shared ?? createIslandWind(ctx, camera);
 	const ownWind = shared === undefined;
 	const sway = createSway(ctx, { wind });
@@ -1279,7 +1293,9 @@ export async function createTrees(
 		const cards = standCards(at, kind, card, stands, false).batch;
 		crowns.push(cards);
 		fit.rows(cards, stands, treeShare);
-		const pixels = kind === 'cypress' ? SPIRE_HAND_OVER_PIXELS : CARD_HAND_OVER_PIXELS;
+		const pixels =
+			(kind === 'cypress' ? SPIRE_HAND_OVER_PIXELS : CARD_HAND_OVER_PIXELS) *
+			(tier ? TIER_HAND_OVER : 1);
 		const groups = handOverGroups(grown, cardHandOver(ctx, camera, card, grown, pixels));
 		for (const group of groups) {
 			const own = inOrder(group.stands);

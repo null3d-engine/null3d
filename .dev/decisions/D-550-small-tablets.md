@@ -1,6 +1,6 @@
 # D-550: A tablet with 4 GB of memory starts small, and the showcases have a floor there
 
-Status: decided and built: the start of a small tablet, the shorter shadow lookup, the lighter showcases, and the `small-tablet` device plan. Creek and Skyway reach 10 frames a second on a Galaxy Tab A9 Plus, and the island does not. The plan itself has not run on the tablet: a hand-made run with the plan's steps stayed inside its limits.
+Status: decided and built: the start of a small tablet, the shorter shadow lookup, the lighter showcases, and the `small-tablet` device plan. Creek and Skyway reach 10 frames a second on a Galaxy Tab A9 Plus, and the island does not. The plan ran on the tablet at `3f2ddf2ed9` as `--only` the two Creek and Island pages, and passed the capabilities check and all four of those pages, matching the figures below; that run did not include Skyway. [D-590](D-590-tablet-showcases-lighten-in-the-tier.md) adds the water add-on's lighter surface and the Creek's and the Island's further tier cuts.
 
 Summary: A tablet that reports 4 GB or less starts at Low, on a canvas of one device pixel per CSS pixel, in the lowest quality tier, with the depth prepass on WebGPU. With lighter shadows, clouds and wind in that tier, a Galaxy Tab A9 Plus (Adreno 619) draws Creek at 10.6 to 12.2 frames a second, the island at 5.9 to 8.0 and Skyway at 12.4 to 17.2, on WebGPU and WebGL2. Release 0.3.5 draws them at 1 to 3, or loses the GPU.
 
@@ -59,20 +59,20 @@ Below Low's own look only the tier changes, and it exists for devices that canno
 3. **The governor goes to the floor in one step where the frames miss by far.** Four times the budget or longer counts as far, when the smaller picture could not make up for it. Outside the tier the miss must last two judged seconds. A stored calibration that ran Low under a quarter of its target starts the next run in the tier.
 4. **The tier's shadows cost less.** A `shadowFilter` of 1 reads the shadow map once for each pixel. Far cascades draw every 8th frame. The sun's shadows stay on ([D-472](D-472-preset-check-trials-and-shadows.md)).
 5. **A small tablet that starts in the tier draws the depth prepass on WebGPU**, unless the page chose otherwise. The island gains 68%. Creek gains nothing from it, since most of its picture is cut-out leaves, which stay out of the prepass.
-6. **The scenes lighten in the tier.** The engine keeps the last frame on screen as the tier begins or ends, until the pipelines that the scene's handlers ask for are built, so a plant whose shadows switch never drops out. The plants of every demo take one wind that the CPU works out once a frame, because their shader worked out the field's noise and gusts at every vertex, in the shadow maps too. Creek draws its cloud as a sheet. No shadow falls on the plants of Creek and the island. The island's sea reads its height at fewer places. This replaces the rule of [D-382](D-382-lowest-quality-tier.md) that the tier keeps the planting and the cloud sea whole: a tablet that cannot draw them needs the lighter ones.
+6. **The scenes lighten in the tier.** The engine keeps the last frame on screen as the tier begins or ends, until the pipelines that the scene's handlers ask for are built, so a plant whose shadows switch never drops out. The plants of every demo take one wind that the CPU works out once a frame, because their shader worked out the field's noise and gusts at every vertex, in the shadow maps too. Creek draws its cloud as a sheet. No shadow falls on the plants of Creek and the island. The island's sea reads its height at fewer places. [D-590](D-590-tablet-showcases-lighten-in-the-tier.md) adds the water add-on's lighter surface and further cuts to the Creek and the island while the tier applies. This replaces the rule of [D-382](D-382-lowest-quality-tier.md) that the tier keeps the planting and the cloud sea whole: a tablet that cannot draw them needs the lighter ones.
 7. **The `small-tablet` device plan guards the result.** It opens the three scenes as a visitor does, on both GPU paths. Each scene has a floor for its rate and a limit for its GPU memory, `SMALL_TABLET_LIMITS`: 8 fps and 192 MiB for Creek, 5 fps and 440 MiB for the island, 10 fps and 128 MiB for Skyway. A lost GPU or an engine failure fails it too.
 
 Rejected:
 
 - **One rate and one memory limit for all three.** The island holds four times Skyway's memory and plays at half its rate. A limit that the island passes would let Skyway double.
 - **A lower texture budget for small tablets.** No scene ran out of texture memory, and streaming coarser maps would blur every other scene on these tablets.
-- **Coarser levels of detail or fewer cards in the tier.** They gain nothing, as the data shows: the pixels cost the time.
+- **Coarser levels of detail or fewer cards in the tier.** They gained nothing on the older scenes, where the pixels cost the time. With the AAA look the triangles and leaf overdraw grew, and the owner ruled that the lowest tier draws coarser detail: [D-590](D-590-tablet-showcases-lighten-in-the-tier.md) decision 8 gives the build and the measured figures.
 - **The sun's shadows off in the tier.** D-472 rejects it for the flash that it draws.
 
 ## Consequences
 
 - `packages/engine/src/quality/`: `smallTablet` and `slowLowest` in the chooser, `capPixels` and `LOWEST_TIER_SHADOWS` in the presets, and the far miss in the governor.
 - `crates/null3d-shaders/wgsl/lib/shadows.wgsl`: `sun_quick`. `lib/lights.wgsl`: a pixel skips the lights of its cluster that do not reach it. `final.wgsl`: the upscale reads twelve texels only at an edge.
-- `examples/lib/sway.ts` holds the one wind, and `examples/showcase/` the scenes' cuts.
+- `examples/lib/sway.ts` holds the one wind, and `examples/showcase/` the scenes' cuts. [D-590](D-590-tablet-showcases-lighten-in-the-tier.md) adds the water add-on's lighter surface, the scenes' further cuts and the shared stage's tier helpers.
 - Docs: [Quality presets](../../docs/concepts/quality-presets.md), [Shadows](../../docs/concepts/shadows.md) and [Phones](../../docs/guides/phones.md). [Devices](../devices.md#the-small-tablet-plan) describes the plan.
 - The island's shading is the next cost to cut: with plain colors it reaches 14.9 fps.

@@ -116,7 +116,13 @@ import {
 	standObjects,
 } from './objects';
 import { atOnce, type Pace } from './pace';
-import { type IslandParts, partsOf } from './parts';
+import {
+	type IslandParts,
+	partsOf,
+	TIER_TOWN_OBJECTS,
+	TIER_TOWN_PROPS,
+	TIER_WALL_STONES,
+} from './parts';
 import {
 	bunkerSpots,
 	CHURCH_AT,
@@ -2951,6 +2957,19 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 /**
+ * The options of the plain material that the tier draws a stone with: its own color and colors, and
+ * no alpha mask. The masked shader cuts the harbor rubble at the waterline by a per-copy alpha, and
+ * the plain material would cut whole stones by it instead.
+ */
+export function plainWetStoneOptions(part: Pick<Part, 'maps'>) {
+	return {
+		vertexColors: true as const,
+		roughness: 1,
+		...(part.maps.map !== undefined && { map: part.maps.map }),
+	};
+}
+
+/**
  * A stone material of the model's own maps, with the sea's wet band and the weed under it. What lies
  * under the lowest height, in meters, does not draw.
  */
@@ -2960,6 +2979,9 @@ function wetStone(
 	lowest: number,
 	scans: TownScans,
 ) {
+	// The tier's coast stones draw with the engine's plain lit material over their own maps and
+	// colors, without the sea's wet band and weed shader.
+	if (scans.plain) return materials.standard(plainWetStoneOptions(part));
 	const white = () => textures.fromData({ width: 1, height: 1, data: new Uint8Array(4).fill(255) });
 	return materials.shader({
 		wgsl: WET_STONE,
@@ -6106,6 +6128,8 @@ async function settleLandmarks(
 	{ load, ground, pace = atOnce, parts = partsOf() }: TownOptions,
 ): Promise<unknown> {
 	let failure: unknown;
+	/** True at a page start in the lowest quality tier, which draws the cliff tiles coarser (D-590). */
+	const coarse = ctx.quality.governor.lowest;
 	/** Says which form stays code-built, and keeps the first error for the caller. */
 	const missed = (what: string, error: unknown): undefined => {
 		console.error(`island: ${what}`, error);
@@ -6143,7 +6167,11 @@ async function settleLandmarks(
 						return undefined;
 					}),
 	]);
-	const scans = loaded && { ...loaded, ...(ground && { ground: townGround(ctx, ground) }) };
+	// A plain tier start loads no scan arrays, and nothing it draws reads the ground picture.
+	const scans = loaded && {
+		...loaded,
+		...(ground && !loaded.plain && { ground: townGround(ctx, ground) }),
+	};
 	if (scans)
 		for (const [dressed, name, look] of waiting) {
 			dressed.setMaterial(townSurface(ctx, scans, name, look));
@@ -6152,7 +6180,7 @@ async function settleLandmarks(
 			dressed.stand(ctx);
 		}
 	await pace();
-	if (scans)
+	if (scans && (!coarse || TIER_WALL_STONES))
 		createWallStones(
 			ctx,
 			kit.wallTops.flatMap(wallStones),
@@ -6163,7 +6191,7 @@ async function settleLandmarks(
 			}),
 			townSurface(ctx, scans, 'plaster', { hue: 0.3, drift: 0.6 }),
 		);
-	if (scans && cliffs) standCliffs(ctx, cliffs, scans);
+	if (scans && cliffs) standCliffs(ctx, cliffs, scans, coarse);
 	const dressing = scans && houseLook(ctx, scans);
 	if (dressing) night.windows(dressing.glass);
 	const landmarkLook = scans && dressing && landmarkSurfaces(ctx, scans, dressing);
@@ -6259,7 +6287,9 @@ async function settleLandmarks(
 		});
 	}
 	await pace();
-	if (objects) {
+	// The lowest quality tier leaves the small objects out. Their code-built forms go too.
+	const objectsStand = objects !== undefined && (!coarse || TIER_TOWN_OBJECTS);
+	if (objectsStand) {
 		standObjects(ctx, objects, objectPlaces());
 		// Polished marble keeps a little of the plaster scan's mottle, and none of its relief.
 		const marble = scans
@@ -6272,10 +6302,12 @@ async function settleLandmarks(
 		standCafes(ctx, [...squareCafes(), ...quayCafes(underQuayLamp)], marble);
 		for (const batch of kit.furniture) batch.destroy();
 		standGlow(ctx, night, lampPosts(), SCANNED_LANTERN);
-	} else kit.standLampGlow();
+	} else if (!coarse || TIER_TOWN_OBJECTS) kit.standLampGlow();
+	else for (const batch of kit.furniture) batch.destroy();
 	await pace();
 	// Every prop model takes its code-built batch's own rows; a failed form keeps its kit.
-	if (props) {
+	const propsStand = props !== undefined && (!coarse || TIER_TOWN_PROPS);
+	if (propsStand) {
 		const swap = (kitBatch: Form, standings: readonly ModelStanding[]): void => {
 			if (standings.length === 0) return;
 			try {
@@ -6363,6 +6395,16 @@ async function settleLandmarks(
 				),
 				...loungerModels(props, loungerStands(spots, groundHeight)),
 			]);
+	} else if (coarse) {
+		for (const batch of [
+			kit.props.sailboats,
+			kit.props.skiffs,
+			kit.props.stones,
+			kit.props.rubble,
+			kit.props.parasols,
+			kit.props.coast,
+		])
+			batch.destroy();
 	}
 	// What no model replaced stands now.
 	for (const form of kit.forms) form.stand(ctx);

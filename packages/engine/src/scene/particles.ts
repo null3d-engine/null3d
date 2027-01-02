@@ -408,6 +408,9 @@ const SHAPES = { point: 0, sphere: 1, cone: 2, box: 3, disc: 4 } as const;
 /** The frame of directions about up, for a cone. */
 const IDENTITY = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 
+/** How much larger than the births' box a culling sphere is given, so modest growth keeps it. */
+const BOUNDS_MARGIN = 1.25;
+
 /** Drag below which a particle's motion is the plain ballistic one. */
 const LITTLE_DRAG = 1e-4;
 
@@ -1022,7 +1025,10 @@ export class ParticleBuffer implements ViewHolder {
 	/**
 	 * Gives the object a culling sphere around every live particle: the births of this span of
 	 * the longest lifetime and the one before, grown by how far a particle can move. The core
-	 * keeps the births' box and turns it as the lifetimes pass.
+	 * keeps the births' box and turns it as the lifetimes pass. Each sphere given to the object
+	 * holds a margin beyond the births' box, so a box that grows a little at a time keeps the
+	 * sphere it has: each new sphere changes the object's bounds, which the renderer treats as a
+	 * change of its tables.
 	 */
 	private updateBounds(): void {
 		const e = this.emitterView;
@@ -1041,10 +1047,11 @@ export class ParticleBuffer implements ViewHolder {
 		}
 		const radius = Math.sqrt(squared) + this.grow;
 		const kept = o[3] as number;
-		if (Math.sqrt(moved) + radius <= kept && radius > kept * 0.8) return;
+		// Keep the sphere while the births' sphere lies inside it, and it has not shrunk by a fifth.
+		if (Math.sqrt(moved) + radius <= kept && radius > (kept / BOUNDS_MARGIN) * 0.8) return;
 		for (let c = 0; c < 3; c++) o[c] = center[c] as number;
-		o[3] = radius;
-		this.object.setBounds(center, radius);
+		o[3] = radius * BOUNDS_MARGIN;
+		this.object.setBounds(center, o[3]);
 	}
 
 	/** How far a particle may move, which the culling sphere grows by. */

@@ -49,7 +49,7 @@ import {
 	shrub,
 } from './fronds';
 import { LEAF_LAYER } from './land';
-import { type CreekParts, partsOf as creekParts } from './parts';
+import { type CreekParts, partsOf as creekParts, tierPlants } from './parts';
 import { mossyRock, type Scans } from './surfaces';
 import {
 	LOW_FORMS,
@@ -411,6 +411,11 @@ export interface Plants {
 	 * picture.
 	 */
 	fit(lowest: boolean): void;
+	/**
+	 * Draws the fallen leaves and needles or leaves them out: the lowest quality tier draws none,
+	 * and the decal batches are made on the first call that draws them.
+	 */
+	setLitter(on: boolean): void;
 }
 
 /**
@@ -425,6 +430,8 @@ export function createPlants(
 	models: PlantModels,
 	scans: Scans,
 	parts: Pick<CreekParts, 'trees' | 'crowns' | 'litter' | 'shrubs'> = creekParts(),
+	/** True in the lowest quality tier, which starts without the litter decals. */
+	lowest = false,
 ): Plants {
 	const sway = createSway(ctx, { wind });
 	/**
@@ -491,7 +498,12 @@ export function createPlants(
 		TreeKind,
 		PlantModels['trees'][TreeKind],
 	][]) {
-		const spots = parts.trees ? valley.trees.filter((spot) => spot.kind === kind) : [];
+		const spots = parts.trees
+			? tierPlants(
+					valley.trees.filter((spot) => spot.kind === kind),
+					lowest,
+				)
+			: [];
 		// The maple's file holds a plain bark, so close by its wood takes a picture. The pines' files hold
 		// their plates.
 		const look = kind === 'maple' ? { ...SWAY.wood, bark: models.bark } : SWAY.wood;
@@ -518,10 +530,19 @@ export function createPlants(
 			});
 		}
 	}
-	if (parts.litter) {
-		createLeafFall(ctx, valley.trees);
-		createNeedleFall(ctx, valley.trees);
-	}
+	// The tier draws no litter decals, so it asks for no decal shaders and draws none until the
+	// tier ends and `setLitter(true)` makes them.
+	const litter: InstanceBatch[] = [];
+	let litterMade = false;
+	const addLitter = (): void => {
+		if (litterMade || !parts.litter) return;
+		litterMade = true;
+		const leaves = createLeafFall(ctx, valley.trees);
+		const needles = createNeedleFall(ctx, valley.trees);
+		if (leaves) litter.push(leaves);
+		if (needles) litter.push(needles);
+	};
+	if (!lowest) addLitter();
 	createGroundStones(ctx, scans);
 	// The ferns, the sedges and the leafy shrubs share one material and one picture of leaves, so they
 	// build one set of programs.
@@ -550,8 +571,9 @@ export function createPlants(
 		'low-shrub': shrubMaterial,
 		'clipped-shrub': shrubMaterial,
 	};
-	const plants = parts.shrubs ? valley.plants : [];
-	const hangers = parts.shrubs ? valley.wall : [];
+	// The lowest quality tier stands half the ground cover: a coarser planting level (D-590).
+	const plants = parts.shrubs ? tierPlants(valley.plants, lowest) : [];
+	const hangers = parts.shrubs ? tierPlants(valley.wall, lowest) : [];
 	const growing: readonly Spot<LeafyKind | PlantKind>[] = [...plants, ...hangers];
 	const autumn = plants.filter(({ kind }) => kind === 'azalea' || kind === 'autumn-clump');
 	const colors = spreadColors(autumn);
@@ -646,6 +668,10 @@ export function createPlants(
 				batch.setLayers(lowest ? LEAF_LAYER : layers);
 				batch.setReceiveShadows(!lowest);
 			}
+		},
+		setLitter(on) {
+			if (on) addLitter();
+			for (const batch of litter) batch.setActiveCount(on ? batch.count : 0);
 		},
 	};
 }

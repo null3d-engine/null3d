@@ -29,6 +29,8 @@ function buffer(capacity: number, additive = true) {
 	const frames: number[] = [];
 	const bursts: number[][] = [];
 	const bounds: number[][] = [];
+	/** The births' box that the fake core writes into each frame's block. */
+	const box = [-1, -2, -3, 1, 2, 3];
 	let emitterFloats = 0;
 	let core: CoreMemory;
 	const glue = {
@@ -59,12 +61,7 @@ function buffer(capacity: number, additive = true) {
 			frames.push(id);
 			// The core writes the births' box and the count that this frame made.
 			const view = core.f64(EMITTER, emitterFloats);
-			view[80] = -1;
-			view[81] = -2;
-			view[82] = -3;
-			view[83] = 1;
-			view[84] = 2;
-			view[85] = 3;
+			for (let k = 0; k < 6; k++) view[80 + k] = box[k] as number;
 			view[86] = 5;
 			return 0;
 		},
@@ -103,6 +100,7 @@ function buffer(capacity: number, additive = true) {
 		frames,
 		bursts,
 		bounds,
+		box,
 		values,
 		core,
 		memory,
@@ -407,6 +405,46 @@ describe('the emitter', () => {
 		// The object keeps the sphere while the births stay inside it.
 		expect(b.bounds.length).toBe(1);
 		expect(b.particles.emitted).toBe(5);
+	});
+
+	test('a culling sphere holds births that grow within its margin, and follows them past it', () => {
+		const b = configured();
+		b.particles.configureEmitter({ lifetime: [1, 1], speed: [0, 0] });
+		emitFrame(b.particles, 0.5, 1, 12, true);
+		expect(b.bounds.length).toBe(1);
+		const kept = (b.bounds[0] as number[])[3] as number;
+		// A births box a tenth larger still lies inside the sphere, so the object keeps it.
+		b.box.splice(0, 6, -1.1, -2.2, -3.3, 1.1, 2.2, 3.3);
+		emitFrame(b.particles, 1, 1.5, 12, true);
+		expect(b.bounds.length).toBe(1);
+		// A births box past the margin gives the object a new sphere around it.
+		b.box.splice(0, 6, -10, -10, -10, 10, 10, 10);
+		emitFrame(b.particles, 1.5, 2, 12, true);
+		expect(b.bounds.length).toBe(2);
+		const [x, y, z, grown] = b.bounds[1] as [number, number, number, number];
+		expect([x, y, z]).toEqual([0, 0, 0]);
+		expect(grown).toBeGreaterThanOrEqual(Math.sqrt(300));
+		expect(grown).toBeGreaterThan(kept);
+		// Births far smaller than the sphere give the object a tighter one.
+		b.box.splice(0, 6, -1, -2, -3, 1, 2, 3);
+		emitFrame(b.particles, 2, 2.5, 12, true);
+		expect(b.bounds.length).toBe(3);
+		expect((b.bounds[2] as number[])[3]).toBeLessThan(grown);
+	});
+
+	test('a culling sphere keeps births that shrink a little, and births that drift inside it', () => {
+		const b = configured();
+		b.particles.configureEmitter({ lifetime: [1, 1], speed: [0, 0] });
+		emitFrame(b.particles, 0.5, 1, 12, true);
+		expect(b.bounds.length).toBe(1);
+		// Births a tenth smaller do not shrink the sphere by a fifth of the radius it was given with.
+		b.box.splice(0, 6, -0.9, -1.8, -2.7, 0.9, 1.8, 2.7);
+		emitFrame(b.particles, 1, 1.5, 12, true);
+		expect(b.bounds.length).toBe(1);
+		// Births that move a little keep the sphere while their whole box lies inside it.
+		b.box.splice(0, 6, -0.5, -2, -3, 1.5, 2, 3);
+		emitFrame(b.particles, 1.5, 2, 12, true);
+		expect(b.bounds.length).toBe(1);
 	});
 
 	test('a burst gives the core its count and the place and velocity in the block', () => {

@@ -53,6 +53,11 @@ const WET_BAND: u32 = 32u;
 // finer noise, the hidden repeat of every layer but the main one, and the sharper reads at a slant.
 const NARROW_JOINS: u32 = 64u;
 const FEW_READS: u32 = 128u;
+// The lowest quality tier's coarser ground: each layer reads its color alone, with no hidden repeat,
+// and the ground draws no variation patches and keeps no relief, roughness or occlusion maps. The
+// material leaves out the surface and patch flags with it; steep faces still map from the sides
+// when the ground sets them.
+const COARSE: u32 = 256u;
 
 // The weight under which a layer, or one side of a face, adds nothing that a pixel can show.
 const NO_WEIGHT: f32 = 0.004;

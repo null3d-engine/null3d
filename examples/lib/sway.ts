@@ -441,6 +441,10 @@ export function createSway(
 		data: held,
 	});
 	let white: Texture | undefined;
+	// A page that starts in the lowest quality tier draws the plants with their color map and wind
+	// alone: no bark or normal map, no occlusion map, no translucency and no thickening. The tier's
+	// weak GPUs pay for each of those in every leaf pixel and in the shader's own size.
+	const tierStart = ctx.quality.governor.lowest;
 	const make = (settings: SwayMaterialOptions, windTexture: Texture) => {
 		white ??= textures.fromData({ width: 1, height: 1, data: new Uint8Array(4).fill(255) });
 		return materials.shader({
@@ -456,10 +460,11 @@ export function createSway(
 							forceSinglePass: true,
 						}
 					: { alphaMode: 'mask' as const, alphaCutoff: 0.5 })),
-			...(settings.translucency && {
-				diffuseTransmission: settings.translucency.share,
-				diffuseTransmissionColor: settings.translucency.color,
-			}),
+			...(!tierStart &&
+				settings.translucency && {
+					diffuseTransmission: settings.translucency.share,
+					diffuseTransmissionColor: settings.translucency.color,
+				}),
 			swayDistance,
 			// Only the blended leaves that write depth reach the WGSL's discard.
 			discards: settings.blended === 'depth',
@@ -485,11 +490,11 @@ export function createSway(
 				perSize: settings.perSize ? 1 : 0,
 				sizeBase: settings.sizeBase ?? 1,
 				cutout: settings.cutout ? (settings.blended === 'depth' ? 2 : 1) : 0,
-				normalMapOn: settings.normalMap ? 1 : 0,
-				ormMapOn: settings.ormMap ? 1 : 0,
+				normalMapOn: !tierStart && settings.normalMap ? 1 : 0,
+				ormMapOn: !tierStart && settings.ormMap ? 1 : 0,
 				spring: settings.spring ?? SPRING,
-				thicken: settings.thicken ?? 0,
-				grain: settings.bark ? 1 : 0,
+				thicken: tierStart ? 0 : (settings.thicken ?? 0),
+				grain: !tierStart && settings.bark ? 1 : 0,
 				oneWind: 0,
 				oneWindX: 0,
 				oneWindZ: 0,

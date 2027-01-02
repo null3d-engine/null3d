@@ -223,13 +223,17 @@ pub(super) struct BatchSlot {
     pub(super) bucket_base: u32,
     pub(super) levels: bool,
     pub(super) first_cluster: u32,
+    /// The batch's row capacity.
+    pub(super) rows: u32,
 }
 
 impl BatchSlot {
     /// True for a static batch that draws: one whose rows can be culled in clusters. The rows of a
-    /// batch whose mesh has levels each pick their own level, so they are culled one by one.
+    /// batch whose mesh has levels each pick their own level, so they are culled one by one. A
+    /// batch of one row lists its row: a cluster entry draws every slot of its cluster, so a
+    /// cluster for its only row costs the GPU the rows that do not draw, and culls nothing.
     pub(super) fn clustered(&self) -> bool {
-        !self.dynamic && self.bucket != NO_BUCKET && !self.levels && !self.mixed
+        !self.dynamic && self.bucket != NO_BUCKET && !self.levels && !self.mixed && self.rows > 1
     }
 }
 
@@ -520,6 +524,7 @@ impl Layout {
                 bucket_base: NO_BUCKET,
                 levels: false,
                 first_cluster: clusters,
+                rows: batch.capacity(),
             });
             *rows = rows.saturating_add(batch.capacity());
             if values {

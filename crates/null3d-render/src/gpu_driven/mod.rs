@@ -2804,8 +2804,15 @@ impl GpuDrivenRenderer {
         let occluders_changed = self.occluder_buckets.take_changed();
         for index in 0..views {
             let view = ViewId::from_index(index);
+            // A view that draws no scene frame, such as the view of a full-screen pass, culls
+            // nothing and takes none of the scene layout's culling buffers. A view whose buffers
+            // exist keeps them, since a mirror may draw only in some frames.
+            let sized = self.culling.has_scene_buffers(view);
+            if self.frames[index].is_none() && !sized {
+                continue;
+            }
             let pyramid_made = pyramids_made & (1 << index) != 0;
-            let records = changed || index >= current;
+            let records = changed || index >= current || !sized;
             let occludes = occlusion && self.graph.occludes(view);
             let redepth = occludes && occluders_changed && !self.config.direct_draws;
             // A view that sees other buckets than its bundles hold records them again.

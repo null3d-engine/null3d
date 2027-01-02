@@ -70,9 +70,11 @@ fn surface(input: SurfaceInput) -> Surface {
 
 /** The turf's ground, over the land's maps. The mesh's vertex colors say how green each place is. */
 export function lawnSurface(
-	{ materials }: Pick<SketchContext, 'materials'>,
+	{ materials, quality }: Pick<SketchContext, 'materials' | 'quality'>,
 	maps: GroundMaps,
 ): Material | undefined {
+	// The tier's weak GPUs draw the turf over its own vertex colors, without the ground's maps.
+	if (quality.governor.lowest) return materials.standard({ vertexColors: true, roughness: 1 });
 	if (!maps.surface) return undefined;
 	return materials.shader({
 		wgsl: LAWN_SURFACE,

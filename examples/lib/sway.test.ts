@@ -47,6 +47,34 @@ test('the plants get the time of a sent gust to within milliseconds after an hou
 	);
 });
 
+test('a page that starts in the lowest tier draws the plants plain', () => {
+	const made: { diffuseTransmission?: unknown; uniforms: Record<string, unknown> }[] = [];
+	const ctx = {
+		textures: { fromData: () => ({ update() {} }) },
+		quality: { governor: { lowest: true } },
+		materials: {
+			shader(options: { diffuseTransmission?: unknown; uniforms: Record<string, unknown> }) {
+				made.push(options);
+				return { setUniform() {}, setSwaySpeed() {} };
+			},
+		},
+	} as unknown as SketchContext;
+	const air = { base: [], gust: [], swirl: [], sent: [], surge: [] };
+	const field = { texture: { layer: 0 }, origin: [0, 0], size: 128, air, pace() {} };
+	const sway = createSway(ctx, { wind: { field } as unknown as Wind });
+	sway.material({
+		sway: 0.1,
+		normalMap: {},
+		ormMap: {},
+		bark: {},
+		thicken: 0.5,
+		translucency: { share: 0.5, color: [1, 1, 1] },
+	} as never);
+	expect(made).toHaveLength(1);
+	expect(made[0]?.diffuseTransmission).toBeUndefined();
+	expect(made[0]?.uniforms).toMatchObject({ normalMapOn: 0, ormMapOn: 0, grain: 0, thicken: 0 });
+});
+
 test("the plants read the air in the field's own box, wherever the drawing camera stands", () => {
 	const set: Record<string, unknown> = {};
 	const made: { wgsl: string; uniforms: Record<string, unknown> }[] = [];

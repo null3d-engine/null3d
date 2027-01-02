@@ -35,7 +35,7 @@ import {
 	type Waterfall,
 } from '@null3d/water';
 import { createWind, type WindField } from '@null3d/wind';
-import { bounceGrid } from '../../lib/bounce-grid';
+import { type BounceGrid, bounceGrid } from '../../lib/bounce-grid';
 import {
 	type CameraBounds,
 	createCinematic,
@@ -51,6 +51,7 @@ import type { ShadowReach } from '../../lib/shadow-range';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { highShowcaseSettings, keepHighShowcaseSettings } from '../../lib/showcase-high';
 import { isMood, type Mood, type MoodMix, moodMix, moodShare } from '../../lib/stage';
+import { tierWishes } from '../../lib/tier-wishes';
 import { createAir } from './air';
 import { createCliff } from './cliff';
 import { createClouds } from './clouds';
@@ -82,7 +83,15 @@ import {
 } from './lights';
 import { createLips, waterLip } from './lip';
 import { createCreekStage, STAGE, shaftsOf } from './look';
-import { partsOf, VIGNETTE } from './parts';
+import {
+	creekPrepass,
+	creekTierCuts,
+	partsOf,
+	SUN_DISC,
+	TIER_DETAIL,
+	TIER_MIRROR_LAYERS,
+	VIGNETTE,
+} from './parts';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
 import { creekSheet } from './river';
@@ -156,7 +165,6 @@ const NIGHT_FIREFLIES = 0.75;
  * gap to its caster: the real one in clear air, and a wider one through dawn's haze and in the
  * afterglow, whose light comes from a stretch of the sky.
  */
-const SUN_DISC = { clear: 0.0093, hazy: 0.02 } as const;
 
 /** How strongly the ripples light the bed under a sun of that color: a low, red sun hardly does. */
 const rippleLight = (sun: readonly number[]): number => {
@@ -310,6 +318,11 @@ const STILL_ROUTE = params.has('still-route');
  */
 const RENDER_SCALE = Number(params.get('render-scale')) || undefined;
 /**
+ * The depth prepass that the address fixes, `on` or `off`, for a cost run that compares the tier
+ * with and without it; null leaves it to the engine's tier choice.
+ */
+const PREPASS_SWITCH = params.get('prepass');
+/**
  * True draws the sun's contact shadows and the scene's bounce light, at the preset's own settings.
  * `?effects=off` leaves both out, for a cost run or a bisect.
  */
@@ -385,7 +398,7 @@ const FOAM_REACH = 0.25;
  * ends where the rim does. The shape gives the bed and the current at each point, so every part of
  * the water carries the creek's own flow, out of the pool both ways. The stones that break the
  * surface give it the foam. The reflection draws layer 0 and the plants, which leaves out what lies
- * on or under the water.
+ * on or under the water; at a page start in the lowest quality tier it draws the sky alone.
  */
 function createCreekWater(
 	ctx: SketchContext,
@@ -397,12 +410,13 @@ function createCreekWater(
 	reflectScale: 0.25 | 0.5 | 1 | undefined,
 	wind: WindField,
 	withState: boolean,
+	coarser = false,
 ): Water {
 	return createWater(ctx, {
 		shapes: [creekSheet(columns)],
 		level: WATER,
 		camera,
-		layers: 1 | PLANT_LAYER,
+		layers: coarser ? TIER_MIRROR_LAYERS : 1 | PLANT_LAYER,
 		// The creek runs smooth between its foam. Its surface is level, so the water's drawn height and
 		// the height where its tint begins are one, and the camera dives through a single waterline.
 		// The fine ripples are faint, so a low view along the water shows no even lines of them.
@@ -447,6 +461,8 @@ function createCreekWater(
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, engine, post, quality, page, time } = ctx;
+	/** True while the lowest quality tier draws the garden's plainer form. */
+	let tier = quality.governor.lowest;
 	page.post('loading', 'Shaping the cliff');
 	reportLoading(ctx);
 	/**
@@ -507,7 +523,17 @@ export default defineSketch(async (ctx) => {
 			minRenderScale: 1,
 			maxRenderScale: 1,
 		});
-	const detail = DETAIL[quality.preset];
+	const presetDetail = DETAIL[quality.preset];
+	// A page that starts in the lowest quality tier builds its ground, walls, water and rocks at the
+	// tier's coarser detail, never finer than its preset's own (D-590).
+	const detail = tier
+		? {
+				...presetDetail,
+				land: Math.min(presetDetail.land, TIER_DETAIL.land),
+				water: Math.min(presetDetail.water, TIER_DETAIL.water),
+				rock: Math.min(presetDetail.rock, TIER_DETAIL.rock),
+			}
+		: presetDetail;
 	// The lowest quality tier's bloom cut and the quality settings' shadow choice reach the scene
 	// through the settings while the page plays, so the scene starts them as the settings say.
 	const tierCastShadows = quality.settings.castShadows;
@@ -527,7 +553,8 @@ export default defineSketch(async (ctx) => {
 			distance: SHADOW_REACH.distance,
 			normalBias: 0.04,
 			cascades: 2,
-			angularSize: SUN_DISC.clear,
+			// Hard edges in the lowest tier, and soft ones with the sun's size above it.
+			angularSize: creekTierCuts(tier).angularSize,
 		},
 	});
 	// Each mood sets its own automatic exposure; the HUD's Post buttons turn each effect on or off.
@@ -562,7 +589,7 @@ export default defineSketch(async (ctx) => {
 	const cliff = collectCreations(scene);
 	const wall = createCliff(withScene(ctx, cliff.scene), land.rim, scans);
 	if (!PARTS.cliff) cliff.hide();
-	createLips(ctx, scans);
+	createLips(ctx, scans, tier);
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
 	page.post(
@@ -619,7 +646,15 @@ export default defineSketch(async (ctx) => {
 		if (grownFirst) {
 			page.post('loading', 'Planting the garden');
 			const valley = planted();
-			plants = createPlants(ctx, wind, valley, await loadPlants(ctx), scans, PARTS);
+			plants = createPlants(
+				ctx,
+				wind,
+				valley,
+				await loadPlants(ctx),
+				scans,
+				PARTS,
+				!creekTierCuts(tier).litter,
+			);
 			grasses = await growGrasses(valley);
 		} else
 			engine.settleAfter(
@@ -637,6 +672,7 @@ export default defineSketch(async (ctx) => {
 							models,
 							scans,
 							PARTS,
+							!creekTierCuts(tier).litter,
 						);
 						// The lowest quality tier draws the plants with other pipelines, which the warm-up
 						// builds only where the plants ask for them before it.
@@ -664,6 +700,7 @@ export default defineSketch(async (ctx) => {
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
 				PARTS.state,
+				tier,
 			);
 	// The stones in the current that break the surface feed the state grid, one push each.
 	const foamSources = stateFoamSources(stones.rocks, FOAM_BOX);
@@ -771,6 +808,10 @@ export default defineSketch(async (ctx) => {
 	const caustics: [number, number, number] = [0, 0, 0];
 	/** The width of the main light's disc now, kept and written in place. */
 	const disc: { angularSize: number } = { angularSize: SUN_DISC.clear };
+	/** How open the sky's look is now, from 0 under heavy cloud to 1 in full sun. */
+	let sunOpen = 1;
+	/** The garden's baked bounce light, or undefined when the tier draws without it. */
+	let bounce: BounceGrid | undefined;
 	/** The light that the water scatters in the view under it: the air's, and a little of its own. */
 	const underAir: [number, number, number] = [0, 0, 0];
 	/** The part of that light that the look sets, whatever the air's color. */
@@ -860,7 +901,8 @@ export default defineSketch(async (ctx) => {
 		const dusk = moodShare(look, 'Dusk');
 		const open = 1 - dawn - dusk;
 		// The light comes from a wider stretch of the sky in both, so its shadows blur more.
-		disc.angularSize = math.lerp(SUN_DISC.hazy, SUN_DISC.clear, open);
+		disc.angularSize = creekTierCuts(tier, open).angularSize;
+		sunOpen = open;
 		sun.setShadow(disc);
 		// The bed's own surface draws the light that the ripples gather, so real shadows cut it. The
 		// water's surface lays none of its own over it.
@@ -918,9 +960,17 @@ export default defineSketch(async (ctx) => {
 					showFireflies();
 					break;
 				case 'fog':
+					// The lowest tier keeps the air clear, so a press to turn the fog on leaves it off.
+					if (tier && on) {
+						controls.set('fog', false);
+						break;
+					}
 					// The mist over the water is haze too, so the fog switch hides it with the fog. The
 					// cloud stays, since without it the world's edge would show.
 					air.setMist(on);
+					break;
+				case 'shafts':
+					if (tier && on) controls.set('shafts', false);
 					break;
 				case 'ao':
 					post.set({ ao: on ? { radius: 0.5 } : false });
@@ -942,9 +992,49 @@ export default defineSketch(async (ctx) => {
 		focus: target,
 		dslr: params.has('dslr'),
 	});
+	/** The visitor's fog and shaft wishes, which the lowest tier gives back when it ends. */
+	const wishes = tierWishes(controls);
+	/**
+	 * Lightens the garden in the lowest quality tier without touching the four presets: the air goes
+	 * clear and the lit shafts leave, the far air loses its haze, the sun's shadows harden, the
+	 * probe grid leaves and the litter decals hide; the water add-on,
+	 * the plants and the cloud sea have their own tier cuts. Each cut comes back when the tier ends.
+	 */
+	const applyTier = (): void => {
+		const cuts = creekTierCuts(tier, sunOpen);
+		disc.angularSize = cuts.angularSize;
+		sun.setShadow(disc);
+		stage.setAerialPerspective(cuts.aerialPerspective);
+		// In the tier the engine chooses the depth prepass: on for a tablet with 4 GB that starts in
+		// the tier on WebGPU, and off on WebGL2. Above the tier each GPU path keeps its own value (on
+		// for WebGL2, off for WebGPU). `?prepass=on|off` fixes it for a cost run.
+		const prepass = creekPrepass(PREPASS_SWITCH, tier, ctx.engine.capabilities.tier);
+		if (prepass !== null) void quality.set({ depthPrepass: prepass });
+		if (cuts.bounce) {
+			bounce ??= makeBounce();
+			bounce?.update();
+		} else bounce?.clear();
+		plants?.setLitter(cuts.litter);
+		if (tier) wishes.enter();
+		else wishes.leave();
+	};
+	if (tier) applyTier();
+	/** The preset that the scene last saw, so a change chosen in the tier writes its cuts again. */
+	let lastPreset = quality.preset;
 	// The lowest quality tier's cuts reach the settings while the page plays, so the scene follows
 	// them, and its HUD shows what it draws.
 	quality.onChange(() => {
+		const low = quality.governor.lowest;
+		if (low !== tier) {
+			tier = low;
+			applyTier();
+			film.refresh();
+		} else if (tier && quality.preset !== lastPreset) {
+			// A preset chosen while the tier draws clears the sketch's own settings; write the cuts
+			// again so the tier keeps its plainer form.
+			applyTier();
+		}
+		lastPreset = quality.preset;
 		const { castShadows, bloom } = quality.settings;
 		if (controls.on.shadows !== castShadows) controls.set('shadows', castShadows);
 		if (controls.on.bloom !== bloom) controls.set('bloom', bloom);
@@ -988,6 +1078,7 @@ export default defineSketch(async (ctx) => {
 	});
 	// The camera stands at the route's opening pose now, so the shadows reach as far as it needs.
 	controls.fitShadows();
+	if (tier) film.refresh();
 	post.set({ sharpen: SHARPEN });
 	bendLight();
 	const closeLens = createCloseLens(ctx, target, WATER);
@@ -998,25 +1089,29 @@ export default defineSketch(async (ctx) => {
 	const crowns = params.has('bake-grid')
 		? (await import('./crowns')).standCrowns(ctx, placeValley())
 		: undefined;
-	const bounce = !PARTS.bounce
-		? undefined
-		: bounceGrid(ctx, params, {
-				file: new URL('./bounce-light.json', import.meta.url),
-				box: { min: BOUNCE.min, max: BOUNCE.max },
-				spacing: BOUNCE.spacing,
-				samples: BOUNCE.samples,
-				layers: 1,
-				albedo: (object, instance, normal, fromSky) => {
-					const up = normal[1] as number;
-					if (crowns && object === crowns.body) return crowns.colorOf(instance, up, fromSky);
-					if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
-					return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
-				},
-				light: lanternFire.light,
-				lamps: () => lanternFire.burn,
-				lampClearance: LANTERN_STONE,
-				emissive: (_, _instance, material) => lanternFire.glow(material),
-			});
+	/** Makes the garden's baked bounce light: no grid is made in the tier, and one loads when it ends. */
+	function makeBounce(): BounceGrid | undefined {
+		if (!PARTS.bounce) return undefined;
+		return bounceGrid(ctx, params, {
+			file: new URL('./bounce-light.json', import.meta.url),
+			box: { min: BOUNCE.min, max: BOUNCE.max },
+			spacing: BOUNCE.spacing,
+			samples: BOUNCE.samples,
+			layers: 1,
+			albedo: (object, instance, normal, fromSky) => {
+				const up = normal[1] as number;
+				if (crowns && object === crowns.body) return crowns.colorOf(instance, up, fromSky);
+				if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
+				return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
+			},
+			light: lanternFire.light,
+			lamps: () => lanternFire.burn,
+			lampClearance: LANTERN_STONE,
+			emissive: (_, _instance, material) => lanternFire.glow(material),
+		});
+	}
+	// The lowest tier draws without the probe grid: no bake file, no grid samples in each pixel.
+	bounce = tier ? undefined : makeBounce();
 	if (grownFirst) {
 		await bounce?.ready;
 		bounce?.update();
@@ -1059,7 +1154,7 @@ export default defineSketch(async (ctx) => {
 					showLook(next);
 			}
 			// The lanterns take their look first, since their bounce burns as they do.
-			bounce?.update();
+			if (bounce && !tier) bounce.update();
 			film.update(dt);
 			if (VIEW) {
 				const [px, py, pz, tx, ty, tz] = VIEW as [number, number, number, number, number, number];
