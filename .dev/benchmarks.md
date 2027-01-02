@@ -585,6 +585,12 @@ The desert times null3D against three.js r187's meshlet renderer, `MeshletDrawin
 - Run it on a Mac in a quiet window: `NULL3D_SHARPEN_COST=1 bun run test:browser -- sharpen-cost.spec.ts`.
 - The value adds 0.393 ms at the whole canvas's scale on a Mac's WebGPU path, 0.948 ms on an iPad Pro 13 and 1.376 ms on a Galaxy S25. At half scale it adds nothing on any device. WebGL2 has no GPU timer on the iPad or on the phones, so those rows give the frame interval alone. [D-205](decisions/D-205-sharpening.md) gives each device's figures.
 
+## An overlay and a full-size canvas
+
+- The effect cost page times an overlay with `effect=overlay`, and a canvas at the screen's whole pixel ratio with `effect=canvas`. [The effect cost plans](devices.md#the-effect-cost-plans) describes the two pairs.
+- Run them on a phone or a tablet with the plan: `bun run devices:cloud --only tmgalaxys25-chrome --plan overlay`, or in Safari on the iPad with `bun tests/real-browsers.ts --plan overlay --lan ipad-safari`.
+- Run them on a Mac in a quiet window: `NULL3D_OVERLAY_COST=1 bun run test:browser -- overlay-cost.spec.ts`. The canvas is 2880 by 1800 pixels. Each line gives every round's GPU time, so a cost that is smaller than the rounds' own spread shows as such.
+
 ## Double-sided see-through objects
 
 - The page switch `?sides=two` draws every box of S2 see-through and double-sided. The transparent pass then draws each run's back faces, then its front faces ([D-82](decisions/D-82-transparency-parity.md)). `?sides=one` draws the same boxes with `forceSinglePass`, in one draw. The difference between the two is the cost of the second draw.

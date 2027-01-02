@@ -1400,7 +1400,7 @@ export function skinningPlan(gpu: SkinningGpu = 'webgl2'): PlanItem<Check>[] {
 /**
  * The effects that the effect cost page measures: bloom, ambient occlusion, depth of field, motion
  * blur, the sun's contact shadows, the subsurface blur of skin, the volumetric fog, 4 custom effects, the
- * physical sky, or the sharpening.
+ * physical sky, the sharpening, an overlay, or a canvas at the screen's whole pixel ratio.
  */
 export type CostedEffect =
 	| 'bloom'
@@ -1413,6 +1413,8 @@ export type CostedEffect =
 	| 'effects'
 	| 'sky'
 	| 'sharpen'
+	| 'overlay'
+	| 'canvas'
 	| 'compute'
 	| 'fills'
 	| 'clouds'
@@ -1517,6 +1519,9 @@ export function effectPlan(
 		],
 		// The two steps of the pass at the whole canvas's scale, and the sharpening in the second.
 		sharpen: [['', []]],
+		// The overlay plan times its own pages, which add the full-size canvas's pair.
+		overlay: [['', []]],
+		canvas: [['', []]],
 		// A compute pass whose output a vertex offset reads, for the vegetation wind path's budgets.
 		compute: [['', []]],
 		// The tier at the High preset's step count, and the tier below it.
@@ -1591,6 +1596,40 @@ export function effectPlan(
 				})
 			: [];
 	return [...pages, ...twin, ...repro];
+}
+
+/**
+ * What an overlay costs at the screen's whole pixel ratio on each GPU path, and what the full-size
+ * canvas costs without one (D-594). The overlay's pages draw 1,000 letters and 20 panels that cover
+ * half the canvas, over a scene at the canvas's size and at half of it. The canvas's pages draw the
+ * same pixels of the scene on a canvas of half the width and height, and on the whole one.
+ */
+export function overlayPlan(): PlanItem<Check>[] {
+	return TIERS.flatMap((tier) =>
+		(
+			[
+				['overlay', 1],
+				['overlay', 0.5],
+				['canvas', 0.5],
+			] as const
+		).map(([effect, scale]) =>
+			pageItem(
+				`${effect}-${tier}-${scale * 100}`,
+				'effect-cost',
+				{ kind: 'effect', effect, tier, scale },
+				{
+					switches: [
+						`gpu=${tier}`,
+						`scale=${scale}`,
+						`effect=${effect}`,
+						'antialias=fxaa',
+						'rounds=6',
+					],
+					timeoutSeconds: 120,
+				},
+			),
+		),
+	);
 }
 
 /**
@@ -4089,6 +4128,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	fog: () => effectPlan('fog'),
 	effects: () => effectPlan('effects'),
 	sharpen: () => effectPlan('sharpen'),
+	overlay: overlayPlan,
 	compute: () => effectPlan('compute'),
 	clouds: () => effectPlan('clouds'),
 	'physical-sky': () => effectPlan('sky'),
