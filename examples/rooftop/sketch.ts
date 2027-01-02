@@ -5,6 +5,7 @@
 // far from it. The place is made in code (./town.ts, ./build.ts).
 import { createCloth } from '@null3d/cloth';
 import { defineSketch, timeOfDay } from '@null3d/engine';
+import { createWind } from '@null3d/wind';
 import { interact } from '../lib/interact';
 import { palmFlag } from '../lib/palm-flag';
 import { DOOR, LINE_ENDS, LINE_MIDDLE, LINE_TOP, rooftop } from './town';
@@ -14,9 +15,12 @@ const TARGET = [0, 1.6, -2] as const;
 
 /** Turns the sun's path, so that it sets behind the washing. */
 const HEADING = -0.75;
+/** Where a gust starts, upwind of the lines, and how hard it blows. */
+const GUST_AT = [-6, 2] as const;
+const GUST_STRENGTH = 16;
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, post, time } = ctx;
+	const { scene, assets, post, time, input, page } = ctx;
 	const day = timeOfDay(16.6, { heading: HEADING });
 	scene.setBackground(
 		{ sky: { ...day.sky, cloudCoverage: 0.25 } },
@@ -41,7 +45,23 @@ export default defineSketch(async (ctx) => {
 	const view = interact(ctx, camera, { target: TARGET });
 	rooftop(ctx);
 
-	const cloth = createCloth(ctx, { camera, air: { speed: 4, heading: -0.35, gust: 2.5 } });
+	// The wind add-on sends the visitor's gust through the air to the cloth. Its air matches the
+	// cloth add-on's plain wind, so the pieces move the same until someone triggers a gust.
+	const wind = createWind(ctx, {
+		camera,
+		box: 0,
+		air: {
+			speed: 4,
+			heading: -0.35,
+			ground: 0.5,
+			seed: 3,
+			gustStrength: 2.5,
+			swirl: 2.5,
+			swirlScale: 0.08,
+			swirlDrift: 1.2,
+		},
+	});
+	const cloth = createCloth(ctx, { camera, wind });
 	const [left, right] = LINE_ENDS;
 	/** Hangs one piece of washing on the front or the back line, `x` from the left post. */
 	const wash = (x: number, line: number, width: number, drop: number, look: object) => {
@@ -90,12 +110,17 @@ export default defineSketch(async (ctx) => {
 
 	return {
 		onUpdate(dt: number) {
+			if (input.wasPressed('KeyG')) {
+				wind.gust(GUST_AT, GUST_STRENGTH);
+				page.post('toast', 'Gust');
+			}
 			// A slow drift, so the light moves through the sheets until the user takes the camera.
 			if (!view.userCamera) {
 				camera.setPosition(0.7 - 0.5 * Math.sin(time.now * 0.12), 1.65, 4.6);
 				camera.lookAt(...TARGET);
 			}
 			view.update(dt);
+			wind.update();
 			cloth.update();
 		},
 	};
