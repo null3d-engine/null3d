@@ -325,7 +325,7 @@ const CORE_CARGO_ARGS = [
  * The limit keeps the large ones apart, which makes each core about 10 KB smaller after Brotli. The
  * small ones still move, because a frame calls some of them many times (D-510).
  */
-export const CORE_WASM_OPT_ARGS = ['-O3', '--one-caller-inline-max-function-size=100'];
+export const CORE_WASM_OPT_ARGS = ['-O3', '--one-caller-inline-max-function-size=400'];
 
 interface Variant {
 	name: (typeof CORE_BUILDS)[number];

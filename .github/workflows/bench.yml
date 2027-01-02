@@ -400,7 +400,7 @@ jobs:
           NULL3D_LOAD_PAGES: prebuilt
         run: |
           rm -rf target/bench
-          bun run bench:run --compare "$RUNNER_TEMP/baseline,$RUNNER_TEMP/new" --runs 10 --seconds 5 --shard ${{ matrix.shard }}/${{ strategy.job-total }} ${SCENES:+--scenes "$SCENES"}
+          bun run bench:run --compare "$RUNNER_TEMP/baseline,$RUNNER_TEMP/new" --runs 10 --seconds 15 --shard ${{ matrix.shard }}/${{ strategy.job-total }} ${SCENES:+--scenes "$SCENES"}
 
       - name: Show the shard's summary on the job's page
         if: always()
