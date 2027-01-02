@@ -589,10 +589,16 @@ fn surface(input: SurfaceInput) -> Surface {
     // Foam breaks on the crests: the noise tears the line into clumps, and the foam gathers into a
     // sheet where the crest is high and thins to flecks toward its edges.
     let crest = smoothstep(material.foam, material.foam * 1.7, wave.x);
-    let crestFoam = smoothstep(0.44, 1.0, crest * (0.3 + 0.85 * crest_flecks(p, frame.time)));
-    // The state grid's foam and the shore's breakers keep their own flecks.
-    let flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
-        + 0.45 * value2(p * 1.9 - vec2f(0.0, frame.time * 0.11));
+    var crestFoam = 0.0;
+    if (crest > 0.0) {
+        crestFoam = smoothstep(0.44, 1.0, crest * (0.3 + 0.85 * crest_flecks(p, frame.time)));
+    }
+    // The state grid's foam and the shore's breakers keep their own flecks, which only they read.
+    var flecks = 0.0;
+    if (material.stateBox.z > 0.0 || shoreOn) {
+        flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
+            + 0.45 * value2(p * 1.9 - vec2f(0.0, frame.time * 0.11));
+    }
     let aged = 1.0 - 0.25 * smoothstep(1.5, 6.0, grid.a);
     // The foam band matches the river's: foam shows where a push's own foam passes about 0.35.
     let memoryFoam = smoothstep(0.2, 0.5, grid.b * aged * (0.35 + 0.65 * flecks));

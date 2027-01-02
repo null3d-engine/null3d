@@ -418,8 +418,12 @@ thresholded flecks look like square blocks from above, as the owner saw on the O
 flecks now turn each octave a different way and bend the fine one with the coarse one, as the stone
 foam's clumps do. The foam amount is `smoothstep(0.44, 1.0, crest * (0.3 + 0.85 * crest_flecks(p, t)))`, so it
 gathers into a sheet where the crest is high and thins to flecks at its edges. The state grid's foam
-and the shore's breakers keep the unrotated flecks, so their pictures do not move. `demo-ocean`'s
-three chrome-real-gpu references are redrawn; about 4.7 to 5.0 per cent of their pixels change. The
+and the shore's breakers keep the unrotated flecks, so their pictures do not move. The crest flecks
+run only where the crest mask is above zero, and the grid and shore flecks only where those terms
+exist. At 1920 by 1080 High on an M3 Max, the guarded shader's median frame time was 24.4 to
+24.6 ms against 24.2 to 24.6 ms before, inside the run-to-run spread. `demo-ocean`'s three
+chrome-real-gpu references are redrawn; about 4.7 to 5.0 per cent of their pixels change, and the
+docs shot `docs/images/api/water/ocean.webp` is drawn again from the new reference. The
 chromium-swiftshader references of `demo-ocean` are owed to CI's next drawn run.
 
 **The mesh.** A square grid follows the camera, and its cells grow with distance, so the eye sees
