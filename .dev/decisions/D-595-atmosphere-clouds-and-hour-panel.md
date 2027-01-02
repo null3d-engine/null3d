@@ -170,14 +170,15 @@ ragged rims at full size; a close crop of the top-left cloud showed a high-pass 
 darkest dip of -65.4 in the reviewer's box. High now runs 32 steps, which cuts the march's noise
 further, and the owner approved the resulting picture.
 
-What remains is the live view's grain. The demo's day passes in 60 s, so the sun's light changes
-about 1 per cent per frame; the engine caps the light change across the frames that a history
-averages at 3 per cent, which leaves about three marches per texel at the opening sunset. The live
-picture's thin clouds therefore show the sampling grain of three sixteen-step marches (about 10 to
-15 levels at the worst on close zoom), where the held picture averages 64. A day slowed five times
-to 300 s did not increase the marches the history averages (2.29 against 2.63 in the same measure),
-since the engine spends the longer window on more blocks per round, and it changed the live cloud
-cost; the demo keeps its 60 s day.
+What remains is the live view's grain, measured on the earlier 16-step build and not re-measured
+at 32 steps. The demo's day passes in 60 s, so the sun's light changes about 1 per cent per frame;
+the engine caps the light change across the frames that a history averages at 3 per cent, which
+leaves about three marches per texel at the opening sunset. On that build the live picture's thin
+clouds showed the sampling grain of three sixteen-step marches (about 10 to 15 levels at the worst
+on close zoom), where the held picture averages 64. A day slowed five times to 300 s did not
+increase the marches the history averages (2.29 against 2.63 in the same measure), since the
+engine spends the longer window on more blocks per round, and it changed the live cloud cost; the
+demo keeps its 60 s day.
 
 ### The time of day control
 
