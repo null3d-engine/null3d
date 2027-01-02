@@ -1,8 +1,7 @@
-# H2 BrowserStack runner
+# H2 cloud phone runner
 
-This folder uploads the H2 benchmark apps to BrowserStack App Automate and runs them on real
-phones and tablets. It reads the benchmark result from the device log and writes one record per
-device to `results.json`.
+This folder uploads the H2 benchmark apps to TestMu AI and runs them on real phones and tablets. It reads
+the benchmark result from the device log and writes one record per device to `results.json`.
 
 `browser-run.mjs` is a fallback path. It runs the benchmark page in a cloud browser, where the
 JavaScript has a JIT, and gives the upper bound that the native app's interpreted run is compared
@@ -10,12 +9,11 @@ with. The app run is the main path.
 
 ## Credentials
 
-The scripts read the account from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`. When a
-variable is unset, they read `~/.browserstack-user` and `~/.browserstack`. Each home file must be
-readable by its owner only:
+The scripts read the account's user name from `~/.testmu-user` and its access key from `~/.testmu`. Each
+file must be readable by its owner only:
 
 ```sh
-chmod 600 ~/.browserstack-user ~/.browserstack
+chmod 600 ~/.testmu-user ~/.testmu
 ```
 
 The scripts never print the username or the access key. Every line that reaches a log or a saved
@@ -35,18 +33,20 @@ node bench/native-h2/runner/upload.mjs bench/native-h2/ios/build/export/H2Bench.
 node bench/native-h2/runner/upload.mjs bench/native-h2/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The command prints the `bs://` app URL and saves it in `apps.json`, which is a local record. It
-also records the file name, size, SHA-256 hash and upload time. `--dry-run` checks the credentials
-and the file without uploading. `--custom-id` names the app on the dashboard; by default the name
-comes from the platform and the first eight characters of the hash.
+The command prints the `lt://` app URL and saves it in `apps.json`, which is a local record. It
+also records the file name, size, SHA-256 hash and upload time. `--dry-run` reads the credentials
+and the file without uploading.
 
-An uploaded app stays on BrowserStack for 30 days. The `apps.json` file holds no credentials. It
-is a local artifact and is not meant to be committed.
+TestMu's web firewall refuses most of our app files. `testmu-link.mjs` uploads such a file through a link
+([the native port guide](../../../.dev/native-port.md#the-runner)).
+
+The `apps*.json` files in git are records of the benchmark's first runs on another service. The runner
+refuses an address that is not from TestMu. Do not commit a new one.
 
 ## Run the apps
 
 ```sh
-# Check the account, the plan and the device names, and start nothing
+# Check that a phone is free, and start nothing
 node bench/native-h2/runner/run.mjs --dry-run
 
 # All four devices, one session at a time
@@ -59,16 +59,14 @@ node bench/native-h2/runner/run.mjs --only iphone17,ipadpro13
 node bench/native-h2/runner/run.mjs --only galaxys24,pixel9
 ```
 
-`--app` takes a `bs://` URL, an `.ipa` or `.apk` file, or an `apps.json` file. A local app file is
-uploaded first. With a `bs://` URL, pass `--platform ios` or `--platform android`. Without `--app`,
+`--app` takes an `lt://` URL, an `.ipa` or `.apk` file, or an `apps.json` file. A local app file is
+uploaded first. With an `lt://` URL, pass `--platform ios` or `--platform android`. Without `--app`,
 the command reads `apps.json`.
 
 Other options:
 
 - `--build <name>` groups the sessions on the dashboard. The default is `h2-native-<time>`.
 - `--wait <seconds>` is the longest time one device may take. The default is 240 seconds.
-- `--parallel <n>` runs up to n sessions at once. The default is 1. The account's free sessions cap
-  it.
 - `--marker <text>` changes the prefix before the result JSON. The default is `H2RESULT`.
 - `--out <file>` changes the results file. The default is `results.json`.
 - `--android-jit` launches the Android app with the `jit` boolean extra.
@@ -85,8 +83,7 @@ Other options:
 - `--check-result <file>` parses a saved result, log or screen dump and applies the same
   acceptance checks. It starts nothing and exits 0 when the result is accepted, 1 when it is not.
 - `--save-logs` saves each device log, redacted, under `artifacts/`.
-- `--dry-run` verifies the credentials, the plan and the device names, and prints the planned
-  sessions. It cannot be used with `--hub`.
+- `--dry-run` checks that a phone is free, and prints the planned sessions. It cannot be used with `--hub`.
 
 To check a saved record without a session:
 
@@ -94,9 +91,8 @@ To check a saved record without a session:
 node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-no-jit.log
 ```
 
-Before a run starts, the command checks every chosen device against App Automate's device list. It
-stops before the first session when a device name or a system version does not match. This avoids
-a paid session on a device that the account cannot offer.
+The devices run one after the other, because the plan gives one phone at a time. Web pages on a phone use
+the same one. Before a run starts, the command checks that no app and no browser holds it.
 
 ### Android JIT pass
 
@@ -164,14 +160,13 @@ marked as a diagnostic is never counted.
 - `--allow-shader-changes <n>` allows changed shaders on a local emulator. An emulator on a Mac's
   GPU needs 1. Phone runs refuse a non-zero count.
 - `--hub <url> --udid <serial>` uses an Appium server of your own and one local device, with no
-  BrowserStack session. Each run installs the named app again, clears the device log before it
+  cloud session. Each run installs the named app again, clears the device log before it
   starts, and refuses `--dry-run`.
 
 `--frame --check-result <log>` judges a saved log with the picture beside it. The `--hub` mode runs
 the app on an emulator through a local Appium server, waits for its result, copies the full picture
-out and judges it. On App Automate's Android driver, `mobile: pullFile` is absent and `mobile: shell`
-stays disabled by `adb_shell`; the runner then uses Appium's legacy `pull_file` route with the shared
-`/sdcard/Android/data/<package>` path. A Pixel 9 run copied the full picture and passed; its
+out and judges it. Where a phone's driver lacks `mobile: pullFile`, the runner uses Appium's legacy `pull_file` route with the
+shared `/sdcard/Android/data/<package>` path. A Pixel 9 run copied the full picture and passed; its
 evidence is in `creek-frame/results/`.
 
 ## Device matrix
@@ -287,7 +282,7 @@ records of the devices that it did not run.
     "sha256": "798e3d938b575908daf674717ea9f6ae5be04ea9eaac89356aa6e7507d3e78d2"
   },
   "apps": {
-    "ios": { "appUrl": "bs://...", "sha256": "...", "fileName": "H2Bench.ipa" }
+    "ios": { "appUrl": "lt://...", "sha256": "...", "fileName": "H2Bench.ipa" }
   },
   "sources": [
     { "platform": "ios", "build": "h2-native-2026-12-01-15-47-57" }
@@ -298,7 +293,7 @@ records of the devices that it did not run.
       "device": "iPhone 17",
       "platform": "ios",
       "os": "iOS 26",
-      "app": "bs://...",
+      "app": "lt://...",
       "resultVersion": "v1",
       "runtime": "javascriptcore-ios",
       "commit": "3b832509241ed69b95572592c88c3c783a1760df",
@@ -306,7 +301,7 @@ records of the devices that it did not run.
       "percentiles": { "p50": 0.467, "p95": 0.604 },
       "unit": "ms",
       "source": "screen",
-      "session": "https://app-automate.browserstack.com/builds/.../sessions/...",
+      "session": "...",
       "startedAt": "2026-12-01T15:55:00.000Z",
       "sessionSeconds": 37,
       "status": "ok",
@@ -368,8 +363,8 @@ Fields:
 - `frames` and `percentiles` are the native-hook figures; the JS-only figures are in `modes.js`,
   and the v2 figures are in `modes.nativeObjects` and `modes.nativePacked`. A figure that the app
   did not report is `null` or absent. The runner does not invent a figure.
-- `source` names where the result came from: `device-log`, `live-log`, `appium-log` or `screen`.
-- `session` is the dashboard page for the session, without a token.
+- `source` names where the result came from: `device-log`, `live-log` or `screen`.
+- `session` is the session's ID on the dashboard.
 - `sessionSeconds` is the wall time of the session, not the benchmark time.
 - A failed record has `status: "failed"`, an `error`, and the paths of any saved artifacts.
 
@@ -384,44 +379,42 @@ The page must hold its result in `window.__h2result`, `window.H2RESULT` or `wind
 or show `H2RESULT:` and the JSON in its text. The page is read every few seconds. The browser log
 is a second source.
 
-The matrix is iPhone 17 with Safari on iOS 26, and Samsung Galaxy S24 with Chrome on Android 16.0.
-Automate's browser list names their default browsers `iphone` and `android`; the session
-capabilities use `safari` and `chrome`.
+The matrix is iPhone 17 with Safari on iOS 26, and Samsung Galaxy S24 with Chrome on Android 16.
 
-A page on a private address needs BrowserStack Local and `--local <identifier>`. A public page
-needs neither. Results go to `browser-results.json`, separate from the app results.
+A page of this computer needs TestMu's tunnel and `--tunnel <name>`. A public page needs neither.
+Results go to `browser-results.json`, separate from the app results.
 
 `browser-page.html` runs the replay bundle once and shows its result. It loads
 `../replay/replay-bench.js`, so serve `bench/native-h2/` as the web root:
 
 ```sh
 python3 -m http.server 8080 --directory bench/native-h2
-node bench/native-h2/runner/browser-run.mjs --url http://bs-local.com:8080/runner/browser-page.html --local h2
+bench/native-h2/runner/testmu-tunnel.sh <folder of the tunnel program> 8080 sh -c \
+  'node bench/native-h2/runner/browser-run.mjs --tunnel "$TUNNEL_NAME" \
+    --url http://localhost.lambdatest.com:8080/runner/browser-page.html'
 ```
 
-The BrowserStack Local tunnel must already run on this computer with the identifier `h2`. The
-device guide covers the tunnel.
+The [native port guide](../../../.dev/native-port.md#the-runner) covers the tunnel.
 
 ## Cost and safety
 
 - One run starts four sessions, one per device, unless `--only` narrows the matrix. Do not repeat a
   run unless it failed for a clear reason.
-- A dry run costs nothing and checks the account, the plan and the device names.
-- The account's plan limits parallel sessions. The runner stops before it starts when every
-  session is in use.
+- A dry run costs nothing and checks that a phone is free.
+- The plan gives one phone at a time, for apps and web pages together. The runner stops before it starts
+  when it is in use.
 - The runner ends each session as soon as it has a result, so a session does not sit idle.
 - No script commits anything. The app record and the results are local files.
 
 ## Troubleshooting
 
-- **A device is not in the list.** Run `--dry-run`. BrowserStack changes device names and system
-  versions. Update `lib/devices.mjs` from the reply, then run again.
-- **A session did not open.** The message names App Automate's answer. Check the app is an
-  `.ipa` or `.apk` that BrowserStack accepts, and that the device is free.
+- **A session did not open.** The message names the service's answer. TestMu cuts a request that waits about
+  a minute for a busy phone, and the runner asks again five times at most. Check that TestMu still has the
+  phone with that system version, and update `lib/devices.mjs` when it does not.
 - **No result.** Read the saved screen dump and screenshot under `artifacts/`. The record's
-  `session` link opens the dashboard's device log. An `H2ERROR` line from the app becomes the
+  `session` names the session on the dashboard, which has the device log. An `H2ERROR` line from the app becomes the
   record's error.
-- **The device log is late.** The runner waits up to 60 seconds for the session record and then
-  tries the log again. A session that just ended can answer 404 for a few seconds.
-- **The app did not run.** App Automate launches the app after it installs it. Check the app's
-  launch screen in the dashboard video. A crash appears in the session's crash log.
+- **The device log is late.** The service stores it some time after the session ends. The runner asks for up
+  to three minutes, until the log holds the whole result.
+- **The app did not run.** The session starts the app after it installs it. Check the app's launch screen in
+  the dashboard video.

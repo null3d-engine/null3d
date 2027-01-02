@@ -113,7 +113,7 @@ The native core needs JavaScriptCore to read its arrays without a copy. `zero-co
 - `scene/`: the scene benchmark source, its Node results and how to read the phases.
 - `ios/`: the Swift app with in-process JavaScriptCore.
 - `android/`: the Kotlin app with in-process JavaScriptCore.
-- `runner/`: the BrowserStack App Automate upload and run scripts, and the device records.
+- `runner/`: the upload and run scripts for the phones of TestMu AI, and the device records.
 - `dawn-spike/` and `dawn-android-spike/`: the real WebGPU binding with Dawn on Metal and Vulkan.
 - `zero-copy-spike/`: the core memory bridge, with host and device evidence.
 - `creek-capture/`: the recorder for one real Creek frame and its captured command lists.
@@ -140,7 +140,7 @@ bash bench/native-h2/ios/scripts/build-ipa.sh
 
 The Android app is built by the Gradle wrapper in `bench/native-h2/android/`. Its `scripts/fetch-jsc.sh` downloads the JavaScriptCore library, and `scripts/run-device.sh` installs and runs it.
 
-The device runs use BrowserStack App Automate:
+The device runs use TestMu AI:
 
 ```sh
 node bench/native-h2/runner/upload.mjs <app>
@@ -148,7 +148,7 @@ node bench/native-h2/runner/run.mjs --dry-run
 node bench/native-h2/runner/run.mjs
 ```
 
-Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`, or from `~/.browserstack-user` and `~/.browserstack`. They are never printed or saved.
+The account comes from `~/.testmu-user` and `~/.testmu`, which only their owner may read. It is never printed or saved.
 
 ## Limits
 

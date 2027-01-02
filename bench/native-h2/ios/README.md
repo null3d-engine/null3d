@@ -5,7 +5,7 @@ runs it on a background thread. The binding path measures four steady modes and 
 corpus: the replay alone, the v1 numeric hook, the v2 object hook and the v2 packed hook. The scene
 path measures the engine's TypeScript per-frame pipeline on a JavaScript core stub. The app logs one
 line per result set and writes the full JSON to its Documents folder. An XCUITest target and the
-shared `bench/native-h2/runner/` BrowserStack runner can read the result without a person tapping
+shared `bench/native-h2/runner/` cloud phone runner can read the result without a person tapping
 the screen.
 
 ## Status
@@ -276,7 +276,7 @@ bash scripts/run-simulator.sh
 It builds, boots a simulator, installs, launches, and prints the `H2RESULT:` line. The full result
 is in the app's Documents folder. Simulator results use the JIT and are not the iPhone measurement.
 
-### BrowserStack App Automate (alternative, not used)
+### Cloud phones (alternative, not used)
 
 The shared runner uploads the app, launches it with Appium, waits for the result, and writes one
 record per device:
@@ -285,10 +285,10 @@ record per device:
 node bench/native-h2/runner/run.mjs \
   --app bench/native-h2/ios/build/export/H2Bench.ipa \
   --platform ios --only iphone17 \
-  --out bench/native-h2/ios/build/browserstack-results.json
+  --out bench/native-h2/ios/build/cloud-results.json
 ```
 
-Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`.
+The phones are those of TestMu AI. The account comes from `~/.testmu-user` and `~/.testmu`.
 
 ### Direct device: iPad Pro 11-inch 2018
 
@@ -338,7 +338,6 @@ No BrowserStack session was used.
   host globals, screen.
 - `H2BenchUITests/` — the XCUITest that reads the result.
 - `scripts/build-ipa.sh` — archive and export.
-- `scripts/run-browserstack.sh` — XCUITest path on BrowserStack.
 - `scripts/run-simulator.sh` — local functional check.
 - `scripts/run-device.sh` — direct install and run on the connected iPad with devicectl.
 - `tools/generate_project.rb` — project generator.

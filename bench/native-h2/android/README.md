@@ -16,8 +16,8 @@ frames, 30 warmup, 3 repeats, 900 samples, 1425 commands per frame, 614 draws pe
 4 dispatches, 7261 triangles, 606 instances, 171940 upload bytes, 225024 workload bytes and
 0 skipped draws.
 
-The primary app is on BrowserStack as
-`bs://d3564dc7486b375af5f7ba9fbec01ffa14bc340b`. The cross-check app is
+The primary app was uploaded to BrowserStack as
+`bs://d3564dc7486b375af5f7ba9fbec01ffa14bc340b`. The cross-check app was
 `bs://7b7f2b7559e51086fc37be76006fe9bddc6adac7`.
 
 The current APK adds the native-call measurement described below to the primary build. Its
@@ -192,7 +192,7 @@ Benchmark options are a JSON object in the `options` intent extra, for example
 `--es options '{"frames":300,"warmup":30,"repeats":3}'`. The scene path defaults to N=1000,
 M=4096, 180 frames, 45 warm-up frames and 3 repeats; the same extra overrides them.
 
-## Run on BrowserStack
+## Run on cloud phones
 
 The runner in `bench/native-h2/runner` uploads the APK and reads the `H2RESULT` marker from the
 device log:
@@ -200,12 +200,11 @@ device log:
 ```sh
 cd bench/native-h2/android
 node ../runner/run.mjs --app app/build/outputs/apk/debug/app-debug.apk --platform android \
-  --only galaxys24,pixel9 --build h2-android-jsc --parallel 2 --wait 300 --save-logs \
-  --out results/browserstack-results.json
+  --only galaxys24,pixel9 --build h2-android-jsc --wait 300 --save-logs \
+  --out results/cloud-results.json
 ```
 
-A run with `--dry-run` checks the account, the plan and the device names without starting a
-session.
+A run with `--dry-run` checks that a phone is free, and starts no session.
 
 ## Results
 

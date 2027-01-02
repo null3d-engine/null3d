@@ -17,7 +17,7 @@ inside the benchmark apps, not a page in a browser, and they keep their own evid
 | `scene/` | The real `SketchRunner.step` and `Scene` API with a JavaScript core stub, in three modes, and a Creek-shaped workload (67 objects, 41 batches, 5,990 instance rows) |
 | `ios/` | The Swift app with in-process JavaScriptCore and the result writer; `scripts/build-ipa.sh` and `scripts/run-device.sh` build and run it |
 | `android/` | The Android app with `jsc-android`; `scripts/fetch-jsc.sh` and `scripts/run-device.sh` build and run it |
-| `runner/` | The BrowserStack App Automate upload and run scripts, the device records and the result checks |
+| `runner/` | The upload and run scripts for the phones of TestMu AI, the device records and the result checks |
 | `dawn-spike/` | Dawn on Metal for iOS: a triangle from a JavaScriptCore callback, then the steady frame recorded and submitted from a packed trace, with GPU timestamp queries |
 | `dawn-android-spike/` | The same on Vulkan for Android, on the emulator and on a BrowserStack phone |
 | `zero-copy-spike/` | The core memory bridge: native memory wrapped as an ArrayBuffer with no copy, with host, simulator and device evidence |
@@ -57,8 +57,8 @@ node bench/native-h2/runner/run.mjs --app <ipa-or-apk> --platform ios --dry-run
 node bench/native-h2/runner/run.mjs --app <ipa-or-apk> --platform ios --only iphone17
 ```
 
-Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`, or from
-`~/.browserstack-user` and `~/.browserstack`. The scripts never print or save them.
+The account comes from `~/.testmu-user` and `~/.testmu`, which only their owner may read. The scripts never
+print or save it. TestMu AI gives one phone at a time, so the devices run one after the other.
 
 ## Result checks
 

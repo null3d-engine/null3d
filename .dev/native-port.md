@@ -1634,8 +1634,7 @@ build stops when the pinned library lacks one of them.
   finding. The app's build reads it there and stops too. A package that an older release
   compiled carries no finding, so nothing counts it. The pinned Dawn source reads the setting in one
   place, behind a test for PowerVR, so it changes nothing on any other GPU. **Only the small sketch has
-  run on a phone with this PowerVR driver.** Its picture passed on a Moto G54 5G of TestMu AI. Creek has
-  not run there. BrowserStack has no such phone.
+  run on a phone with this PowerVR driver.** Its picture passed on a Moto G54 5G of TestMu AI.
 - `use_spirv_reconvergence_mode` is off, and it is set for each device. [The Creek
   note](../bench/native-h2/notes/h2-creek-frame.md#why-the-native-frame-was-slower-on-the-pixel-9)
   gives the cause and the proof.
@@ -1819,19 +1818,18 @@ pipeline construction needs to move as well.
 | Emulator with the computer's GPU (`-gpu host`) | Each change: pictures against the web build, input, rotation, pause and resume | Phone speed and phone drivers |
 | Emulator with SwiftShader | Small sketches in CI, where no GPU exists, from A1 | Creek at its full size, and speed of any kind |
 | macOS in CI | From A1: the shared host and the core build and draw with no Android code | The Android layer |
-| BrowserStack App Automate | Real phones: drivers, frame rate, start time and long runs | Figures that need a known heat state |
+| TestMu AI | Real phones: drivers, frame rate, start time and long runs | Figures that need a known heat state |
 
-Real-device runs use BrowserStack. Automate, its browser product, runs no native app, so the runs go
-through App Automate. `bench/native-h2/runner/` already uploads an app, runs it and reads the device
-log. The production runner starts from it, and reads one result format from every app.
+Real-device runs use TestMu AI, through Appium. `bench/native-h2/runner/` uploads an app, runs it and reads
+the device log, and it reads one result format from every app.
 
 | Device | Graphics chip | When |
 | --- | --- | --- |
-| Galaxy S24 | Xclipse 940 | Every milestone |
+| Galaxy S24 with Android 14 | Xclipse 940 | Every milestone. With Android 16, TestMu AI gives one with an Adreno 750 |
 | Pixel 9 | Mali | Every milestone |
 | Galaxy S25 | Adreno | Every milestone from A2 |
 | Galaxy S20 with Android 10 | Mali or Adreno, by region | A1 for the start only. It is too old for a release by the [age rule](decisions/D-482-native-release-devices.md#phones-that-are-too-old) |
-| Oppo A96 with Android 11 | Adreno 610 | A5, as the oldest real phone. It is on TestMu AI. Its small scene passed on 20 December; the pass list has not run. Until it runs, the Moto G71 5G with Android 11 on BrowserStack is an extra check of the system, outside the count. Android 10 is checked on the emulator only |
+| Oppo A96 with Android 11 | Adreno 610 | A5, as the oldest real phone. Android 10 is checked on the emulator only |
 | Pixel 10 | PowerVR | A5, as a wider check |
 | Galaxy Tab A9 Plus | Adreno 619, 4 GB of memory | A5, as the low end |
 
@@ -1840,15 +1838,16 @@ These phones judge each milestone. A release also needs the wider set in
 
 A cloud phone can be warm or shared. A speed figure counts only when the checks in
 [Native H2 benchmarks](native-h2-bench.md#result-checks) pass, and a milestone needs the same result
-from two sessions. App Automate and Automate each have one session of their own, so an app run and a
-browser run can go side by side. Run one session at a time on each, and keep each short.
+from two sessions. The plan gives one phone at a time, and an app run and a browser run on a phone share it.
+So run one at a time, and keep each short. The runner counts both kinds before it asks for a phone.
 
 ### Phones for a release
 
 A game that a developer puts in an app store must work on the phones that people have. So a release
 needs a pass on classes of phone that together hold over 90% of the supported Android devices in use
 ([D-482](decisions/D-482-native-release-devices.md)). A phone first sold more than 5 years before the
-release is not supported. The app does not refuse it, but nobody tests it. Xiaomi and
+release is not supported. The app does not refuse it, but nobody tests it. The one exception is the
+Huawei P50 Pro, because TestMu AI offers no younger Huawei phone. Xiaomi and
 Huawei phones are in that set, as long as they run Android. Huawei's phones with HarmonyOS 5 or later run
 no Android app, so they are out.
 
@@ -1856,14 +1855,13 @@ No list of models reaches 90%, because thousands of models share the market. The
 A class is a GPU family with its driver age, an Android version, a memory size and a brand. Each
 class has one phone or more, and cheap phones with little memory count as much as fast ones.
 
-BrowserStack App Automate does not hold enough of these phones. It has Samsung, Pixel, OnePlus and
-Motorola phones and one Huawei phone, and none from Xiaomi, Oppo or vivo. The work has this order:
+The work has this order:
 
 1. The table of classes names the share, its source and the phones. It is in the decision record, and
    `bench/native-h2/phones/classes.json` holds the same table for the tools.
 2. One runner takes a phone through the pass list, and one tool writes the table over all phones.
-3. The first wide round runs on BrowserStack and TestMu AI when the Android features are complete. Its
-   22 phones are of brands with 82.08% of Android devices, so it does not reach the goal alone.
+3. The round runs on TestMu AI when the Android features are complete. Its 21 phones are of brands with
+   82.08% of Android devices, so it does not reach the goal alone.
 4. Google's device labs come after it, for Infinix, Tecno and more cheap phones. With them the brands
    hold 91.01%. The table marks these phones as later, and names them as not run.
 
@@ -1876,25 +1874,21 @@ ones. So it is not proved that the set reaches the goal.
 A share of brands is not a count of phones that were proved to work, and it also holds the old phones of
 a brand. The decision record gives the conditions of the figures.
 
-#### One device service or two
+#### One device service
 
-The runs use BrowserStack and TestMu AI. TestMu AI's phone list holds almost every phone that this guide
-takes from BrowserStack, except the Huawei Nova 11 SE and the Galaxy Tab S10 Plus. Its list leaves out busy phones, so those two may be there.
+All runs use TestMu AI, as the owner decided. Its plan gives one phone at a time, for the app and for web
+pages together. So a round for a release takes about 16 hours on one phone, or two nights
+([the parts](decisions/D-482-native-release-devices.md#cost-of-one-round)).
 
-Before BrowserStack goes, one week shows that TestMu AI alone is enough:
+Of 40 app sessions in a row, 39 gave the right model and a whole log within the time that the runner
+waits. One log came later. The Pixel 9's three pictures of the pass list were equal to the byte on
+TestMu AI and on BrowserStack.
 
-1. The browser runner opens phones on TestMu AI, and the smoke plan gives the same verdict for each page as
-   on BrowserStack. It runs on a Pixel 9, a Galaxy S25, an iPhone 17 and an iPad.
-2. The app runner takes the Pixel 9 and the Galaxy S24 through the pass list on both services. The
-   pictures agree within the limits of [When a picture counts](#when-a-picture-counts), and the median
-   frame time differs by at most 5%.
-3. A signed app for iOS installs, starts and gives its log on one iPhone of TestMu AI.
-4. Of 40 sessions that ask for a phone by its model, at least 36 give that model, a whole log and no break.
-   A session that only finds the phone busy counts apart.
-5. The two phones that the list lacks open on request, or another phone takes their place in the table.
-6. The round for a release fits into the hours of a night with the sessions that the plan allows.
+These points are open:
 
-A point that fails keeps BrowserStack for that kind of run.
+- No app has started on an iPhone of TestMu AI.
+- No session has opened the Huawei P50 Pro, so its GPU is not known.
+- The frame rate of a long run on TestMu AI was not compared with one on BrowserStack.
 
 #### The pass list
 
@@ -1974,10 +1968,10 @@ microphone hears the sound, so a person listens on one phone.
 `bench/native-h2/phones/phone.mjs` takes one phone through the list:
 
 ```sh
-bun bench/native-h2/phones/phone.mjs --phone huawei-nova-11-se --apps <folder>/apps.json --dry-run
-bun bench/native-h2/phones/phone.mjs --phone huawei-nova-11-se --apps <folder>/apps.json --runs picture,play
-bun bench/native-h2/phones/table.mjs look --phone huawei-nova-11-se
-bun bench/native-h2/phones/table.mjs look --phone huawei-nova-11-se --by "an agent" --verdict same \
+bun bench/native-h2/phones/phone.mjs --phone huawei-p50-pro --apps <folder>/apps.json --dry-run
+bun bench/native-h2/phones/phone.mjs --phone huawei-p50-pro --apps <folder>/apps.json --runs picture,play
+bun bench/native-h2/phones/table.mjs look --phone huawei-p50-pro
+bun bench/native-h2/phones/table.mjs look --phone huawei-p50-pro --by "an agent" --verdict same \
   --saw picture,scene,scene-later,long-screen-1,long-screen-2,long-again-screen-1,long-again-screen-2 \
   --text "<what they show>"
 bun bench/native-h2/phones/table.mjs
@@ -1999,11 +1993,11 @@ The picture from the phone's own Chrome comes first, from the same commit:
 
 ```sh
 node bench/native-h2/creek-frame/web/pixel9-reference.mjs --demo creek --base <address> \
-  --device "Samsung Galaxy S25" --os-version 15.0 \
+  --device "Samsung Galaxy S25" --os-version 15 --tunnel "$TUNNEL_NAME" \
   --out bench/native-h2/phones/results/galaxy-s25/chrome-creek.png
 ```
 
-On TestMu AI the phone reaches the page through TestMu's own tunnel program, on a Mac:
+The phone reaches the page through TestMu's own tunnel program, on a Mac:
 
 1. Download the program from TestMu's address over HTTPS, and keep it as `LT` in a folder of its own.
    Nothing is installed, and nothing starts at login. Write down its version, and check its signature with
@@ -2013,8 +2007,8 @@ On TestMu AI the phone reaches the page through TestMu's own tunnel program, on 
 4. Run the pair through `bench/native-h2/runner/testmu-tunnel.sh <folder> <page port> <command>`. It
    compares the hash, opens the tunnel, runs the command with the tunnel's name in `TUNNEL_NAME`, and
    closes the tunnel, also when the run breaks off.
-5. In the command, add `--service testmu --local-id "$TUNNEL_NAME"` to the script above. The address is
-   `https://localhost.lambdatest.com:<port>`, a name that leads to the phone's own side of the tunnel.
+5. Give the script above the address `https://localhost.lambdatest.com:<port>`, a name that leads to the
+   phone's own side of the tunnel, and the tunnel's name with `--tunnel`.
 
 The script gives the program the user, the key and the settings through a pipe that only its owner may read. A
 key in the command would show in `ps` and in logs. Two locks hold the program:
@@ -2057,10 +2051,12 @@ pixels differ by more than 16 of 255 levels. On a Vivo Y22 the page opened, but 
 load: after 420 seconds its bar for the textures still stood at 0%. So a slow phone still needs a full run
 through the tunnel.
 
-The runner opens phones on BrowserStack and on TestMu AI. The table names the service of each phone.
-TestMu's account is in `~/.testmu-user` and `~/.testmu`, which only their owner may read. Its list
-leaves out busy phones and some phones that open all the same, so the runner asks for a phone even when the
+The account is in `~/.testmu-user` and `~/.testmu`, which only their owner may read. TestMu's list leaves
+out busy phones and some phones that open all the same, so the runner asks for a phone even when the
 list lacks it. `testmu.test.ts` runs this service against a fake one.
+TestMu cuts a request that waits about a minute for a phone. The runner then asks again, five times at
+most, and it never asks again after a refusal. The runner takes the first data center whose list names the
+phone. `--region ap`, `eu` or `us` names another one.
 
 The service may give the log of a session before it is whole. The runner asks again, for up to three minutes,
 until the log holds the end of the run. A session that does not close after three tries stays in the row and
@@ -2114,12 +2110,12 @@ These rules keep a row honest:
 
 The last command writes the table over all phones. It lists each class with its phones. A brand counts
 only when all its phones in the round pass, and the table gives no share before every phone passes. A
-phone that is marked as later is named as not run. `services.mjs` holds what differs between services:
-the sign-in, the upload, and how a session opens and closes. `phones.test.ts` gives each line a broken
+phone that is marked as later is named as not run. `phone-service.mjs` in the runner's `lib/`
+holds what the service does: the sign-in, the upload, and how a session opens and closes. `phones.test.ts` gives each line a broken
 run, which it must refuse.
 
-iOS follows when Android is complete, with the same rule and the same pass list. App Automate already
-lists iPhones and iPads of many ages. Android and iOS are the only platforms in this work.
+iOS follows when Android is complete, with the same rule and the same pass list. The runner
+already opens iPhones and iPads. Android and iOS are the only platforms in this work.
 
 ### Phones that are too weak for a game
 
