@@ -6,6 +6,7 @@ import {
 	type EndedEarly,
 	finishInNewSessions,
 	memoryResetText,
+	mergedSummary,
 	noFramesTodo,
 	type PagesLeft,
 	refreshProblem,
@@ -350,5 +351,29 @@ describe('the pages that a cloud browser had no memory left for', () => {
 			failures: 0,
 			outcomes: 2,
 		});
+	});
+});
+
+describe("a runner's result over several runs", () => {
+	const summary = (passed: string[], failed: string[], notRun = 0) => ({
+		pass: passed.length,
+		skip: 0,
+		fail: failed.length,
+		passed,
+		failed,
+		...(notRun > 0 && { notRun }),
+	});
+
+	it('counts each page once, by its last result', () => {
+		const merged = mergedSummary([
+			summary(['a'], ['b', 'c'], 2),
+			summary(['b', 'd'], ['c', 'e']),
+			summary(['e'], []),
+		]);
+		expect(merged).toEqual(summary(['a', 'b', 'd', 'e'], ['c']));
+	});
+
+	it('counts the pages that no run reached', () => {
+		expect(mergedSummary([summary(['a'], ['b'], 3), summary(['b'], ['c'], 2)]).notRun).toBe(2);
 	});
 });

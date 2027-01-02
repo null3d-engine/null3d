@@ -78,7 +78,7 @@ The runner watches each browser's results while a run goes on. Three guards keep
   ipad-safari: the browser keeps refusing the engine's memory (E1109 on 3 of its last 5 pages). Quit and reopen Safari on the iPad, bring the runner page to the front, then run again with --only <the pages left>
   ```
 
-- On a cloud device the runner goes on by itself. It opens a new session, which has a fresh browser, and runs the pages that are left there. It repeats this while each session leaves fewer pages than the one before. Each session has a run folder of its own.
+- On a cloud device the runner goes on by itself. It opens a new session, which has a fresh browser, and runs the pages that are left there. It repeats this while each session leaves fewer pages than the one before. Each session has a run folder and a summary of its own. The output ends with one line that starts with `ALL`, which counts each page once by its last result.
 - The `--only` list holds the pages without a result and the pages that failed for lack of memory. A page of a later round appears under its own id. Give the new run no `--shard`, because the list holds only the pages of the shard that ran.
 - To end the turn, the runner first takes the browser out of the run's turn list. A reloaded runner page then does not start the run again. Next, the runner marks the browser's claim on its results as ended.
 - The dev server then refuses the runner page's next result, and any new claim, with 410. The runner page stops at the end of the page that runs. A runner page that waits on the local network waits for the next run, and a runner page in a Mac app closes its tab.

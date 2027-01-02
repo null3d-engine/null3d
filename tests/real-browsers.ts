@@ -1868,7 +1868,7 @@ async function runPlan(
 	console.log(`results: ${runFolder(run)}`);
 	if (imageFailures > 0)
 		console.log('Review the new and changed images with their diffs: bun run images:review');
-	return { run, failures, reruns, left };
+	return { run, failures, reruns, left, summary };
 }
 
 /** A plan's run: its name, its failures, and the failed pages that run once more, by runner. */
@@ -1878,6 +1878,39 @@ interface PlanOutcome {
 	reruns: Map<string, { item: PlanItem<Check>; verdict: string[] }[]>;
 	/** For each cloud runner whose browser ran out of memory, the pages for a new session. */
 	left: Map<string, PagesLeft>;
+	summary: Record<string, RunnerSummary>;
+}
+
+/**
+ * One runner's result over all the runs that its pages took, oldest first: each page counts once, by
+ * its last result. The first run holds every page, so what it did not run and no later run did is
+ * still not run.
+ */
+export function mergedSummary(runs: readonly RunnerSummary[]): RunnerSummary {
+	const verdicts = new Map<string, boolean>();
+	let skip = 0;
+	for (const run of runs) {
+		for (const id of run.passed) verdicts.set(id, true);
+		for (const id of run.failed) verdicts.set(id, false);
+		skip += run.skip;
+	}
+	const ids = (wanted: boolean) =>
+		[...verdicts].filter(([, passed]) => passed === wanted).map(([id]) => id);
+	const passed = ids(true);
+	const failed = ids(false);
+	const first = runs[0];
+	const planned = first
+		? first.passed.length + first.failed.length + first.skip + (first.notRun ?? 0)
+		: 0;
+	const notRun = planned - passed.length - failed.length - skip;
+	return {
+		pass: passed.length,
+		skip,
+		fail: failed.length,
+		passed,
+		failed,
+		...(notRun > 0 && { notRun }),
+	};
 }
 
 /** The pages that a session had no memory left for, and how many of them failed in it. */
@@ -1923,7 +1956,8 @@ export async function finishInNewSessions<
 
 /**
  * Runs each page whose failure a new runner page can clear once more, each in a new runner page, and
- * returns how the number of failures changes: one less for each page that passed the second time.
+ * returns the new runs and how the number of failures changes: one less for each page that passed
+ * the second time.
  * Such a failure is memory that WebKit kept, in Safari or in any browser on iOS, or a worker whose
  * files did not load (`rerunsInNewTab`). Each rerun is printed, and recorded in the first run's
  * results as `reruns`, so a fault that a second run hides stays in the record.
@@ -1935,7 +1969,8 @@ async function rerunInNewTabs(
 	launches: Launches,
 	local: DevServer,
 	cloud?: CloudSessions,
-): Promise<number> {
+): Promise<{ outcomes: PlanOutcome[]; failures: number }> {
+	const outcomes: PlanOutcome[] = [];
 	let failures = 0;
 	for (const [name, pages] of outcome.reruns) {
 		const runner = runners.find((r) => r.name === name);
@@ -1945,6 +1980,7 @@ async function rerunInNewTabs(
 		);
 		const items = pages.map(({ item }) => ({ ...item, ownTab: true as const }));
 		const again = await runPlan(options, items, [runner], launches, local, cloud, 'again');
+		outcomes.push(again);
 		failures += again.failures - pages.length;
 		const record = {
 			rerunIn: again.run,
@@ -1956,7 +1992,7 @@ async function rerunInNewTabs(
 			`RERUN ${name}: ${pages.length - again.failures} of ${pages.length} passed in a new runner page, ${again.failures} failed again (run ${again.run})`,
 		);
 	}
-	return failures;
+	return { outcomes, failures };
 }
 
 /** One count that the phone-scale search tried on a runner. */
@@ -2204,8 +2240,18 @@ async function main(): Promise<void> {
 				outcomes.push(...rest.outcomes);
 				failures += rest.failures;
 			}
-			for (const each of outcomes)
-				failures += await rerunInNewTabs(each, options, runners, launches, local, cloud);
+			for (const each of [...outcomes]) {
+				const again = await rerunInNewTabs(each, options, runners, launches, local, cloud);
+				outcomes.push(...again.outcomes);
+				failures += again.failures;
+			}
+			for (const { name } of runners) {
+				const runs = outcomes.flatMap(({ summary }) => summary[name] ?? []);
+				if (runs.length < 2) continue;
+				const merged = mergedSummary(runs);
+				const failed = merged.failed.length > 0 ? `; failed: ${merged.failed.join(', ')}` : '';
+				console.log(`\nALL ${runs.length} RUNS ${summaryLine(name, merged)}${failed}`);
+			}
 		} else failures = await runScale(options, runners, launches, local);
 	} finally {
 		await cloud?.closeAll();
