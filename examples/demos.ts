@@ -1119,7 +1119,7 @@ export const DEMOS: readonly Demo[] = [
 			{ keys: ['Drag'], does: 'Turn the camera around its target' },
 			{ keys: ['Right drag'], does: 'Move the camera over the land' },
 			{ keys: ['Wheel'], does: 'Move the camera closer or farther' },
-			{ keys: ['W', 'A', 'S', 'D'], does: 'Move the camera; with Shift, turn it' },
+			{ keys: ['W', 'A', 'S', 'D'], does: 'Move the camera; with Shift, Control or Meta, turn it' },
 			{ keys: ['R', 'F'], does: 'Raise or lower the camera' },
 		],
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],

@@ -34,7 +34,7 @@ use null3d_core::culling::{Frustum, NO_BUCKET, RowRanges, batch_ranges, row_cent
 use null3d_core::handle::Handle;
 use null3d_core::instances::BatchTable;
 use null3d_core::jobs::JobSystem;
-use null3d_core::levels::{CARD_GROW, DrawRange, LevelRule, NO_LINK};
+use null3d_core::levels::{DrawRange, LevelRule, NO_LINK};
 use null3d_core::scene::SceneStorage;
 use null3d_core::shared::SharedMut;
 use null3d_core::world::{MATRIX_FLOATS, UNBOUNDED_RADIUS};
@@ -500,20 +500,11 @@ impl Layout {
         let rule = view.rule;
         let distance = rule.distances(center, radius);
         // A mirror or a far shadow map grows the bounds of a source whose cards thin below the
-        // mesh's floor, by the share its own keep asks for (see `Survivor.bound` in cull.wgsl).
-        // Its frustum test then keeps a source that lies just past the counted sphere, so the
-        // count tests the same grown bound.
-        let bound = if rule.lower_cards {
-            let card = &self.level_links[home as usize].card;
-            if card.on() {
-                let keep = rule.keep_share(card, scale, distance, bias);
-                radius * (CARD_GROW * (card.floor / keep.max(1.0e-4)).sqrt()).max(1.0)
-            } else {
-                radius
-            }
-        } else {
-            radius
-        };
+        // mesh's floor, as the culling shader's frustum test does (see `Survivor.bound` in
+        // cull.wgsl). The count tests the same grown bound, so a source just past the sphere's
+        // edge still counts toward the bucket that the shader appends it to.
+        let bound =
+            radius * rule.card_bound_grow(&self.level_links[home as usize], scale, distance, bias);
         let [x, y, z] = center;
         if view
             .frustum
@@ -654,7 +645,9 @@ impl Layout {
 
 #[cfg(test)]
 mod tests {
-    use null3d_core::levels::{Card, DrawRange, LevelLink, LevelRule, NO_LINK, Picked, Switch};
+    use null3d_core::levels::{
+        CARD_GROW, Card, DrawRange, LevelLink, LevelRule, NO_LINK, Picked, Switch,
+    };
 
     use super::*;
     use crate::gpu_driven::layout::{Bucket, COUNTED};
@@ -1064,6 +1057,78 @@ mod tests {
         assert_eq!(
             counts[0], 1,
             "the count leaves out the copy that the shader's grown bound keeps"
+        );
+    }
+
+    /// A bucket whose own level switches by its cards holds no more than its share of them
+    /// (`card_share`), as the culling shader's `keep_share` clamps it. The grown bound reads that
+    /// clamped share too: a source held back to a coarser share than the floor grows further, and
+    /// the count must keep it when its bound reaches past its sphere.
+    #[test]
+    fn a_mirror_counts_a_cards_switch_source_by_its_share_of_the_cards() {
+        let mut layout = Layout::default();
+        layout.level_links = vec![LevelLink {
+            value: 5.5,
+            switch: Switch::Cards,
+            next: NO_LINK,
+            fade: NO_LINK,
+            card: Card {
+                size: 1.0,
+                floor: 0.0625,
+                width_floor: 0.01,
+            },
+            ..LevelLink::NONE
+        }];
+        layout.buckets = vec![Bucket {
+            radius: 1.0,
+            ..Bucket::default()
+        }];
+        let rule = LevelRule::new(1000.0, 1.0, false, 1.0, 0.0)
+            .with_cards(1000.0, 1000.0)
+            .at_share(1.0)
+            .below_floor();
+        let center = [0.0, 0.0, 100.0];
+        let distance = rule.distances(center, 1.0);
+        let link = &layout.level_links[0];
+        let raw = rule.keep_share(&link.card, 1.0, distance, 1.0);
+        let share = link.card_share();
+        assert!(
+            share < raw,
+            "the level's share of the cards clamps the keep: share {share}, raw {raw}"
+        );
+        // Its unclamped bound falls short of the plane, and its clamped bound reaches past it.
+        assert!(CARD_GROW * (link.card.floor / raw).sqrt() < 1.14);
+        assert!(rule.card_bound_grow(link, 1.0, distance, 1.0) > 1.15);
+        let frustum = Frustum::from_planes([
+            [0.0, 0.0, 1.0, -(100.0 + 1.15)],
+            [0.0, 0.0, 1.0, 1.0e6],
+            [0.0, 0.0, 1.0, 1.0e6],
+            [0.0, 0.0, 1.0, 1.0e6],
+            [0.0, 0.0, 1.0, 1.0e6],
+            [0.0, 0.0, 1.0, 1.0e6],
+        ]);
+        let view = CopyView {
+            id: ViewId::from_index(1),
+            layers: u32::MAX,
+            rule,
+            camera: CellPosition::default(),
+            frustum: Some(frustum),
+        };
+        let mut counts = [0u32; 1];
+        layout.count_source(
+            &mut counts,
+            &view,
+            0,
+            center,
+            1.0,
+            1.0,
+            1.0,
+            DrawRange::NONE,
+            false,
+        );
+        assert_eq!(
+            counts[0], 1,
+            "the count leaves out the copy that the shader's clamped bound keeps"
         );
     }
 }

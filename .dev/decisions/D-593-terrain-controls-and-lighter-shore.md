@@ -1,6 +1,7 @@
 # D-593: Terrain gets camera keys and draws a lighter far shore
 
-Status: decided and built. The demo's picture references await a redraw. Task: #977.
+Status: decided and built. The three `chrome-real-gpu` `demo-terrain` pictures are redrawn; the
+three `chromium-swiftshader` pictures and the device references remain owed. Task: #977.
 
 Summary: The Terrain demo gives the camera's keys to the visitor: W, A, S and D move the camera
 and turn it with Shift, and R and F raise and lower it. The automatic circle runs until the first
@@ -27,7 +28,7 @@ tour, and how much of the far shore can the demo leave out while the foreground 
 - The lighter scene leaves out what lies far away: shorter draw ranges for the boulders and plants,
   fewer grass blades, a shorter grass draw distance, and coarser ground blocks. The foreground keeps
   its plants, rocks and terrain detail.
-- The culling shader places no copy in a slice that has no room for it.
+- The count leaves room for every copy that the culling shader keeps, so no copy is dropped.
 
 ## Data
 
@@ -61,9 +62,11 @@ that distance. The boulders, birches, junipers, shrubs and flowers keep their co
 
 How the data was produced: Chrome for Testing 156 on the M3 Max, on the development server of the
 `hiddentao/small-demos-terrain` worktree, at High, viewport 1102 × 822 at device pixel ratio 1.
-`measure-terrain.ts` stepped `engine.measure(5)` 42 times along the demo's camera circle from
-`?at=0&bench`. The before run drew the base commit `8a263a3da9`; the after run drew this change.
-The two runs took place on the same Mac at different hours, so machine load may move them a little.
+`measure-terrain.ts`, a scratch script of the #977 work that is not in the repository, stepped
+`engine.measure(5)` 42 times along the demo's camera circle from `?at=0&bench`. The before run drew
+the base commit `8a263a3da9`; the after run drew the demo at the tree of `bc701b6b06` (with the
+engine fix of `7f8f7d646d`), the tree that the branch tip draws in the same camera path. The two
+runs took place on the same Mac at different hours, so machine load may move them a little.
 
 ### Frame cost at Low on the software GPU
 
@@ -74,8 +77,8 @@ The two runs took place on the same Mac at different hours, so machine load may 
 | Mean draw calls a frame | 901.5 | 804.7 |
 | Page ready | 68.7 s | 46.4 s |
 
-How the data was produced: the same script with `preset=low` and Chrome's SwiftShader GPU, ten
-windows of 5 seconds each. SwiftShader reported a GPU time in 2 before windows and 3 after windows,
+How the data was produced: the same scratch script with `preset=low` and Chrome's SwiftShader GPU,
+ten windows of 5 seconds each. SwiftShader reported a GPU time in 2 before windows and 3 after windows,
 so the GPU means rest on few samples; the triangle and draw figures cover all ten windows.
 
 ### The dropped copies
@@ -86,16 +89,20 @@ mirror view and a far shadow cascade. Both draw leaf cards below the mesh's fixe
 shader grows the culling bound of their sources; the CPU count tested the ungrown sphere against
 the view's frustum. A source just past that sphere still reached the shader's frustum, and the
 shader appended it to a slice the count had not sized for it. After the count grows the bound in
-the same way, the demo draws 0 dropped copies at `?bench` (24 sampled frames) and logs no warning.
+the same way, reading the bucket's share of its cards as the shader's `keep_share` does, the demo
+draws 0 dropped copies at `?bench` (24 sampled frames) and logs no warning.
 
 ## Look
 
-The foreground keeps its look: the shore's grass, birches, junipers, shrubs, flowers and boulders
-stay as they were within the reach of the camera's circle, and the coarser ground blocks show only
-in the far hills. The far shore has less grass and fewer plants, which reads as distance haze over
-the hills. The base commit's flicker, small shadow patches that flipped between frames, came from
-the dropped copies; it is gone with the fix. The camera's default tour and its held picture look the
-same as before, since the keys and manual control act only after the visitor moves the camera.
+The foreground keeps its look. The `chrome-real-gpu` references redrawn in `0782723a8a` differ
+from the old ones by 0.26 to 0.41 per cent of pixels, along the shore grass line and at two small
+spots on the near shore, where the grass beds hold a fifth fewer blades. The birches, junipers,
+shrubs, flowers and boulders stay as they were within the reach of the camera's circle, and the
+coarser ground blocks show only in the far hills. The far shore has less grass and fewer plants,
+which reads as distance haze over the hills. The base commit's flicker, small shadow patches that
+flipped between frames, came from the dropped copies; it is gone with the fix. The camera's default
+tour and its held picture look the same as before, since the keys and manual control act only after
+the visitor moves the camera.
 
 ## Decision
 
@@ -111,7 +118,8 @@ Take the owner's three requests into the demo and the engine:
   look; the foreground and the techniques the demo teaches stay.
 - Flicker: fixed in the engine's count of level-of-detail copies (`copies.rs`), not in the demo.
   The count now mirrors the culling shader's grown bound for views that may keep fewer cards than
-  the mesh's floor, with a Rust test for a mirror view.
+  the mesh's floor, through one shared helper with the core's CPU culling path. Rust tests cover a
+  mirror view and a bucket whose own card-sharing level clamps the keep.
 
 Rejected: returning the camera to the automatic circle after a period with no input. The owner
 ruled against it: once the visitor takes the camera, it stays under manual control, as in the other
@@ -121,14 +129,18 @@ the foreground look and leave the scene's count and its batches unchanged.
 ## Consequences
 
 - `examples/lib/interact.ts` and its tests carry the keyboard options. The other demos that call
-  `interact` are unchanged, because the new options are off by default.
+  `interact` are unchanged, because the new options are off by default. The manual docs shots hold
+  for the same reason, the Island's included, since it does not set `keyboard`.
 - `examples/lib/interact.test.ts` checks that W pans the camera at its height and hands it over,
   and that R raises and F lowers the camera.
 - `examples/demos.ts` lists Terrain's controls. `.dev/examples.md` describes the keyboard options
   and names Terrain as one of the demos that need more than the shared rules.
 - `crates/null3d-render/src/gpu_driven/copies.rs` grows the frustum bound for a mirror or a far
-  shadow map as `cull.wgsl` does. This fixes the flicker that the Terrain demo showed when it
-  sampled, and keeps the same copies in every other scene with leaf-card views.
+  shadow map as `cull.wgsl` does, through `LevelRule::card_bound_grow` in `null3d-core`, which the
+  culling path shares. This fixes the flicker that the Terrain demo showed when it sampled, and
+  keeps the same copies in every other scene with leaf-card views.
 - The `demo-terrain` picture moves in every reference set and tier, and the docs shot
-  `docs/images/api/terrain/terrain-demo.webp` moved with it. The coordinator redraws the real-GPU
-  references; CI supplies the SwiftShader references.
+  `docs/images/api/terrain/terrain-demo.webp` moved with it. The three `chrome-real-gpu` references
+  were redrawn in `0782723a8a`. The three `chromium-swiftshader` references remain owed to CI's
+  next drawn run after this branch joins `small-demos`, and the device references to their next
+  run.
