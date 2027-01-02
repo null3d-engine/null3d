@@ -543,7 +543,9 @@ async function runDevice(device, app, context) {
 		log(`${device.key}: the wait failed: ${error.message}`);
 	} finally {
 		const gaveResult = Boolean(live?.scene) || hasV1Modes(live?.modes);
-		ended = await context.close(sessionId, gaveResult ? completeIn : undefined);
+		// An iPhone's device log does not carry the lines of the app, so no result makes it whole.
+		const expectsResult = gaveResult && device.platform !== 'ios';
+		ended = await context.close(sessionId, expectsResult ? completeIn : undefined);
 	}
 	const { log: deviceLog, mark } = ended;
 

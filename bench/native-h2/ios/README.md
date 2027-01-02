@@ -246,7 +246,7 @@ On every launch the app checks the widest possible line against its cap: 900 byt
 could cut. The full binding result is written to `Documents/h2-result-v2.json`, and the full scene result to
 `Documents/h2-scene-result.json`.
 
-App Automate's iOS device log does not carry the app's own NSLog lines, so the runner reads the
+TestMu's iOS device log does not carry the app's own NSLog lines, so the runner reads the
 result from the on-screen view. The on-screen object is the v1 summary followed by the full JSON.
 
 ## Build
