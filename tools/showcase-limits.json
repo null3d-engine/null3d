@@ -83,18 +83,18 @@
 		}
 	},
 	"island": {
-		"files": "9c3116b08b27df31",
+		"files": "714165886fb52cb6",
 		"presets": {
 			"low": {
 				"textures": {
-					"used": 159339784,
+					"used": 160126216,
 					"asked": 143640460,
 					"limit": 268435456,
 					"cut": false
 				},
 				"geometry": {
 					"used": 134217472,
-					"asked": 106013736,
+					"asked": 105951384,
 					"limit": 134217728,
 					"cut": false
 				},
@@ -113,13 +113,13 @@
 			},
 			"medium": {
 				"textures": {
-					"used": 164844824,
+					"used": 167029344,
 					"asked": 153776688,
 					"limit": 536870912,
 					"cut": false
 				},
 				"geometry": {
-					"used": 181458688,
+					"used": 184590080,
 					"asked": 126377196,
 					"limit": 268435456,
 					"cut": false
@@ -139,14 +139,14 @@
 			},
 			"high": {
 				"textures": {
-					"used": 168514828,
+					"used": 167728396,
 					"asked": 156223372,
 					"limit": 1073741824,
 					"cut": false
 				},
 				"geometry": {
-					"used": 234285312,
-					"asked": 160183740,
+					"used": 233036288,
+					"asked": 159871980,
 					"limit": 536870912,
 					"cut": false
 				},

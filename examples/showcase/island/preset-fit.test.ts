@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import type { InstanceBatch, QualityPreset, SketchContext } from '@null3d/engine';
 import { standing } from './plan';
 import { createPresetFit, heaviestPreset, inOrder, type PerPreset, rowsAt } from './preset-fit';
-import { treeShare } from './trees';
+import { LEAF_CASTER_REACH, treeShare } from './trees';
 
 const spots = Array.from({ length: 900 }, (_, k) => ({
 	x: (k % 30) * 3.7,
@@ -124,5 +124,31 @@ describe("the switch to cards follows the picture's rows", () => {
 		viewport.height = 0;
 		fit.update();
 		expect(seen).toEqual([1, 0.9]);
+	});
+
+	it('again when a preset changes without moving the rows', () => {
+		const { ctx, move } = page('high');
+		const fit = createPresetFit(ctx);
+		const seen: number[] = [];
+		let zoom = 1;
+		let reach = 0;
+		fit.drawn((value) => {
+			zoom = value;
+			seen.push(value);
+		});
+		fit.drawn(() => {
+			reach = Math.min(LEAF_CASTER_REACH[ctx.quality.preset], 60 * zoom);
+		});
+		expect(seen).toEqual([1]);
+		expect(reach).toBe(36);
+		move('medium');
+		expect(seen).toEqual([1, 1]);
+		expect(reach).toBe(60);
+		move('high');
+		expect(seen).toEqual([1, 1, 1]);
+		expect(reach).toBe(36);
+		move('ultra');
+		expect(seen).toEqual([1, 1, 1, 1]);
+		expect(reach).toBe(60);
 	});
 });

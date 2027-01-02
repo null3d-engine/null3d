@@ -96,10 +96,6 @@ quarter at 225 s (`942-island-ao-crop-pair.png`), and the Creek occlusion and sh
 size beside a quarter at 90 s (`942-creek-ao-crop-pair.png`), and said, "The after images so far
 all look great." <!-- outside date -->
 
-The earlier engine-wide High change on this branch was rewritten by message only: `077b6290f5` and
-`136df69fd1` have the same tree, `a358cbc98d7322f966423ded714a2915490d7b41`, and differ only by the
-added `GPU-Checked:` trailer.
-
 The first build of this march lost the small far clouds. On an Apple GPU, the view of
 `tests/image/cloud-grain.spec.ts` was 5.3 levels off its reference, against 0.4 before the round lumps
 and a limit of 2. Three causes added up, and the CPU shows each. The figures are the root mean square

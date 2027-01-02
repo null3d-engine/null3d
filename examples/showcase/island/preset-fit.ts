@@ -54,8 +54,9 @@ export interface PresetFit {
 	/** Draws the batch as far as each preset does. */
 	reach(batch: InstanceBatch, reach: PerPreset): void;
 	/**
-	 * Calls `apply` now, and again when the view's rows move by a step, with the rows as a multiple of
-	 * those at the build. The rows are the impostors' `viewRows`, in which a plant hands over.
+	 * Calls `apply` now, and again when the view's rows move by a step or the preset changes, with the
+	 * rows as a multiple of those at the build. The rows are the impostors' `viewRows`, in which a
+	 * plant hands over.
 	 */
 	drawn(apply: (zoom: number) => void): void;
 	/** Follows the preset and the view's rows. Call it in every frame. */
@@ -105,8 +106,9 @@ export function createPresetFit(ctx: SketchContext): PresetFit {
 			preset = quality.preset;
 			for (const apply of presets) apply();
 		}
-		// A page out of sight may report no height.
-		if (now > 0 && now !== zoom && (moved || changed)) {
+		// A page out of sight may report no height. A preset change re-applies the drawn callbacks even
+		// when the rows stay the same, so a preset's draw reach follows the preset.
+		if (now > 0 && (changed || (now !== zoom && moved))) {
 			zoom = now;
 			for (const apply of heights) apply(zoom);
 		}
