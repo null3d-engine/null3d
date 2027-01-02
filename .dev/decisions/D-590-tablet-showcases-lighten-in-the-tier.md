@@ -72,6 +72,13 @@ on the Island as it waits on the GPU). The frame intervals are 161 and 234 ms, a
 latency reads 316 and 473 ms, so both WebGL2 pages wait on the GPU. Its next cuts are measured next
 (decision 11).
 
+The plan run at `2634c8042d` (run 20270102-142044) had every page settle with no GPU loss and
+within its memory limit. Both Creek pages passed: WebGPU at 8.29 frames a second and 125.0 MiB,
+WebGL2 at 10.26 and 138.0 MiB with one layout rebuild against 49. The particle culling-sphere fix
+(decision 11) raised the Creek's WebGL2 page from 6.01 frames a second to 10.26. The Island on
+WebGPU drew 4.82 frames a second at 322.7 MiB (0.18 under its floor of 5) and on WebGL2 3.78 at
+367.4 MiB, both with 9 rebuilds. Skyway passed on both paths at 15.41 and 17.12 frames a second.
+
 Summary: after the first AAA look and the second pass, the Adreno 619 refused the water add-on's
 WebGPU pipeline with E1307 on the Creek and the Island alike, and both scenes drew far under their
 floors. The lowest quality tier now draws a lighter water surface without the loops that read the
@@ -506,6 +513,17 @@ unchanged.
    page fell from 1,960,023 triangles to 773,481 and the Creek's from 785,224 to 606,556. Test:
    `a_static_batch_of_one_row_is_listed_by_row` in `crates/null3d-render/tests/cpu_culled.rs` (a
    one-row batch lists its row and no cluster; a two-row batch clusters).
+11. **A particle system's culling sphere holds a margin beyond its births' box.** Each frame the
+    particle buffer gave its object a culling sphere of the births' box grown by how far a
+    particle can move. The waterfall spray and mist boxes grow a little at a time, so each growth
+    called `setBounds`. A bounds change counts as a structure change, so the WebGL2 renderer
+    rebuilt its layout and re-uploaded every static batch's resident rows about every 45 ms in
+    the Creek (the burst repeated every 2.7 frames on a developer computer). Each sphere now
+    holds a quarter more than the births' box, and stays while the births fit inside it and have
+    not shrunk below four fifths of its own size. The bounds stay conservative, so the pixels do
+    not change. On a developer computer the Creek went from 35 rebuilds in 140 frames to none in
+    162, with draws and triangles unchanged. Test: `a culling sphere holds births that grow
+    within its margin, and follows them past it` in `packages/engine/src/scene/particles.test.ts`.
 
 Rejected:
 
@@ -549,6 +567,9 @@ Rejected:
 - `crates/null3d-render/src/cpu_culled/layout.rs` (`BatchSlot::rows` and `BatchSlot::clustered`)
   and `crates/null3d-render/tests/cpu_culled.rs` (a static batch of one row is listed by row and
   writes no cluster; a batch of two rows clusters).
+- `packages/engine/src/scene/particles.ts` (`BOUNDS_MARGIN` and the kept-sphere test in
+  `updateBounds`) and `packages/engine/src/scene/particles.test.ts` (the sphere holds births that
+  grow within its margin, follows them past it, and tightens when they shrink).
 - Tests: `packages/water/src/water.test.ts`, `packages/water/src/cadence.test.ts` (shared state
   grids keep stepping in the tier and owned sea grids stop their solver), `packages/grass/src/grass.test.ts`,
   `examples/lib/tier-wishes.test.ts`, `examples/lib/showcase-effects.test.ts`,
@@ -568,14 +589,18 @@ Rejected:
   cuts and the start ask are not covered by unit tests; the browser smoke and the device run cover
   them.
 - Docs: [Quality presets](../../docs/concepts/quality-presets.md), [Devices](../devices.md#the-small-tablet-plan),
-  and the water add-on's API reference, guide and skill quickref.
+  [Particle buffers](../../docs/concepts/particle-buffer.md) (the culling sphere's margin), and
+  the water add-on's API reference, guide and skill quickref.
 - The wasm size check after the merge of main `e2cc352657` passes with its raised budgets: the
   threaded WebGPU core is 582.7 KB Brotli of 584 KB, the threaded WebGL2 core 568.5 of 569, the
   single WebGPU core 582.1 of 584 and the single WebGL2 core 567.8 of 569.
-- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus. At `f8a2a31f72` (run
-  20270102-110748) every page settled without a GPU loss and within its memory limit, both WebGPU
-  pages passed (Creek 9.84 fps and 125.4 MiB; Island 5.01 and 322.7), and both WebGL2 pages missed
-  (Creek 6.01 against 8, the Island 4.05 against 5). At `9cb9752d2c` (run 20270102-062046) every
+- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus. At `2634c8042d` (run
+  20270102-142044) every page settled without a GPU loss and within its memory limit, both Creek
+  pages passed (WebGPU 8.29 fps and 125.0 MiB; WebGL2 10.26 and 138.0), the Island drew 4.82 fps
+  on WebGPU (0.18 under 5) and 3.78 on WebGL2, and Skyway passed on both paths. At `f8a2a31f72`
+  (run 20270102-110748) every page settled without a GPU loss and within its memory limit, both
+  WebGPU pages passed (Creek 9.84 fps and 125.4 MiB; Island 5.01 and 322.7), and both WebGL2 pages
+  missed (Creek 6.01 against 8, the Island 4.05 against 5). At `9cb9752d2c` (run 20270102-062046) every
   page settled without a GPU loss and within its memory limit, the Creek passed on WebGPU at 8.70
   fps and 126.1 MiB, and the Creek WebGL2 page drew 5.12 fps and the Island 4.90 and 3.94 against
   8 and 5. At `b01f6c5041` (run 20270102-035730) every page settled without a GPU
