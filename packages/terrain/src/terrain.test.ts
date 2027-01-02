@@ -306,6 +306,23 @@ describe('terrain updates', () => {
 		expect(t.area()).toBeCloseTo(SIZE * SIZE, 6);
 	});
 
+	test('a lodThreshold of 0 leaves the ground at the detail it started with', async () => {
+		const t = terrain();
+		await settle(t, 10, 10);
+		const count = t.selections.length;
+		const scale = (t.selections.at(-1) as { selection: [number, number] }).selection[0];
+		// Turning meshes' levels off must not refine the ground to its finest blocks everywhere.
+		t.quality.settings.lodThreshold = 0;
+		await settle(t, 10, 10);
+		expect(t.selections.length).toBe(count);
+		expect((t.selections.at(-1) as { selection: [number, number] }).selection[0]).toBe(scale);
+		// An error of 0 given to the ground itself still keeps the finest level everywhere.
+		const fine = terrain({ error: 0 });
+		await settle(fine, 10, 10);
+		expect(fine.ground.drawn).toBeGreaterThan(t.ground.drawn);
+		expect((fine.selections.at(-1) as { selection: [number, number] }).selection[0]).toBe(0);
+	});
+
 	test('ready resolves once the first selection draws the whole ground, and only then', async () => {
 		const t = terrain({ blocksPerUpdate: 1 });
 		let ready = false;
