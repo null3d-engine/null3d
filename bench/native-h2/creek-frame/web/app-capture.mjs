@@ -56,7 +56,7 @@ export async function captureInApp({
 			if (reason) throw new Error(reason);
 			if (seconds > waitSeconds)
 				throw new Error(`the capture did not finish within ${waitSeconds} s`);
-			await sleep(READ_EVERY_MS);
+			await sleep(session.logPause(READ_EVERY_MS));
 		}
 		await sleep(SETTLE_MS);
 		answer = await use({

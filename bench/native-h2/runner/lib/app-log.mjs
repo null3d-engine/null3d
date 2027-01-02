@@ -81,6 +81,23 @@ export const hasAppLines = (log) =>
 		.split('\n')
 		.some((line) => APP_TAGS.test(line));
 
+/**
+ * The lines that each process of the app wrote, one text for each process, in the order in which
+ * they started. Each start of the app is a process of its own.
+ */
+export function processLogs(log) {
+	const byPid = new Map();
+	for (const line of String(log).split('\n')) {
+		if (!TAGS.test(line)) continue;
+		const pid = pidOf(line);
+		if (!byPid.has(pid)) byPid.set(pid, []);
+		byPid.get(pid).push(line);
+	}
+	return [...byPid.values()]
+		.filter((lines) => lines.some((line) => APP_TAGS.test(line)))
+		.map((lines) => lines.join('\n'));
+}
+
 /** The lines of a device log that the app or a crash of it wrote. */
 export const appLines = (log) =>
 	String(log)

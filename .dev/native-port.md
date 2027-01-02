@@ -1992,6 +1992,12 @@ six runs, and each has a session of its own:
 | `sound` | The sound |
 | `long`, `long-again` | The long run, the memory and the frame rate, twice. Each also takes two pictures of the screen, which must differ |
 
+The runner judges a run from the whole device log, which TestMu gives after the session ends. The live
+log only tells it when to act, because TestMu keeps the 10,000 newest lines between two readings, and a
+phone with a broken part can write 5,000 lines a second. TestMu ignores a log filter in the session
+options. So a saved picture also ends a wait, and a phone that floods its log is read again at once. When
+a line on which the runner acts is lost all the same, the try does not count against the app.
+
 The picture from the phone's own Chrome comes first, from the same commit:
 
 ```sh

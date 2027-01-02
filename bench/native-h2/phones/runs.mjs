@@ -1,5 +1,9 @@
 // The app runs that give the evidence for the pass list. Each one opens a screen of the app,
 // reads the device log until the run ends, and returns what the phone gave. It judges nothing.
+//
+// The live log only tells the runner when to act. A phone can write more lines than the service
+// keeps, and then a line of the app is lost. So a saved picture also ends a wait, and the whole log
+// of the session, which comes after its end, replaces the live one before the run is judged.
 
 import {
 	CI_ACTIVITY,
@@ -7,7 +11,7 @@ import {
 	ciMarkersFromLog,
 	pullPaths,
 } from '../creek-frame/web/ci-shared.mjs';
-import { deathIn, failureIn } from '../runner/lib/app-log.mjs';
+import { deathIn, failureIn, processLogs } from '../runner/lib/app-log.mjs';
 import { sleep as realSleep } from '../runner/lib/util.mjs';
 import { kindOf, LIMITS } from './rules.mjs';
 
@@ -35,6 +39,10 @@ const WAIT_SECONDS = {
 const SCREENS_AT_MS = [130_000, 300_000];
 /** How often the log is read, in milliseconds. */
 const READ_EVERY_MS = 2000;
+/** How often the phone is asked for a picture whose line in the log did not come, in milliseconds. */
+const PULL_EVERY_MS = 10_000;
+/** The last bytes of every whole PNG file. */
+const PNG_END = Buffer.from('IEND\xaeB`\x82', 'latin1');
 /** The wait between two drags, for a phone that missed the first. */
 const DRAG_EVERY_MS = 8000;
 /** Where the drag starts and ends, as parts of the screen that no control covers. */
@@ -51,27 +59,59 @@ async function follow(phone, seconds, done, { sleep, now, step = async () => {} 
 		log += `${await phone.readLog()}\n`;
 		if (done(log) || FAILED.test(log) || deathIn(log) || now() > end) return log;
 		await step(log);
-		await sleep(READ_EVERY_MS);
+		await sleep(phone.logPause?.(READ_EVERY_MS) ?? READ_EVERY_MS);
 	}
 }
 
-async function picture(phone, clock) {
-	const capture = async (extras, done) => {
-		await phone.open(CI_ACTIVITY, extras);
-		return follow(
-			phone,
-			WAIT_SECONDS.picture,
-			(text) => failureIn(text) !== undefined || done(ciMarkersFromLog(text)),
-			clock,
-		);
+/**
+ * Follows the log until the app has saved a picture, and returns the log with the picture, or with
+ * null. The line in the log or the file itself says that the picture is there. The app deletes an
+ * older file when it starts, and a file that it still writes has no end yet.
+ */
+async function followPicture(phone, seconds, paths, { saved, done = saved }, clock) {
+	let bytes = null;
+	let asked = clock.now();
+	const step = async () => {
+		if (bytes || clock.now() - asked < PULL_EVERY_MS) return;
+		asked = clock.now();
+		const file = await phone.pull(paths).catch(() => null);
+		if (file?.subarray(-PNG_END.length).equals(PNG_END)) bytes = file;
 	};
-	const log = await capture([on('capture')], (marks) => marks.frameOk && marks.capture);
-	const bytes = ciMarkersFromLog(log).capture ? await phone.pull(CI_PULL_PATHS) : null;
-	const invalidLog = await capture(
-		[on('capture'), on('invalid_call')],
-		(marks) => marks.control && marks.controlOk,
+	// The app names the file after it has written it, so one more reading follows the copy.
+	const log = await follow(phone, seconds, (text) => done(text) || bytes !== null, {
+		...clock,
+		step,
+	});
+	return { log, pictureBytes: saved(log) ? await phone.pull(paths) : bytes };
+}
+
+async function picture(phone, clock) {
+	const failed = (text) => failureIn(text) !== undefined;
+	await phone.open(CI_ACTIVITY, [on('capture')]);
+	const first = await followPicture(
+		phone,
+		WAIT_SECONDS.picture,
+		CI_PULL_PATHS,
+		{
+			saved: (text) => Boolean(ciMarkersFromLog(text).capture),
+			done: (text) => {
+				const marks = ciMarkersFromLog(text);
+				return failed(text) || Boolean(marks.frameOk && marks.capture);
+			},
+		},
+		clock,
 	);
-	return { log, pictureBytes: bytes, invalidLog };
+	await phone.open(CI_ACTIVITY, [on('capture'), on('invalid_call')]);
+	const invalidLog = await follow(
+		phone,
+		WAIT_SECONDS.picture,
+		(text) => {
+			const marks = ciMarkersFromLog(text);
+			return failed(text) || Boolean(marks.control && marks.controlOk);
+		},
+		clock,
+	);
+	return { ...first, invalidLog };
 }
 
 async function scene(phone, clock) {
@@ -79,12 +119,10 @@ async function scene(phone, clock) {
 	const holds = [];
 	for (const hold of LIMITS.scene.holds) {
 		await phone.open(CREEK, [on('capture'), ['i', 'hold_seconds', String(hold)]]);
-		const log = await follow(phone, WAIT_SECONDS.scene, saved, clock);
-		holds.push({
-			log,
-			pictureBytes: saved(log) ? await phone.pull(pullPaths(SCENE_FILE)) : null,
-		});
-		if (!saved(log)) break;
+		holds.push(
+			await followPicture(phone, WAIT_SECONDS.scene, pullPaths(SCENE_FILE), { saved }, clock),
+		);
+		if (!holds.at(-1).pictureBytes) break;
 	}
 	return {
 		log: holds.map(({ log }) => log).join('\n'),
@@ -170,6 +208,32 @@ const STEPS = {
 
 /** The app file that a run needs: `picture`, `creek` or `sound`. */
 export const appOf = (run) => STEPS[kindOf(run)].app;
+
+/**
+ * The evidence of a run with the app's lines from the whole log, one process for each start of the
+ * app. A log that does not hold every start leaves the evidence as it was.
+ */
+export function withWholeLog(given, whole) {
+	const starts = given.holds?.length ?? (given.invalidLog === undefined ? 1 : 2);
+	const logs = processLogs(whole).slice(-starts);
+	if (logs.length < starts) return given;
+	if (given.holds)
+		return {
+			...given,
+			log: logs.join('\n'),
+			holds: given.holds.map((hold, i) => ({ ...hold, log: logs[i] })),
+		};
+	return { ...given, log: logs[0], ...(starts > 1 && { invalidLog: logs[1] }) };
+}
+
+/** The lines of a run on which the runner acts. */
+const ASKS = {
+	play: ['PROBE_STAGE finger-ready', 'PROBE_STAGE home-ready', 'PROBE_STAGE home-paused'],
+	long: ['NULL3D_CREEK_RUN_START'],
+};
+/** A line on which the runner had to act and that the live log lost, or undefined. */
+export const lostAsk = (run, live, whole) =>
+	ASKS[kindOf(run)]?.find((ask) => whole.includes(ask) && !live.includes(ask));
 
 /** Takes an open phone through one run and returns the evidence. */
 export function takeRun(run, phone, { sleep = realSleep, now = Date.now } = {}) {

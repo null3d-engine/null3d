@@ -23,8 +23,6 @@ const DRIVERS = {
 		automationName: 'UiAutomator2',
 		// Later major versions drop the log call that the runner uses.
 		appiumVersion: '2.12.1',
-		// Some phones write these lines without end, and the service then loses lines of the app.
-		logcatFilterSpecs: ['libnfc_nci:S', 'StNfcHal:S', 'CompatConfig:S', '*:V'],
 	},
 	ios: { automationName: 'XCUITest' },
 };

@@ -97,12 +97,19 @@ export function openSessions(client, { sleep = realSleep, log = console.log } = 
 	};
 }
 
+/**
+ * A reading with this many lines shows a phone that floods its log. The service keeps a fixed number
+ * of the newest lines between two readings, so such a phone must be read again at once.
+ */
+const FLOOD_LINES = 2000;
+const FLOOD_PAUSE_MS = 250;
 /** The live log of each system. */
 const LOGS = { android: 'logcat', ios: 'syslog' };
 
 /** What the runner does on an open phone, through one Appium session. Only the log works on iOS too. */
 export function appiumPhone(client, session, platform = 'android') {
 	const run = (script, options) => client.execute(session, script, [options]);
+	let flooded = false;
 	return {
 		/** What the phone says of itself: its maker, its model and its Android version. */
 		facts: () => run('mobile: deviceInfo', {}),
@@ -111,11 +118,15 @@ export function appiumPhone(client, session, platform = 'android') {
 		/** Opens a screen of the app with start options, after it stops the app. */
 		open: (component, extras) =>
 			run('mobile: startActivity', { component, stop: true, wait: true, extras }),
-		/** The lines that the device log gained since the last call. */
+		/** The lines that the device log gained since the last call, without those that the service lost. */
 		async readLog() {
 			const lines = await client.getLog(session, LOGS[platform]);
-			return typeof lines === 'string' ? lines : logText(lines);
+			const text = typeof lines === 'string' ? lines : logText(lines);
+			flooded = text.split('\n').length > FLOOD_LINES;
+			return text;
 		},
+		/** The wait before the next reading of the log: the wanted one, or a short one in a flood. */
+		logPause: (ms) => (flooded ? Math.min(ms, FLOOD_PAUSE_MS) : ms),
 		/** The bytes of the first of these files that the phone gives. */
 		async pull(paths) {
 			const refusals = [];

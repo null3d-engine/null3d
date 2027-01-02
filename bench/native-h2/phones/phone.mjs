@@ -44,7 +44,7 @@ import {
 	rulesHash,
 	wrongPhone,
 } from './rules.mjs';
-import { appOf, takeRun } from './runs.mjs';
+import { appOf, lostAsk, takeRun, withWholeLog } from './runs.mjs';
 
 const HERE = import.meta.dirname;
 const ROWS = resolve(HERE, 'results');
@@ -119,10 +119,13 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 	} catch (error) {
 		broke = service.redact(error.message);
 	}
-	const shown = [given.log, given.invalidLog].filter(Boolean).join('\n');
-	const ended = reachesEnd(run, shown);
+	const live = [given.log, given.invalidLog].filter(Boolean).join('\n');
+	const pictured = given.holds?.length > 0 && given.holds.every((hold) => hold.pictureBytes);
+	const ended = reachesEnd(run, live) || pictured;
 	const isWhole = ended ? (text) => reachesEnd(run, text) : hasAppLines;
 	const { log: whole, mark, notClosed } = await service.close(session, isWhole);
+	if (reachesEnd(run, whole)) given = withWholeLog(given, whole);
+	const lost = lostAsk(run, live, whole);
 	let lines;
 	try {
 		lines = judgeRun(run, evidenceOf(run, given), phone);
@@ -157,18 +160,20 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 				? 'not judged: the service gave no whole log, so a later crash would not show'
 				: "not judged: the service's log lacks the end of the run",
 		);
+	if (lost && !good) problems.push(`the live log of the service lost a line of the app: ${lost}`);
 	if (problems.length > 0)
 		for (const line of Object.values(lines)) {
 			line.passed = false;
 			line.text = [...problems, line.text].filter(Boolean).join('; ');
 		}
 	await mark(Object.values(lines).every((line) => line.passed));
-	// A try counts against the app unless the service gave no run, no log or another phone. A fault
-	// of the app can end a session too, so a log that shows one always counts.
+	// A try counts against the app unless the service gave no run, no log, another phone, or a live
+	// log without a line on which the runner acts. A fault of the app can end a session too, so a log
+	// that shows one always counts.
 	const excused =
 		!failureIn(given.log) &&
 		!late &&
-		(broke !== undefined || other.length > 0 || (!logged && good));
+		(broke !== undefined || other.length > 0 || (lost && !good) || (!logged && good));
 	const fault = excused ? problems.join('; ') : undefined;
 	return { given, whole, lines, facts, fault, notClosed };
 }

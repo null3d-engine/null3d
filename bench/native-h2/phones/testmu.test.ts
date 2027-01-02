@@ -12,7 +12,7 @@ import { OPEN_TRIES, openSessions, phoneService } from '../runner/lib/phone-serv
 import { readTestMuCredentials, testMuCapabilities, testMuPhone } from '../runner/lib/testmu.mjs';
 import { takePhone } from './phone.mjs';
 import { wrongPhone } from './rules.mjs';
-import { takeRun } from './runs.mjs';
+import { lostAsk, takeRun, withWholeLog } from './runs.mjs';
 import { zipOf } from './zip-of.ts';
 
 const ACCOUNT = { user: 'a-fake-user', key: 'a-fake-key' };
@@ -526,6 +526,130 @@ test('a crash before the first line of the app ends the wait at once', async () 
 	expect(deathIn(`${start} Process: com.other.app, PID: 4242`)).toBeUndefined();
 });
 
+describe('a phone that floods its log', () => {
+	/** What the service keeps between two readings, and what the phone writes in a second. */
+	const KEPT = 10_000;
+	const PER_SECOND = 5000;
+	const NOISE = '12-19 15:27:08.000   911  2734 E StNfcHal: NFC-NCI HAL: Timeout';
+	const PNG = Buffer.from('a picture IEND\xaeB`\x82', 'latin1');
+	const SAVED = 'NULL3D_CREEK_CAPTURE_PICTURE: {}';
+
+	/**
+	 * A phone whose broken part fills the log, where each start of the app says after some seconds
+	 * that it saved its picture. `readMs` is the time that one reading of the log takes.
+	 */
+	function floodedPhone({ savedAt = 20, readMs = 500, half = false } = {}) {
+		let now = 0;
+		let seen = 0;
+		const starts: { at: number; pid: number }[] = [];
+		const whole: string[] = [];
+		const lines = () =>
+			starts.map(({ at, pid }) => ({ at: at + savedAt * 1000, line: logLine(SAVED, pid) }));
+		const picture = () => {
+			const ready = now >= (starts.at(-1)?.at ?? 0) + savedAt * 1000;
+			if (!ready) return { status: 404, body: { value: { error: 'x', message: 'no file' } } };
+			return value((half ? PNG.subarray(0, 5) : PNG).toString('base64'));
+		};
+		const { service } = fakeService({
+			[`POST /session/${ID}/appium/device/pull_file`]: picture,
+			[`POST /session/${ID}/log`]: () => {
+				now += readMs;
+				const from = Math.max(seen, now - (KEPT / PER_SECOND) * 1000);
+				const noise = Math.round(((now - from) / 1000) * PER_SECOND);
+				const own = lines().filter(({ at }) => at > from && at <= now);
+				seen = now;
+				return value(
+					[...Array<string>(noise).fill(NOISE), ...own.map(({ line }) => line)].map((message) => ({
+						message,
+					})),
+				);
+			},
+			[`POST /session/${ID}/execute/sync`]: ({ body }) => {
+				const { script } = body as { script: string };
+				if (script === 'mobile: pullFile') return picture();
+				if (script === 'mobile: startActivity') {
+					starts.push({ at: now, pid: 5000 + starts.length });
+					whole.push(NOISE, logLine('NULL3D_CREEK_START', 4999 + starts.length));
+					whole.push(logLine(SAVED, 4999 + starts.length));
+				}
+				return value(null);
+			},
+		});
+		const clock = {
+			now: () => now,
+			sleep: async (ms: number) => {
+				now += ms;
+			},
+		};
+		return { service, clock, whole };
+	}
+	interface Given {
+		log: string;
+		holds: { log: string; pictureBytes: Buffer | null }[];
+	}
+
+	test('is read without a pause, so that no line of the app is lost', async () => {
+		const { service, clock } = floodedPhone({ readMs: 1500 });
+		const session = await service.open('lt://APP1', PHONE, NAMES);
+		const given = (await takeRun('scene', session, clock)) as Given;
+		expect(given.holds.map((hold) => hold.log.includes(SAVED))).toEqual([true, true, true]);
+	});
+	test('gives its pictures without their lines, and the whole log then gives the lines', async () => {
+		const { service, clock, whole } = floodedPhone({ savedAt: 21 });
+		const session = await service.open('lt://APP1', PHONE, NAMES);
+		const silent = { ...session, readLog: async () => '', logPause: undefined };
+		const given = (await takeRun('scene', silent, clock)) as Given;
+		expect(given.holds.map((hold) => hold.pictureBytes?.equals(PNG))).toEqual([true, true, true]);
+		expect(given.log).not.toContain(SAVED);
+		const full = withWholeLog(given, whole.join('\n')) as Given;
+		expect(full.holds.map((hold) => hold.log.split(SAVED).length - 1)).toEqual([1, 1, 1]);
+		expect(full.holds[2]?.log).toContain(' 5002 ');
+		expect(full.log).not.toContain('StNfcHal');
+	});
+	test('gives no picture that the app still writes', async () => {
+		const { service, clock } = floodedPhone({ half: true });
+		const session = await service.open('lt://APP1', PHONE, NAMES);
+		const silent = { ...session, readLog: async () => '', logPause: undefined };
+		const given = (await takeRun('scene', silent, clock)) as Given;
+		expect(given.holds.map((hold) => hold.pictureBytes)).toEqual([null]);
+	});
+	test('a whole log without every start of the app changes nothing', () => {
+		const given = { log: 'live', invalidLog: 'live too' };
+		expect(withWholeLog(given, logLine('one start'))).toBe(given);
+	});
+	test('a lost line on which the runner acts is no fault of the app', async () => {
+		const ready = logLine('NULL3D_CREEK_PROBE_STAGE home-ready');
+		expect(lostAsk('play', '', ready)).toContain('home-ready');
+		expect(lostAsk('play', ready, ready)).toBeUndefined();
+		expect(lostAsk('scene', '', ready)).toBeUndefined();
+		const { service } = fakeService({
+			[`GET /sessions/${ID}/log/devicelogzip`]: () => ({
+				body: zipOf(`${ready}\n${logLine('NULL3D_CREEK_INTERACTION_FAIL {}')}`),
+			}),
+		});
+		const app = { ...APP, record: { ...APP.record, commit: 'c' } };
+		let now = 0;
+		const row = await takePhone({
+			service,
+			phone: { ...PHONE, brand: 'Motorola', gpu: 'PowerVR BXM-8-256' },
+			apps: { creek: app },
+			runs: ['play'],
+			row: {},
+			rules: 'r',
+			evidenceOf: (_run: string, given: unknown) => given,
+			log: () => {},
+			clock: {
+				now: () => now,
+				sleep: async (ms: number) => {
+					now += ms;
+				},
+			},
+		});
+		expect(row.runs.play.lines.touch.passed).toBe(false);
+		expect(JSON.stringify(row.runs.play)).toContain('the live log of the service lost a line');
+	});
+});
+
 test('the GPU that the phone names must fit the table and the engine in each run', () => {
 	const phone = { ...PHONE, brand: 'Motorola', gpu: 'PowerVR BXM-8-256' };
 	const facts = (renderer: string) => ({ ...DEVICE, gpu: { renderer } });
@@ -599,14 +723,7 @@ test('an iPhone gets the iOS driver and Safari, and the app starts with its argu
 		autoLaunch: true,
 		...launch,
 	});
-	expect(app['LT:Options']).not.toHaveProperty('logcatFilterSpecs');
 	expect(testMuCapabilities(phone, undefined, NAMES)).toMatchObject({ browserName: 'safari' });
-});
-
-test('the phone log leaves out the lines that some phones write without end', () => {
-	const specs = testMuCapabilities(PHONE, 'lt://APP1', NAMES)['LT:Options'].logcatFilterSpecs;
-	expect(specs).toContain('StNfcHal:S');
-	expect(specs.at(-1)).toBe('*:V');
 });
 
 test('a phone name loses only the makers that the service leaves out', () => {
