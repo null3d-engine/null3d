@@ -54,9 +54,15 @@ describe('the lowest quality tier of the Island', () => {
 			physicalSky: true,
 			farCascadeInterval: 2,
 			maxAnisotropy: 16,
+			lodShadowThreshold: 2,
 			landShadowSteps: 24,
 		});
-		expect(ISLAND_OWN).toEqual({ physicalSky: true, farCascadeInterval: 2, maxAnisotropy: 16 });
+		expect(ISLAND_OWN).toEqual({
+			physicalSky: true,
+			farCascadeInterval: 2,
+			maxAnisotropy: 16,
+			lodShadowThreshold: 2,
+		});
 	});
 
 	it('gives back the current preset’s far sun shadow steps in every order', () => {

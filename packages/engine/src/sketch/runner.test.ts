@@ -3246,9 +3246,13 @@ describe('SketchRunner', () => {
 	});
 
 	it("applies the lowest tier's cuts on entry, and gives the settings back on its exit", async () => {
-		const { runner, context } = await start(() => ({}), undefined, {
+		const { runner, context, calls } = await start(() => ({}), undefined, {
 			quality: { ...MEDIUM, settings: { ...MEDIUM.settings, depthPrepass: true } },
 		});
+		const levels = () => {
+			const call = calls.findLast((entry) => entry[0] === 'setLevelQuality');
+			return call?.slice(-4);
+		};
 		const governor = governorOf(runner);
 		governor.enterLowest(0);
 		runner.step(0);
@@ -3257,14 +3261,28 @@ describe('SketchRunner', () => {
 		expect(context.quality.settings.castShadows).toBe(true);
 		expect(context.quality.settings.bloom).toBe(false);
 		expect(context.quality.settings.minRenderScale).toBe(LOWEST_TIER_SCALE);
+		expect(context.quality.settings.lodThreshold).toBe(16);
+		expect(context.quality.settings.cardThinning).toBe(64);
+		expect(context.quality.settings.lodShadowThreshold).toBe(16);
 		expect(context.quality.settings.depthPrepass).toBe(false);
+		// The core gets the tier's thresholds, and its leaf cards thin at their product.
+		expect(levels()).toEqual([16, 16, 1024, MEDIUM.settings.cardPixelRatio]);
 		governor.exitLowest(0);
 		runner.step(0);
 		expect(context.quality.governor.lowest).toBe(false);
 		expect(context.quality.settings.castShadows).toBe(MEDIUM.settings.castShadows);
 		expect(context.quality.settings.bloom).toBe(MEDIUM.settings.bloom);
 		expect(context.quality.settings.minRenderScale).toBe(MEDIUM.settings.minRenderScale);
+		expect(context.quality.settings.lodThreshold).toBe(MEDIUM.settings.lodThreshold);
+		expect(context.quality.settings.cardThinning).toBe(MEDIUM.settings.cardThinning);
+		expect(context.quality.settings.lodShadowThreshold).toBe(MEDIUM.settings.lodShadowThreshold);
 		expect(context.quality.settings.depthPrepass).toBe(true);
+		expect(levels()).toEqual([
+			MEDIUM.settings.lodThreshold,
+			MEDIUM.settings.lodShadowThreshold,
+			MEDIUM.settings.cardThinning * MEDIUM.settings.lodThreshold,
+			MEDIUM.settings.cardPixelRatio,
+		]);
 	});
 
 	it('gives back what the sketch chose in the lowest tier, where the cuts won meanwhile', async () => {

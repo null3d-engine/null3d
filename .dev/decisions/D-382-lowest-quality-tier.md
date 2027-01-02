@@ -110,8 +110,10 @@ in the code.
    on the S8, in the tier's state, and ranked below by gain. A cut is kept only when its gain is
    above the run's noise, and its look loss is acceptable to the owner. The owner kept the
    reflection share and the leaves beyond 60 m, and the code has the first. The plants, the cloud
-   sea, the creek, the particles, the falls and the fog are not cut. The next lever would be a
-   coarser planting level, and it waits for the owner.
+   sea, the creek, the particles, the falls and the fog are not cut. The owner ruled that the lowest tier draws coarser detail, the render-scale floor stays and High, Medium
+   and Low keep their look: the tier's coarser mesh levels, leaf cards and shadow casters, and the
+   showcases' coarser planting and own detail, are in [D-590](D-590-tablet-showcases-lighten-in-the-tier.md)
+   decision 8. That replaces the sentence that reserved a coarser planting level to the owner.
 6. **No other preset's look changes.** The settings' four preset rows reproduce the current behavior
    exactly. The tier's values live in the tier code. The docs state the tier and its cuts. The preset
    table shows only the values the other presets keep.

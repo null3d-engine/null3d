@@ -95,6 +95,26 @@ export function creekTierCuts(tier: boolean, open = 1): CreekTierCuts {
 }
 
 /**
+ * The detail that the Creek builds its ground, walls, water and rocks at when a page starts in the
+ * lowest quality tier: the land's quads, which also set the cliff walls' columns, the creek
+ * sheet's columns, and the rock subdivisions, each at most the preset's own. The tier keeps its
+ * textures' sizes. The four presets build the fuller detail (D-590).
+ */
+export const TIER_DETAIL = { land: 96, water: 96, rock: 1 } as const;
+
+/** The share of its ground cover that the lowest quality tier stands: a coarser planting level. */
+export const TIER_PLANTING = 0.5;
+
+/**
+ * The ground cover that the lowest quality tier stands: every other plant of the list, in the same
+ * order, so the garden keeps its shape while its ground cover is half as thick. Above the tier the
+ * whole list stands.
+ */
+export function tierPlants<T>(spots: readonly T[], lowest: boolean): readonly T[] {
+	return lowest ? spots.filter((_, k) => k % 2 === 0) : spots;
+}
+
+/**
  * The depth prepass that the Creek sets, from the `?prepass` switch: `true` or `false` for the
  * switch's choice, or null in the tier for the engine's own tier choice (on for a tablet with 4 GB
  * that starts in the tier on WebGPU, and off on WebGL2). Above the tier, the switch's choice or the

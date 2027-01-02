@@ -60,21 +60,25 @@ export const SHORE = {
 
 /**
  * Makes the sea, and returns the call that keeps its surface, its surf and its wash up to date.
+ * `coarser`, for a page that starts in the lowest quality tier, halves the surface's segments
+ * (D-590).
  */
 export function createSea(
 	ctx: SketchContext,
 	camera: PerspectiveCamera,
 	withState = true,
 	withShore = true,
+	coarser = false,
 ): { update(): void; state?: WaterState } {
 	const detail = OCEAN_DETAIL[ctx.quality.preset];
+	const segments = coarser ? Math.max(32, Math.round(detail.segments / 2)) : detail.segments;
 	const ocean = createOcean(ctx, {
 		camera,
 		level: SEA_LEVEL,
 		bands: BAY_BANDS,
 		reach: detail.reach,
 		horizon: SEA_REACH,
-		segments: detail.segments,
+		segments,
 		foam: 0.3,
 		// The water fades over the last couple of meters of depth, so its edge lies against the bed.
 		softness: 2.5,

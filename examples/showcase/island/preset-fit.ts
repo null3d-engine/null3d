@@ -78,15 +78,29 @@ export function heaviestPreset(quality: {
 	return PRESETS[Math.max(tried, PRESETS.indexOf(quality.preset))] as QualityPreset;
 }
 
-/** Makes the fit of one island's plants. */
-export function createPresetFit(ctx: SketchContext): PresetFit {
+/**
+ * Makes the fit of one island's plants. With `tierShare`, the lowest quality tier stands that share
+ * of the plants its preset stands: the tier draws a coarser planting level (D-590). The share
+ * moves with the tier: a tier that enters during play lowers the rows, and its end gives them back.
+ */
+export function createPresetFit(
+	ctx: SketchContext,
+	options: { readonly tierShare?: number } = {},
+): PresetFit {
 	const { quality } = ctx;
 	const holds = heaviestPreset(quality);
 	const presets: (() => void)[] = [];
 	const heights: ((zoom: number) => void)[] = [];
 	const built = viewRows(ctx);
 	let preset = quality.preset;
+	let lowest = quality.governor?.lowest === true;
 	let zoom = 1;
+	/** The share at a preset, as the tier's coarser planting level asks for it. */
+	const atShare = (share: PerPreset): PerPreset => {
+		const tierShare = options.tierShare;
+		if (tierShare === undefined) return share;
+		return (at) => share(at) * (quality.governor?.lowest === true ? tierShare : 1);
+	};
 	const each = (value: PerPreset, apply: (value: number) => void) => {
 		let held = value(quality.preset);
 		apply(held);
@@ -101,8 +115,10 @@ export function createPresetFit(ctx: SketchContext): PresetFit {
 		const now = viewRows(ctx) / built;
 		const moved = now >= zoom * REFIT_STEP || now <= zoom / REFIT_STEP;
 		const changed = quality.preset !== preset;
-		if (changed) {
+		const tiered = quality.governor?.lowest === true;
+		if (changed || tiered !== lowest) {
 			preset = quality.preset;
+			lowest = tiered;
 			for (const apply of presets) apply();
 		}
 		// A page out of sight may report no height.
@@ -116,11 +132,11 @@ export function createPresetFit(ctx: SketchContext): PresetFit {
 	return {
 		holds,
 		thin: (spots, share) =>
-			standing(spots, share(holds)).map((spot) => ({ ...spot, from: standsFrom(spot) })),
+			standing(spots, atShare(share)(holds)).map((spot) => ({ ...spot, from: standsFrom(spot) })),
 		each,
 		rows: (batch, stands, share) =>
 			each(
-				(at) => rowsAt(stands, share(at)),
+				(at) => rowsAt(stands, atShare(share)(at)),
 				(rows) => batch.setActiveCount(rows),
 			),
 		reach: (batch, reach) => each(reach, (far) => batch.setDrawRange(0, far)),

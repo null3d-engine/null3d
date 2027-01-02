@@ -720,7 +720,8 @@ export default defineSketch(
 			maxAnisotropy: ISLAND_OWN.maxAnisotropy,
 			// The sun's disk blurs a shadow's edge over more than a texel or two of its map, so a caster may
 			// change by that much unseen. The town's shutters and tiles then cast from their plain levels.
-			lodShadowThreshold: 2,
+			// A start in the lowest tier keeps the engine's tier cut, which the exit gives this value back over.
+			...(!tier && { lodShadowThreshold: ISLAND_OWN.lodShadowThreshold }),
 			// The far shadow maps draw in every other frame, which saves many triangles. A far moving shadow
 			// then lags behind its caster by up to a frame, and more shows on a slow device. The nearest map
 			// draws in each frame.
@@ -893,7 +894,7 @@ export default defineSketch(
 		// The sea add-on starts without it in the lowest tier and makes it when the tier ends.
 		const sea = OMITTED.has('sea')
 			? undefined
-			: createSea(ctx, camera, params.get('harbour-state') !== 'off', PARTS.shore);
+			: createSea(ctx, camera, params.get('harbour-state') !== 'off', PARTS.shore, tier);
 		const boatMoorings = harbourBoatMoorings(mooringSpots());
 		const boatPush = {
 			x: 0,

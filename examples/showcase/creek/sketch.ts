@@ -82,7 +82,7 @@ import {
 } from './lights';
 import { createLips, waterLip } from './lip';
 import { createCreekStage, STAGE, shaftsOf } from './look';
-import { creekPrepass, creekTierCuts, partsOf, SUN_DISC, VIGNETTE } from './parts';
+import { creekPrepass, creekTierCuts, partsOf, SUN_DISC, TIER_DETAIL, VIGNETTE } from './parts';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
 import { creekSheet } from './river';
@@ -507,7 +507,17 @@ export default defineSketch(async (ctx) => {
 			minRenderScale: 1,
 			maxRenderScale: 1,
 		});
-	const detail = DETAIL[quality.preset];
+	const presetDetail = DETAIL[quality.preset];
+	// A page that starts in the lowest quality tier builds its ground, walls, water and rocks at the
+	// tier's coarser detail, never finer than its preset's own (D-590).
+	const detail = tier
+		? {
+				...presetDetail,
+				land: Math.min(presetDetail.land, TIER_DETAIL.land),
+				water: Math.min(presetDetail.water, TIER_DETAIL.water),
+				rock: Math.min(presetDetail.rock, TIER_DETAIL.rock),
+			}
+		: presetDetail;
 	// The lowest quality tier's bloom cut and the quality settings' shadow choice reach the scene
 	// through the settings while the page plays, so the scene starts them as the settings say.
 	const tierCastShadows = quality.settings.castShadows;

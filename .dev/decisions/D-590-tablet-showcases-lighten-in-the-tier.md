@@ -18,10 +18,8 @@ and Island pages still missed their floors (Creek 4.20 and 4.50, Island 2.31 and
 Island on WebGPU drew slower without its depth prepass (2.74 at `207ab4f6d2`), so the Island keeps
 its prepass. The Creek too keeps the engine's tier prepass choice after the diagnostic pages below
 showed it pays there (7.98 frames a second with the prepass at the candidate detail values, against
-7.09 without it). Three candidate cuts were tried and are reverted and not built; the owner decides whether to
-take any of them:
-coarser tier detail (D-382 decision 5 reserves a coarser planting level to the owner, and D-550
-rejected coarser detail), the Island's clear tier sky and the thinner tier grass. With them at
+7.09 without it). Three candidate cuts were tried and reverted: coarser tier detail, the Island's
+clear tier sky and the thinner tier grass. With them at
 `f39465275f` the plan run drew the Creek at 6.37 frames a second on WebGPU and 5.25 on WebGL2, and
 the Island at 3.36 and 2.63; the floors are still missed. The diagnostic numbers are kept under
 decision 8 as the evidence for the owner's decision. The plan run at `f7d17067ca` (run
@@ -30,6 +28,15 @@ engine's prepass choice, had every page settle with no GPU loss and within its m
 Creek held 133.5 and 142.5 MiB, the Island 354.9 and 388.5 MiB, and Skyway passed. Only the rates
 still missed their floors: the Creek drew 5.89 frames a second on WebGPU and 3.70 on WebGL2, the
 Island 2.80 and 2.63.
+
+The owner ruled that the lowest tier draws coarser detail, and refused a lower
+render-scale floor; High, Medium and Low keep their look. The build under decision 8 restores the
+engine's tier detail settings at their deepest values (`lodThreshold` 16, `cardThinning` 64,
+`lodShadowThreshold` 16) and carries the casts each showcase builds: the Creek a coarser land,
+cliff wall, creek sheet and rock mesh and half its ground cover at a tier start, the Island half
+its planting, a card hand-over twice as near and half its sea segments at a tier start. The Island's
+own shadow caster detail moved into its own settings so the tier's cut reaches it. The clear tier
+sky and the thinner tier grass are not built. The tablet figures of this build are owed.
 
 Summary: after the first AAA look and the second pass, the Adreno 619 refused the water add-on's
 WebGPU pipeline with E1307 on the Creek and the Island alike, and both scenes drew far under their
@@ -341,13 +348,17 @@ unchanged.
    water and sea surfaces and their state grids, the shared stage's fog, shafts, aerial
    perspective, the sun's angular size, the cloud shade, the probe grid (the grid is cleared on
    entry and shown at once on exit), the Creek's litter decals, the Island's far sun shadow steps
-   and anisotropic filtering and the engine's own tier settings. The cuts set only when the page starts in the tier are: the Island's terrain wet
+   and anisotropic filtering, the engine's own tier settings (its detail settings among them) and
+   the Island's tier planting share, which lowers the plant batches' rows during play. The cuts set
+   only when the page starts in the tier are: the Island's terrain wet
    band and far height map; the plain ground, rock, town, cliff, lawn, object and coast-stone
    materials that choose their shader when the meshes are made, with the town scans and ground
    picture not loaded, the coast stones' mask dropped and the cut-out leaf cards left out; the
    Creek's scans and ground picture not loaded and its plain lanterns; the plants' plain sway
-   materials; the Island's omitted people and vehicles and its pools that keep their flat quads. A runtime tier entry
-   keeps the fuller materials and traffic; a tier start keeps them off after the tier ends, and its
+   materials; the Island's omitted people and vehicles and its pools that keep their flat quads;
+   the Creek's coarser land, cliff wall, creek sheet and rock mesh and its halved ground cover; the
+   Island's tree card hand-over at twice the pixel size and its sea's halved segments. A runtime tier entry
+   keeps the fuller materials, traffic and meshes; a tier start keeps them off after the tier ends, and its
    probe grid is made when the tier ends, with the bake file loaded then. The Island writes the
    tier's four live settings (analytic sky, far cascade interval 8, anisotropic filtering 2, far
    sun shadow steps 0) and gives back its own sky, cadence and anisotropy (true, 2 and 16) and the
@@ -384,7 +395,33 @@ unchanged.
    settled play. The page reports the settle time and the last growth mark, and its drawing
    buffer's pixels. The plan's 20-second settle, 10-second measure, limits and figures are
    unchanged.
-8. **Coarser tier detail, the clear tier sky and the thinner tier grass: tried and reverted, waiting for the owner's ruling.** The tier briefly raised `lodThreshold` to 4, `cardThinning` to 24 and `lodShadowThreshold` to 2, and later to 16, 64 and 8, so meshes took coarser levels nearer the camera, leaf cards thinned at a smaller angle and shadow casters drew coarser. On a still Creek view Low's own values (2, 12, 1) drew 2.34M triangles, the first values 2.05M and the deeper ones 1.10M. The tablet runs did not pass the floors with them: at `207ab4f6d2` the Creek drew 3.77 fps WebGPU and 4.57 WebGL2, and at `f39465275f` with the deeper values the Creek drew 6.37 fps WebGPU and 5.25 WebGL2 and the Island 3.36 and 2.63. Three Creek WebGPU diagnostic pages at `94507f0285` with the deeper values drew 7.09 fps without the grass and the prepass, 10.33 without the grass and with the prepass, and 7.98 with both; the whole page at `f39465275f` drew 6.37. The Island's clear tier sky (the stage eased the sky's cloud cover to none in the tier) and the grass add-on's six tenths share in the tier were tried on this computer only (later passes 6.3 ms against 7.8 to 8.3 ms; the Creek's grass about a quarter of its frame). D-382 decision 5 reserves a coarser planting level to the owner and D-550 rejected coarser detail; the clear sky and thinner grass are visible look changes too. All three are reverted in the branch and none ships without the owner's ruling; the figures above are the measurement for that decision.
+8. **Coarser detail in the lowest tier, by the owner's ruling.** The owner chose
+   coarser detail in the lowest tier and refused a lower render-scale floor; High, Medium and Low
+   keep their look. The engine's tier cut now sets `lodThreshold` 16, `cardThinning` 64 and
+   `lodShadowThreshold` 16 (`LOWEST_TIER_DETAIL`, spread by `lowestTierCuts` and given back by
+   `tierRestoreSettings`): meshes with levels take their coarsest levels nearer the camera and draw
+   nothing where their bounds cover fewer pixels than the threshold, leaf cards thin at their
+   product, and shadow casters draw coarser. The Island's own `lodShadowThreshold` of 2 moved into
+   its own settings (`ISLAND_OWN`), so the tier's cut reaches the Island at a tier start and the
+   exit writes the sketch's own value back. On top of the engine's cut each showcase draws its own
+   detail coarser in the tier. The Creek builds its land and cliff-wall columns at 96 quads, its
+   creek sheet at 96 columns and its rocks at subdivision 1 at a tier start (Low's 160, 160 and 2)
+   and stands half its ground cover (`TIER_DETAIL`, `tierPlants`). The Island stands half its
+   planting at every share the preset fit drives (`TIER_PLANTING`: trees, shrubs, undergrowth,
+   turf, weeds, crops, flowers and vines), hands its trees over to their cards at twice the pixel
+   size at a tier start, and gives its sea half the surface segments at a tier start.
+   The earlier measurements that led to the ruling: on a still Creek view Low's own values (2, 12,
+   1) drew 2.34M triangles, the first candidate values (4, 24, 2) 2.05M and the deeper ones (16,
+   64, 8) 1.10M. The tablet runs did not pass the floors with the candidates: at `207ab4f6d2` the
+   Creek drew 3.77 fps WebGPU and 4.57 WebGL2, and at `f39465275f` with the deeper values (and the
+   clear tier sky then in) the Creek drew 6.37 fps WebGPU and 5.25 WebGL2 and the Island 3.36 and
+   2.63. Three Creek WebGPU diagnostic pages at `94507f0285` with the deeper values drew 7.09 fps
+   without the grass and the prepass, 10.33 without the grass and with the prepass, and 7.98 with
+   both. The Island's clear tier sky (the stage eased the sky's cloud cover to none in the tier)
+   and the grass add-on's six tenths share in the tier were tried on this computer only (later
+   passes 6.3 ms against 7.8 to 8.3 ms; the Creek's grass about a quarter of its frame). Those two
+   are not taken: they stay reverted. The tablet run of this build is owed; the figures above are
+   the measurements the ruling rests on.
 9. **A view that draws no scene takes no scene culling buffers.** The GPU-driven builder sized a
    view's compacted instance buffer and indirect draws from the scene layout for every view of the
    scene, the engine's full-screen passes' views included; on the Island each such buffer was
@@ -421,9 +458,12 @@ Rejected:
 - `tests/pages/demo-frames.ts` (the wait, the settle time and growth mark, the drawing buffer's
   pixels and the memory split), `tests/lib/plans.ts` and `tests/lib/device-checks.test.ts` (an
   unsettled page fails).
+- `packages/engine/src/quality/presets.ts` (`LOWEST_TIER_DETAIL`, in `lowestTierCuts` and
+  `tierRestoreSettings`) and `presets.test.ts`.
 - `examples/showcase/creek/` (`parts.ts`, `plants.ts`, `cover.ts`, `land.ts`, `surfaces.ts`,
   `sketch.ts`) and `examples/showcase/island/` (`parts.ts`, `land.ts`, `sea.ts`, `surfaces.ts`,
-  `cliffs.ts`, `lawn.ts`, `objects.ts`, `town.ts`, `sketch.ts`).
+  `cliffs.ts`, `lawn.ts`, `objects.ts`, `town.ts`, `sketch.ts`, and for the tier's coarser
+  planting and hand-over: `preset-fit.ts`, `trees.ts`).
 - `crates/null3d-render/src/gpu_driven/cull.rs` and `mod.rs` (a view that draws no scene takes no
   scene culling buffers), `crates/null3d-render/tests/gpu_driven.rs` (a new test that a full-screen
   view makes none and a second camera view does, and a view switched off keeps its buffers and
@@ -433,11 +473,14 @@ Rejected:
   grids keep stepping in the tier and owned sea grids stop their solver), `packages/grass/src/grass.test.ts`,
   `examples/lib/tier-wishes.test.ts`, `examples/lib/showcase-effects.test.ts`,
   `examples/lib/bounce-grid.test.ts`, `examples/lib/sway.test.ts`,
-  `examples/showcase/creek/tier.test.ts` and `plain.test.ts` (the Creek's plain tier loads no scans
+  `examples/showcase/creek/tier.test.ts` (the tier's cuts, its coarser detail values and the
+  halved ground cover) and `plain.test.ts` (the Creek's plain tier loads no scans
   or ground picture, and the lantern options), `examples/showcase/island/tier.test.ts` (the tier's
-  live values and the values it gives back) and `plain.test.ts` (the plain coast stone's options,
-  the omitted cut-out leaf parts and the town scans not loaded), `examples/lib/stage.test.ts` and
-  `tests/lib/device-checks.test.ts`. The sketches' handlers for the live cuts, the creation-time
+  live values, the sketch's own shadow caster detail and the values it gives back),
+  `preset-fit.test.ts` (the tier planting share, live and at a tier start) and `plain.test.ts` (the plain coast stone's options,
+  the omitted cut-out leaf parts and the town scans not loaded), `examples/lib/stage.test.ts`,
+  `packages/engine/src/sketch/runner.test.ts` (the tier's cuts enter and leave, and the core gets
+  its detail values) and `tests/lib/device-checks.test.ts`. The sketches' handlers for the live cuts, the creation-time
   cuts and the start ask are not covered by unit tests; the browser smoke and the device run cover
   them.
 - Docs: [Quality presets](../../docs/concepts/quality-presets.md), [Devices](../devices.md#the-small-tablet-plan),
@@ -445,10 +488,11 @@ Rejected:
 - The wasm size check after the merge of main `e2cc352657` passes with its raised budgets: the
   threaded WebGPU core is 582.7 KB Brotli of 584 KB, the threaded WebGL2 core 568.5 of 569, the
   single WebGPU core 582.1 of 584 and the single WebGL2 core 567.8 of 569.
-- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus. At `f7d17067ca` (run
-  20270101-201131) every page settled without a GPU loss and within its memory limit (Creek 133.5
-  and 142.5 MiB, Island 354.9 and 388.5 MiB) and Skyway passed; only the rates missed their
-  floors. The Creek drew 5.89 fps on WebGPU and 3.70 on WebGL2 against 8, and the Island 2.80 and
-  2.63 against 5. With the candidate look cuts the plan at `f39465275f` drew the Creek at 6.37 and
-  5.25 and the Island at 3.36 and 2.63, still short. Whether the owner takes any candidate cut, or
-  a cheaper shading path in the tier, is the next decision.
+- Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus, and a run of the coarser
+  detail build above. At `f7d17067ca` (run 20270101-201131), before the detail cuts, every page
+  settled without a GPU loss and within its memory limit (Creek 133.5 and 142.5 MiB, Island 354.9
+  and 388.5 MiB) and Skyway passed; only the rates missed their floors. The Creek drew 5.89 fps on
+  WebGPU and 3.70 on WebGL2 against 8, and the Island 2.80 and 2.63 against 5. With the candidate
+  detail cuts the plan at `f39465275f` drew the Creek at 6.37 and 5.25 and the Island at 3.36 and
+  2.63, still short. The owner's ruling is in decision 8 and the build is in the
+  tree; its tablet figures are owed.

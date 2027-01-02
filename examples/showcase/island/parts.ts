@@ -98,13 +98,25 @@ export type IslandTierSettings = {
 	readonly landShadowSteps: 0 | 16 | 20 | 24 | 32;
 };
 
-/** The Island's own look above the tier, which the tier replaces and gives back. */
-export const ISLAND_OWN: Readonly<
-	Pick<IslandTierSettings, 'physicalSky' | 'farCascadeInterval' | 'maxAnisotropy'>
-> = {
+/**
+ * The Island's own look above the tier, which the tier replaces and gives back: its physical sky,
+ * far shadow cadence, anisotropic filtering and shadow caster detail. The tier's own shadow caster
+ * detail is the engine's cut, so the sketch writes none in the tier and gives these values back
+ * when the tier ends.
+ */
+export interface IslandOwnSettings {
+	readonly physicalSky: boolean;
+	readonly farCascadeInterval: number;
+	readonly maxAnisotropy: number;
+	readonly lodShadowThreshold: number;
+}
+
+/** The Island's own look above the tier. */
+export const ISLAND_OWN: Readonly<IslandOwnSettings> = {
 	physicalSky: true,
 	farCascadeInterval: 2,
 	maxAnisotropy: 16,
+	lodShadowThreshold: 2,
 };
 
 /**
@@ -121,14 +133,14 @@ export function islandTierValues(cuts: IslandTierCuts): IslandTierSettings {
 }
 
 /**
- * The live settings that the Island gives back when the tier ends: its own sky, far shadow cadence
- * and anisotropic filtering, and the current preset's far sun shadow steps, which the preset owns
- * and the tier does not. A preset picked while the tier draws gives back its own steps; its sky,
- * cadence and anisotropy stay the sketch's own values above the tier.
+ * The live settings that the Island gives back when the tier ends: its own sky, far shadow cadence,
+ * anisotropic filtering and shadow caster detail, and the current preset's far sun shadow steps,
+ * which the preset owns and the tier does not. A preset picked while the tier draws gives back its
+ * own steps; its sky, cadence and anisotropy stay the sketch's own values above the tier.
  */
 export function islandOwnValues(
 	presetLandShadowSteps: IslandTierSettings['landShadowSteps'],
-): IslandTierSettings {
+): IslandTierSettings & IslandOwnSettings {
 	return { ...ISLAND_OWN, landShadowSteps: presetLandShadowSteps };
 }
 

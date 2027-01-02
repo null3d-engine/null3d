@@ -49,7 +49,7 @@ import {
 	shrub,
 } from './fronds';
 import { LEAF_LAYER } from './land';
-import { type CreekParts, partsOf as creekParts } from './parts';
+import { type CreekParts, partsOf as creekParts, tierPlants } from './parts';
 import { mossyRock, type Scans } from './surfaces';
 import {
 	LOW_FORMS,
@@ -566,8 +566,9 @@ export function createPlants(
 		'low-shrub': shrubMaterial,
 		'clipped-shrub': shrubMaterial,
 	};
-	const plants = parts.shrubs ? valley.plants : [];
-	const hangers = parts.shrubs ? valley.wall : [];
+	// The lowest quality tier stands half the ground cover: a coarser planting level (D-590).
+	const plants = parts.shrubs ? tierPlants(valley.plants, lowest) : [];
+	const hangers = parts.shrubs ? tierPlants(valley.wall, lowest) : [];
 	const growing: readonly Spot<LeafyKind | PlantKind>[] = [...plants, ...hangers];
 	const autumn = plants.filter(({ kind }) => kind === 'azalea' || kind === 'autumn-clump');
 	const colors = spreadColors(autumn);

@@ -1203,12 +1203,26 @@ export const LOWEST_TIER_SHADOWS = {
 } as const satisfies Partial<QualitySettings>;
 
 /**
+ * The lowest quality tier's detail settings: coarser mesh levels nearer the camera, leaf cards that
+ * thin at a smaller angle, and coarser shadow casters, so the tier draws fewer triangles, fewer
+ * leaves and fewer draws on the weak GPUs it exists for. The values apply while the tier draws, even
+ * over a value that a sketch set itself, and the tier's end gives the sketch's own values back.
+ * `cardThinning` counts times `lodThreshold`, so the tier thins a leaf card whose median stands
+ * under many times the size it thins at above the tier. D-590 records the owner's ruling and the tablet figures.
+ */
+export const LOWEST_TIER_DETAIL = {
+	lodThreshold: 16,
+	cardThinning: 64,
+	lodShadowThreshold: 16,
+} as const satisfies Partial<QualitySettings>;
+
+/**
  * The cuts that the lowest quality tier applies, on the GPU path `tier`: the render scale's floor
  * at the tier's, unless the settings' floor is lower, bloom off, the reflection passes' textures
- * at a quarter of the render size, a shorter shadow lookup with fewer draws of far cascades, and
- * WebGL2's depth prepass off. The sun's cast shadows stay on: switching them off and on with the
- * tier read as a flash in the picture (D-472). A sketch that reads the
- * settings sees the cuts while the tier applies (D-382).
+ * at a quarter of the render size, a shorter shadow lookup with fewer draws of far cascades, the
+ * coarser detail settings of `LOWEST_TIER_DETAIL`, and WebGL2's depth prepass off. The sun's cast
+ * shadows stay on: switching them off and on with the tier read as a flash in the picture (D-472).
+ * A sketch that reads the settings sees the cuts while the tier applies (D-382).
  */
 export function lowestTierCuts(
 	tier: Tier,
@@ -1219,6 +1233,7 @@ export function lowestTierCuts(
 		bloom: false,
 		reflectionScale: LOWEST_TIER_REFLECTION,
 		...LOWEST_TIER_SHADOWS,
+		...LOWEST_TIER_DETAIL,
 		...(tier === 'webgl2' ? { depthPrepass: false } : {}),
 	};
 }
@@ -1250,8 +1265,8 @@ export function lowestTierSettings(
 
 /**
  * The settings that the lowest quality tier replaces, for a frame loop to give back when it
- * leaves: the render scale's range, bloom, the reflection passes' share, the shadow settings and
- * the depth prepass.
+ * leaves: the render scale's range, bloom, the reflection passes' share, the shadow settings, the
+ * detail settings and the depth prepass.
  */
 export function tierRestoreSettings(settings: QualitySettings): Partial<QualitySettings> {
 	return {
@@ -1262,6 +1277,9 @@ export function tierRestoreSettings(settings: QualitySettings): Partial<QualityS
 		shadowFilter: settings.shadowFilter,
 		farCascadeInterval: settings.farCascadeInterval,
 		followMovingCasters: settings.followMovingCasters,
+		lodThreshold: settings.lodThreshold,
+		cardThinning: settings.cardThinning,
+		lodShadowThreshold: settings.lodShadowThreshold,
 		depthPrepass: settings.depthPrepass,
 	};
 }

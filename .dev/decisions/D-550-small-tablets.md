@@ -66,7 +66,7 @@ Rejected:
 
 - **One rate and one memory limit for all three.** The island holds four times Skyway's memory and plays at half its rate. A limit that the island passes would let Skyway double.
 - **A lower texture budget for small tablets.** No scene ran out of texture memory, and streaming coarser maps would blur every other scene on these tablets.
-- **Coarser levels of detail or fewer cards in the tier.** They gain nothing, as the data shows: the pixels cost the time.
+- **Coarser levels of detail or fewer cards in the tier.** They gained nothing on the older scenes, where the pixels cost the time. With the AAA look the triangles and leaf overdraw grew, and the owner ruled that the lowest tier draws coarser detail: [D-590](D-590-tablet-showcases-lighten-in-the-tier.md) decision 8 gives the build and the measured figures.
 - **The sun's shadows off in the tier.** D-472 rejects it for the flash that it draws.
 
 ## Consequences

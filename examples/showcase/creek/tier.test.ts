@@ -4,7 +4,14 @@
 // fog and lit shafts, the saved wishes and the water surface swap have their own tests. These
 // checks read the same cuts that the sketch applies.
 import { describe, expect, it } from 'bun:test';
-import { creekPrepass, creekTierCuts, SUN_DISC } from './parts';
+import {
+	creekPrepass,
+	creekTierCuts,
+	SUN_DISC,
+	TIER_DETAIL,
+	TIER_PLANTING,
+	tierPlants,
+} from './parts';
 
 describe('the lowest quality tier of the Creek', () => {
 	it('draws hard sun shadow edges, no far haze, no litter decals and no probe grid', () => {
@@ -27,6 +34,18 @@ describe('the lowest quality tier of the Creek', () => {
 		const hazy = SUN_DISC.hazy;
 		expect(creekTierCuts(false, 0).angularSize).toBeCloseTo(hazy, 10);
 		expect(creekTierCuts(true, 0).angularSize).toBe(0);
+	});
+
+	it('draws its ground, walls, water and rocks coarser, and stands half its ground cover', () => {
+		// Low builds at 160, 160 and 2: the tier's values are deeper and at most the preset's own.
+		expect(TIER_DETAIL.land).toBeLessThan(160);
+		expect(TIER_DETAIL.water).toBeLessThan(160);
+		expect(TIER_DETAIL.rock).toBeLessThan(2);
+		expect(Math.min(320, TIER_DETAIL.land)).toBe(TIER_DETAIL.land);
+		const spots = ['a', 'b', 'c', 'd', 'e'];
+		expect(tierPlants(spots, true)).toEqual(['a', 'c', 'e']);
+		expect(tierPlants(spots, false)).toBe(spots);
+		expect(TIER_PLANTING).toBeLessThan(1);
 	});
 
 	it('leaves the tier’s prepass to the engine unless the address fixes it', () => {
