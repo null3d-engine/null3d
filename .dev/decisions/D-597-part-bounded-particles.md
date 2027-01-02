@@ -2,7 +2,7 @@
 
 Status: decided and built. The three `chrome-real-gpu` `demo-particles` pictures and the docs
 picture `api/particles/campfire` are redrawn; the three `chromium-swiftshader` pictures are owed to
-the next drawn run. The owner's ruling on the look pairs awaits the owner's look. Task: #977.
+the next drawn run. The owner approved the look pairs. Task: #977.
 
 Summary: The particles campfire demo holds 60 fps at its default Low preset on a Mac's GPU by
 scattering the distant wood, ferns and rocks more thinly, taking coarser foliage levels with
@@ -27,6 +27,8 @@ fireflies, embers and fallen leaves that it teaches?
   preset and at High, since the cut applies at every preset. The pictures sit in the coordinator's
   pairs folder outside the repository: `particles-low-before.png`, `particles-low-after.png`,
   `particles-high-before.png` and `particles-high-after.png`.
+- On 2027-01-02 the owner looked at those full-size pairs and said "Same goes for particles",
+  approving the thinner wood and the dropped bloom halo. <!-- outside date -->
 - Local exposure and the vignette stay in the finishing chain.
 
 ## Data
@@ -80,8 +82,7 @@ with a mean difference of 27.0, 20.5 and 16.6 levels.
 The autumn wood and the ferns are visibly thinner, and the orange bloom halo round the fire and its
 green fireflies is gone: the flames read crisper and the frame flatter. The campfire, the logs and
 the ground light stay. Full-size Low and High before and after pictures are kept in the
-coordinator's pairs folder outside the repository, sent to the owner. The owner's ruling on them
-awaits the owner's look.
+coordinator's pairs folder outside the repository. The owner approved them.
 
 ## Decision
 

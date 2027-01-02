@@ -4,8 +4,8 @@ Status: decided and built. The demo's three `chrome-real-gpu` pictures and the t
 pictures are redrawn. The first cut's five `chromium-swiftshader` pictures, the demo's three and the
 preset-mode test's WebGPU and WebGL2 pictures, were accepted from CI; the crown change came after
 that acceptance, so those five pictures are stale and owed to the next drawn run. The preset-mode
-compatibility variant shares the demo's compatibility picture. The new crowns await the owner's
-second look. Task: #977.
+compatibility variant shares the demo's compatibility picture. The owner approved the airier
+crowns and the thinner grass from the updated pair. Task: #977.
 
 Summary: The plants in wind demo reaches 60 fps at its default Low preset on a Mac's GPU by drawing
 fewer, simpler grass blades, a thinner ring of hill trees and undergrowth, and finer foliage levels
@@ -26,10 +26,14 @@ still shows the grove's structure?
   helpers are not building.
 - The demo keeps what it teaches: trees of the kinds and places, the undergrowth, the clover-like
   meadow grass and the single wind field that bends them all, with the plant materials unchanged.
-- The look is judged by the owner: the before and after pictures sat in the coordinator's pairs
+- The look is judged by the owner: the before and after pictures sit in the coordinator's pairs
   folder outside the repository. On 2027-01-02 the owner said the after images look great, except
   that the tree on the left looked too plain and solid; its legibility of structure matters more
   than a solid canopy. <!-- outside date -->
+- On 2027-01-02 the owner looked at the updated full-size pairs `plants-wind-low-before.png`,
+  `plants-wind-low-after.png`, `plants-wind-high-before.png` and `plants-wind-high-after.png` and
+  said "Plants in the wind after pictures look fine". The airier crowns and the thinner grass are
+  approved. <!-- outside date -->
 
 ## Data
 
@@ -76,13 +80,12 @@ and 57.2 fps at GPU median 13.2-16.1 ms, over the frame's budget. With the first
 ## Look
 
 The owner approved the direction of the look and rejected only the solid, plain crown of the left
-tree in the first cut; the finer foliage levels here answer that, and the new after pictures wait
-for the owner's second look. The grass is thinner, with bare moss patches, and the finishing chain
-is flatter because bloom, ambient occlusion and sharpening are gone; the airy branches and gaps of
-the before crowns returned when the foliage levels went back toward the preset's own. Full-size Low
-and High before and after pictures are kept in the coordinator's pairs folder outside the
-repository and were sent to the owner for the second look; the before pictures are the pre-change
-build and the after pictures this cut.
+tree in the first cut; the finer foliage levels here answer that, and the owner approved the new
+after pictures. The grass is thinner, with bare moss patches, and the finishing chain is flatter
+because bloom, ambient occlusion and sharpening are gone; the airy branches and gaps of the before
+crowns returned when the foliage levels went back toward the preset's own. Full-size Low and High
+before and after pictures are kept in the coordinator's pairs folder outside the repository; the
+before pictures are the pre-change build and the after pictures this cut.
 
 ## Decision
 
