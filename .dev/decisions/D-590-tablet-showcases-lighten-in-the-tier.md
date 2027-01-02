@@ -35,7 +35,7 @@ engine's tier detail settings at their deepest values (`lodThreshold` 16, `cardT
 `lodShadowThreshold` 16) and carries the casts each showcase builds: at a tier start the Creek
 builds a coarser land, cliff wall, creek sheet, lip ledges and rock mesh and stands half its ground
 cover, and the Island hands its trees over to their cards twice as near and halves its sea segments;
-the Island also stands half its planting, which follows the tier as it enters and leaves. The
+the Island also stands a quarter of its planting, which follows the tier as it enters and leaves. The
 Island's own shadow caster detail moved into its own settings so the tier's cut reaches it. The
 clear tier sky and the thinner tier grass are not built.
 
@@ -563,7 +563,8 @@ unchanged.
     The held pairs measure each look change's pixels on the square's overhead view: the planting
     thin moves 33.2% of pixels by more than 2 levels (3.7% by more than 8), the props and objects
     0.21% (0.13%), the coarser ground 20.5% (5.9%), the local exposure 9.9% (0.14%), and all four
-    together 38.2% (9.5%). The plan run of this build is owed.
+    together 38.2% (9.5%). The tier's unit tests assert the constants and the terrain material's
+    options; the sketches' call sites are covered by the browser smoke and the device runs.
 
 Rejected:
 

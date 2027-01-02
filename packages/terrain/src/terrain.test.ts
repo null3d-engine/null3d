@@ -1048,7 +1048,7 @@ describe('a ground with full maps', () => {
 		expect(next('ultra')).toBe(base);
 	});
 
-	test('draws the coarse tier material with one read a layer and neither surface maps nor patches', () => {
+	test('draws the coarse tier material with one read a layer, no surface maps and no patches', () => {
 		const coarse = terrain({ maps, variation: true, steepFaces: true, coarse: true });
 		const bits =
 			bit('COARSE') +
