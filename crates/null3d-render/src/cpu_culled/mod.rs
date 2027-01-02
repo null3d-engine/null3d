@@ -340,6 +340,9 @@ pub struct CpuCulledConfig {
     /// Under GLSL's last-vertex rule, ANGLE on Metal copies the whole bound index buffer before
     /// each draw, so a mesh of several parts draws its tree of cluster patches only with this.
     pub first_provoking_vertex: bool,
+    /// True when the device takes compressed texels into a texture array only in whole layers of a
+    /// level (`Capabilities::WHOLE_COMPRESSED_LAYERS`).
+    pub whole_compressed_layers: bool,
     /// True to skip every still object of a grid cell out of view before testing objects; false
     /// to test every object, as a benchmark of cell culling compares.
     pub cell_culling: bool,
@@ -370,6 +373,7 @@ impl Default for CpuCulledConfig {
             max_texture_size: 2048,
             multi_draw: false,
             first_provoking_vertex: false,
+            whole_compressed_layers: false,
             cell_culling: true,
             light_limits: LightLimits::default(),
             depth_prepass: false,
@@ -564,7 +568,7 @@ impl CpuCulledRenderer {
         );
         // The material texture's rows also hold the table of specular terms beside them.
         config.max_materials = config.max_materials.max(dfg::SIZE.div_ceil(2));
-        let textures = TextureStore::new(
+        let mut textures = TextureStore::new(
             TextureIds {
                 first_texture: ids::TEXTURE_ARRAYS,
                 first_sampler: ids::SAMPLERS,
@@ -574,6 +578,7 @@ impl CpuCulledRenderer {
                 .max_texture_size
                 .min(BUDGET[Limit::TextureDimension2D as usize]),
         );
+        textures.set_whole_compressed_layers(config.whole_compressed_layers);
         let mut settings = SceneSettings::new(
             MeshStorage::new(Packing::Pages),
             config.max_materials,

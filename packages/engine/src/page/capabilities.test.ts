@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { heardBytes, SLOW_LOAD_MS } from '../shared/worker-start';
 import type { WorkerProbe } from '../workers/probe-worker';
-import { forgetWorkerProbe, pageWorkerProbe, probeFloatTarget, probeWorker } from './capabilities';
+import {
+	forgetWorkerProbe,
+	pageWorkerProbe,
+	probeCompressedParts,
+	probeFloatTarget,
+	probeWorker,
+} from './capabilities';
 
 const GL = {
 	TEXTURE_2D: 0x0de1,
@@ -74,6 +80,44 @@ function fakeContext(device: Device) {
 }
 
 const CLEAN_UP = ['unbind', 'delete framebuffer', 'delete texture'];
+
+describe('the compressed part test', () => {
+	/** A context whose arrays refuse compressed texels below a layer's top, or take them. */
+	const context = (refuses: boolean) => {
+		const calls: string[] = [];
+		const errors: number[] = [];
+		const gl = {
+			NO_ERROR: 0,
+			TEXTURE_2D_ARRAY: 0x8c1a,
+			createTexture: () => ({}),
+			bindTexture: () => {},
+			texStorage3D: (_target: number, _levels: number, format: number) =>
+				calls.push(`storage ${format.toString(16)}`),
+			compressedTexSubImage3D: (_target: number, _level: number, _x: number, y: number) => {
+				if (refuses && y > 0) errors.push(0x0501);
+			},
+			getError: () => errors.shift() ?? 0,
+			deleteTexture: () => calls.push('delete'),
+		};
+		return { gl: gl as unknown as WebGL2RenderingContext, calls, errors };
+	};
+	const BPTC = { EXT_texture_compression_bptc: true };
+
+	it('tells a device that takes a part from one that refuses it', () => {
+		for (const refuses of [false, true]) {
+			const { gl, calls, errors } = context(refuses);
+			expect(probeCompressedParts(gl, BPTC)).toBe(!refuses);
+			expect(calls).toEqual(['storage 8e8c', 'delete']);
+			expect(errors).toEqual([]);
+		}
+	});
+
+	it('tests nothing without a compressed format', () => {
+		const { gl, calls } = context(false);
+		expect(probeCompressedParts(gl, { EXT_texture_compression_bptc: false })).toBeNull();
+		expect(calls).toEqual([]);
+	});
+});
 
 describe('the float render target test', () => {
 	it('passes a texture that renders and reads back, and deletes what it made', () => {

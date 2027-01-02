@@ -95,6 +95,8 @@ export interface DeviceReport {
 			bufferSubData: boolean;
 			texSubImage2D: boolean;
 		} | null;
+		/** Whether an array takes a part of a compressed layer that starts below the top. */
+		compressedParts?: boolean | null;
 		floatRenderTargets: {
 			rgba16f: FloatTarget;
 			rgba32f?: { complete: boolean };
@@ -641,6 +643,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 			(multiDraw ? C.CAPABILITY_MULTI_DRAW : 0) |
 			(gl.extensions.WEBGL_provoking_vertex === true ? C.CAPABILITY_FIRST_PROVOKING_VERTEX : 0) |
 			(gl.floatRenderTargets?.rgba16f.complete === true ? C.CAPABILITY_FLOAT16_TARGETS : 0) |
+			(gl.compressedParts === false ? C.CAPABILITY_WHOLE_COMPRESSED_LAYERS : 0) |
 			compression((_, extension) => gl.extensions[extension] === true, options.compression),
 		maxTextureSize: Math.max(C.LIMIT_WEBGL2_MIN_TEXTURE_SIZE, gl.maxTextureSize ?? 0),
 		sharedUploads:

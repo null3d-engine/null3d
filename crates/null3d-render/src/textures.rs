@@ -862,6 +862,8 @@ pub struct TextureStore {
     budget: u32,
     /// True while the next frame uploads everything, whatever its budget.
     unbudgeted: bool,
+    /// True when the device takes compressed texels only in whole layers of a level.
+    whole_compressed_layers: bool,
     /// True while the store keeps each texture's texels after its upload, so a new GPU device
     /// uploads them again (D-164). Off, the store frees them once no list can read them, which
     /// saves the memory of one more copy of each image.
@@ -914,6 +916,7 @@ impl TextureStore {
             recorded: 0,
             budget: DEFAULT_UPLOAD_BUDGET,
             unbudgeted: false,
+            whole_compressed_layers: false,
             keep_copies: false,
             hold_full_chains: false,
             apart: false,
@@ -2263,6 +2266,12 @@ impl TextureStore {
         self.unbudgeted = true;
     }
 
+    /// Uploads compressed texels in whole layers of a level (`whole`), for a device that refuses a
+    /// part of one. A layer larger than the budget then goes up alone in its frame.
+    pub fn set_whole_compressed_layers(&mut self, whole: bool) {
+        self.whole_compressed_layers = whole;
+    }
+
     /// Keeps each texture's texels after its upload (`keep`), so that a new GPU device uploads
     /// them again, or frees them once no list can read them. The engine sets this once, before a
     /// sketch runs. A change to false releases the copies that the store still holds, as if each
@@ -2746,8 +2755,8 @@ impl TextureStore {
 
     /// Uploads waiting texels in the queue's order, by residency group and then in the order the
     /// textures got them, until the frame's budget is spent: a band of rows of blocks of one layer
-    /// of one mip level at a time. Each frame uploads at least one row, so a budget below a row
-    /// still makes progress. Notes each layer of a
+    /// of one mip level at a time. Each frame uploads at least one row, or one whole layer where the
+    /// device takes no less, so a budget below it still makes progress. Notes each layer of a
     /// texture whose last rows went up, and whose GPU makes its mip levels, in [`Self::finished`].
     fn upload(&mut self, list: &mut DrawList, frame: u32) -> Result<(), RecordError> {
         self.finished.clear();
@@ -2855,16 +2864,18 @@ impl TextureStore {
                     list.push(Op::GenerateTexture, &[id, generator])?;
                     rows = total;
                 }
+                let whole = self.whole_compressed_layers && format::is_compressed(key.format);
                 while rows < total {
                     let band = key.band(rows, levels);
+                    let least = if whole { band.rows_left } else { 1 };
                     let left = budget.saturating_sub(spent);
                     let mut take = u64::from(band.rows_left).min(left / band.row_bytes) as u32;
-                    if take == 0 {
+                    if take < least {
                         if spent > 0 {
                             spent_all = true;
                             break;
                         }
-                        take = 1;
+                        take = least;
                     }
                     let layer = slot.layer + band.layer;
                     let y = band.row * block;
@@ -4628,6 +4639,42 @@ mod tests {
             levels,
             ..desc(width, height)
         }
+    }
+
+    #[test]
+    fn compressed_textures_upload_whole_layers_where_the_device_refuses_a_part() {
+        let mut h = Harness::with_capabilities(Capabilities::TEXTURE_ASTC);
+        h.store.set_whole_compressed_layers(true);
+        let texture = h.store.create(astc_desc(16, 8, 5)).unwrap();
+        let at = fill(&mut h.store, texture, 16, 8);
+        let boxes = |commands: &[_]| -> Vec<[u32; 4]> {
+            ops(commands, Op::WriteTexture)
+                .iter()
+                .map(|w| [w[1], w[3], w[6], w[8]])
+                .collect()
+        };
+        // Level 0 takes 128 bytes, past the budget, so it goes up alone. No level starts below its
+        // top edge.
+        h.store.set_budget(100);
+        let (commands, _) = h.frame();
+        assert_eq!(boxes(&commands), [[0, 0, 8, at]]);
+        assert_eq!(h.store.ready_layer(texture), None);
+        let (commands, _) = h.frame();
+        assert_eq!(
+            boxes(&commands),
+            [
+                [1, 0, 4, at + 128],
+                [2, 0, 2, at + 160],
+                [3, 0, 1, at + 176],
+                [4, 0, 1, at + 192]
+            ]
+        );
+        assert_eq!(h.store.ready_layer(texture), Some(0));
+        // Plain texels still go up in parts.
+        let plain = h.store.create(data_desc(16, 4, 1)).unwrap();
+        fill(&mut h.store, plain, 16, 4);
+        let (commands, _) = h.frame();
+        assert_eq!(boxes(&commands)[0][..3], [0, 0, 1]);
     }
 
     #[test]
