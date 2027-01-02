@@ -170,7 +170,7 @@ The field's box follows the camera, and its newest state changes in every frame.
 | `size`, `sizeOverLife` | The start size in meters, `[min, max]`, and a curve that scales it over life. | 0.1, 1 |
 | `colors` | The color at birth, or two colors that each particle mixes at random. Colors take a hex string or number in sRGB, or three linear components. | White |
 | `colorOverLife`, `alphaOverLife` | A tint over life that multiplies the birth color, and the alpha over life. | White throughout, 1 throughout |
-| `intensity`, `opacity` | Factors on the color and the alpha. An intensity above 1 makes light that blooms, as fire and sparks need. With `lit`, the intensity is the light that the particles give off, and its default is 0. | 1, 1 |
+| `intensity`, `opacity` | Factors on the color and the alpha. An intensity above 1 makes light that blooms, as fire and sparks need. The particles demo draws its campfire without bloom: the fire's glow comes from its light and the additive particles alone. With `lit`, the intensity is the light that the particles give off, and its default is 0. | 1, 1 |
 | `lit` | Lights the particles with the scene ([Lit particles](#lit-particles)). Set it when you create the system. | false |
 | `roundness`, `scattering` | With `lit`, how round a particle looks and how much light it sends on forward. | 0.7, 0.3 |
 | `joined`, `joinGap` | Joins the particles into a strip ([Trails](#trails)), and the longest pause in seconds that it bridges. | false, 0.25 |
