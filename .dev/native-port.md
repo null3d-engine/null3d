@@ -645,8 +645,7 @@ stopped context, exercises the asynchronous start/stop state machine, and checks
 The API 29 label sink gate passed on an Android 10 emulator (API 29, 4096-byte page): the same
 probe checks the perspective `setAnimationMatrix` draw, clipping, `setTranslationZ` draw and touch
 order, transformed hit testing, the 1024-binding capacity and the start/stop state machine. The
-API 36 run checked the same paths on the 16 KB emulator. BrowserStack App Automate time is
-exhausted, so no physical Android 10 phone run was made.
+API 36 run checked the same paths on the 16 KB emulator. No physical phone with Android 10 ran it.
 
 `bun tools/native/network-probe-android.ts --serial <device>` starts local HTTP and HTTPS probe
 servers and a raw keep-alive server, forwards their ports with `adb reverse`, and starts
@@ -895,7 +894,7 @@ computer's name and each mail address in the git settings. It takes these values
 at run time. From git it reads only `user.email`, because other settings can hold a token.
 
 `build-android-lib.ts` searches the AAR and each APK, and the test tools search each app that they
-pack. Every upload to BrowserStack or TestMu searches the app again.
+pack. Every upload to TestMu searches the app again.
 
 The build stops for the path of a home folder, and only warns of a name or a mail address, because a
 game can name its maker on purpose. Our own test tools and the uploads stop for all of them. Each

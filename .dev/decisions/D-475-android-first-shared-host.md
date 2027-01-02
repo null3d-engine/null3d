@@ -3,8 +3,8 @@
 Status: decided by the owner. The spikes are built. The shared host and the Android library are pending.
 
 Summary: Android is the first native platform. Its native code goes into a shared host with a thin
-Android layer, so that iOS and desktop hosts can follow. Real-device runs use BrowserStack App
-Automate.
+Android layer, so that iOS and desktop hosts can follow. Real-device runs use TestMu AI
+([D-482](D-482-native-release-devices.md)).
 
 ## Question
 
@@ -46,7 +46,7 @@ The platforms draw the same graph with the same shaders, so the order changes no
 - **Android first.** The owner chose it.
 - **A shared host.** The JavaScriptCore glue, the memory bridge, the Dawn binding and the decoder
   hold no Android call. The Android layer gives them a surface, a clock, files, input and audio.
-- **BrowserStack App Automate for real devices.** It offers phones with Xclipse, Mali, Adreno and
+- **TestMu AI for real devices.** It offers phones with Xclipse, Mali, Adreno and
   PowerVR graphics. The emulator judges each change before a device run.
 
 Rejected:

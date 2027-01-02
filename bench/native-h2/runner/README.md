@@ -171,14 +171,14 @@ evidence is in `creek-frame/results/`.
 
 ## Device matrix
 
-The matrix is in `lib/devices.mjs`. App Automate's device list was checked on 2026-12-01.
+The matrix is in `lib/devices.mjs`. TestMu AI gives the phones.
 
 | Key | Device | System | Automation |
 | --- | --- | --- | --- |
 | `iphone17` | iPhone 17 | iOS 26 | XCUITest |
 | `ipadpro13` | iPad Pro 13 2025 | iPadOS 26 | XCUITest |
-| `galaxys24` | Samsung Galaxy S24 | Android 16.0 | UiAutomator2 |
-| `pixel9` | Google Pixel 9 | Android 17.0 | UiAutomator2 |
+| `galaxys24` | Samsung Galaxy S24 | Android 16 | UiAutomator2 |
+| `pixel9` | Google Pixel 9 | Android 16 | UiAutomator2 |
 
 Each run starts one session on each chosen device. The Android app runs with JIT off by default,
 which is the conservative case. The browser fallback gives the JIT upper bound.
@@ -187,7 +187,7 @@ which is the conservative case. The browser fallback gives the JIT upper bound.
 
 For each device, the runner:
 
-1. Starts an App Automate session with the app URL. App Automate installs and launches the app.
+1. Starts a TestMu AI session with the app URL. TestMu AI installs and launches the app.
 2. Polls the screen and the live log for the result marker. It also watches for an app error.
 3. Ends the session after the result appears, after the app reports an error, or at the time limit.
 4. Reads the session's device log from the REST API.
@@ -199,7 +199,7 @@ On Android, the device log is the main source. It holds the whole session, inclu
 lines before the runner's first poll. The runner removes both logcat prefix forms, the threadtime
 form and the time form, before it joins a split line.
 
-On iOS, App Automate's device log does not carry the app's own `NSLog` lines. The runner therefore
+On iOS, TestMu AI's device log does not carry the app's own `NSLog` lines. The runner therefore
 reads the result from the result view on the screen, which the app fills when the run finishes.
 The live log and the screen also let a run end early. The Appium log is the last source. A
 screenshot and a screen dump are saved when no result is found.
