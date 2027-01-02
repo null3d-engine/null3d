@@ -1,13 +1,15 @@
 // Time of day: a day passes over a lighthouse in 40 seconds. timeOfDay(hour) gives each hour's sky,
 // sun or moon, fog and exposure. The sky's environment follows the sky, so every surface takes the
 // hour's light. At dusk the windows and the lamp light up and its beams sweep the sea. The sun moves
-// in every frame, and each frame's settings fill one object that the day reuses. The island is in
+// in every frame, and each frame's settings fill one object that the day reuses. The Time of day
+// panel runs the day in Auto or holds the hour that its dial sets in Manual. The island is in
 // island.ts.
 import { defineSketch, emptyTimeOfDay, math, timeOfDay, vec3 } from '@null3d/engine';
 import { dayClock, followDay } from '../lib/day';
 import { grounded, interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { createIsland } from './island';
+import { applyHourControl, type HourState, hourPanel } from './panel';
 
 /** How the day passes: it starts at about 15:00. */
 const DAY = { seconds: 40, start: 14 / 24, linger: 0.7 };
@@ -20,6 +22,8 @@ const TARGET = [0, 9, 0] as const;
 const BOUNDS = [-30, -100, -1, 30, 100, 1] as const;
 /** How much brighter than each hour's own exposure: by day, and at night. */
 const [BRIGHT, NIGHT] = [2.7, 4];
+/** The seconds between posts of the panel's dial while Auto runs, so its thumb follows the hour. */
+const PANEL_EVERY = 0.25;
 
 // The lamp's beams: light added to what lies behind, fading from the lamp and toward the edges.
 const ADDED = { alphaMode: 'blend', blending: 'additive', depthWrite: false, fog: false } as const;
@@ -38,7 +42,7 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, materials, post, time } = ctx;
+	const { scene, assets, materials, post, time, page } = ctx;
 	reportLoading(ctx);
 	const day = timeOfDay(15, PATH, emptyTimeOfDay());
 	const sky = { atmosphere: { ...day.atmosphere, cloudCoverage: 0.35, aerialPerspective: 1 } };
@@ -65,10 +69,9 @@ export default defineSketch(async (ctx) => {
 	});
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
-	// The pointer points at an upright plane through the lighthouse: left is morning, right evening.
+	// The pointer's drag orbits the camera; the Time of day panel sets the hour.
 	const view = interact(ctx, camera, {
 		target: TARGET,
-		planeZ: 0,
 		bounds: BOUNDS,
 		minDistance: 45,
 		...grounded(240),
@@ -83,14 +86,28 @@ export default defineSketch(async (ctx) => {
 	await island.ready;
 	const environment = await skyLight;
 	scene.setEnvironment(environment);
+	// The panel shows the hour on its dial, and posts while Auto moves it.
+	let state: HourState = { hour: HELD || dayClock(time.now, DAY), auto: !HELD };
+	let posted = Number.NEGATIVE_INFINITY;
+	const postPanel = (now: number) => {
+		posted = now;
+		page.post('hud', { groups: hourPanel(state.hour, state.auto), visible: true });
+	};
+	page.onMessage((name, value) => {
+		const next = applyHourControl(state, name, value);
+		if (next === state) return;
+		// Pressing Auto takes the day's own clock again; Manual holds the hour on the dial.
+		if (next.auto && !state.auto) next.hour = dayClock(time.now, DAY);
+		state = next;
+		postPanel(time.now);
+	});
 	return {
 		onUpdate(dt) {
 			view.update(dt);
 			camera.getPosition(eye);
 			island.update(eye);
-			// The pointer picks an hour from 4:00 at the left to 20:00 at the right. Lamps light at dusk.
-			const clock = HELD || dayClock(time.now, DAY);
-			const hour = math.lerp(clock, 12 + view.point[0] * 0.27, view.steering);
+			if (state.auto) state.hour = dayClock(time.now, DAY);
+			const hour = state.hour;
 			const night = hour > 12 ? math.smoothstep(hour, 17.2, 19) : 1 - math.smoothstep(hour, 5.2, 7);
 			timeOfDay(hour, PATH, day);
 			finish.exposure = day.exposure * math.lerp(BRIGHT, NIGHT, night);
@@ -109,6 +126,8 @@ export default defineSketch(async (ctx) => {
 				heightFalloff: 0.05,
 				sunGlow: day.fog.sunGlow,
 			});
+			if (time.now - posted >= (state.auto ? PANEL_EVERY : Number.POSITIVE_INFINITY))
+				postPanel(time.now);
 		},
 	};
 });

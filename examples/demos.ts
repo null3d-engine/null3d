@@ -558,7 +558,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Time of day',
 		scene: 'Lighthouse point',
 		summary:
-			"A day passes over a lighthouse on a rock in the sea in 40 seconds. timeOfDay gives each hour's sky, sun or moon, fog and exposure, and the sky's light follows the sun over the waves, the cliffs and the pines. At dusk the windows light up and the lighthouse beams sweep the sea.",
+			"A day passes over a lighthouse on a rock in the sea in 40 seconds. timeOfDay gives each hour's sky, sun or moon, fog and exposure, and the sky's light follows the sun over the waves, the cliffs and the pines. At dusk the windows light up and the lighthouse beams sweep the sea. The Time of day panel runs the day in Auto or holds the hour that its dial sets in Manual.",
 		assets:
 			"The rock wears the Creek's scans and the Island's trees, so each hour shows on real surfaces.",
 		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],

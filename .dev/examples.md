@@ -261,7 +261,6 @@ What the pointer steers in each demo:
 | generators | The shapes, which turn toward the point on a plane in front of them |
 | extra-shapes | The shapes, as in the generators demo |
 | vertex-updates | The glowing float, which leaves its rings where it goes |
-| time-of-day | The hour: the pointer's place across an upright plane through the lighthouse, from 4:00 at the left to 20:00 at the right |
 | camera-lens | The focus, on the point of a piece or the board that a raycast finds |
 | morph-flowers | The tulips near the pointed point, which open |
 | input | Nothing: the keys, a gamepad and the camera gestures drive it. The right stick turns the camera before and after the hand-over |
@@ -546,7 +545,7 @@ These five demos show public features that need a demo of their own: a day that 
 
 | Demo and scene | What it shows |
 | --- | --- |
-| time-of-day: Lighthouse point | A day passes over a lighthouse on a rock in the sea in 40 seconds. `timeOfDay(hour)` gives the sky, the sun or the moon, the fog's color and glow, the sky's intensity and the exposure. The clock runs slowly through dawn and dusk. At dusk the windows and the lamp light up, and two beams sweep the sea |
+| time-of-day: Lighthouse point | A day passes over a lighthouse on a rock in the sea in 40 seconds. `timeOfDay(hour)` gives the sky, the sun or the moon, the fog's color and glow, the sky's intensity and the exposure. The clock runs slowly through dawn and dusk. At dusk the windows and the lamp light up, and two beams sweep the sea. The Time of day panel runs the day in Auto or holds the hour that its dial sets in Manual |
 | walk-and-fly: Temple ruins | A walk through ruined, mossy columns between olive trees and cypresses at golden hour, with braziers that flicker. First-person controls walk and look, a click locks the pointer, and Space switches to fly controls |
 | camera-lens: Chess endgame | A low shot across a chess board at its real size. The focus racks from a near pawn to the far king with `focusPoint`, and a dolly zoom takes the lens from 35 to 85 mm, so string lights behind the board swell into wide discs |
 | motion-blur: Chair swing at a fair | A chair swing turns at dusk. `post.set({ motionBlur })` streaks its bulbs and riders, and the lamp post and the booth in front stay sharp. A choice sets the shutter time. The blur starts off for a visitor who asks for less motion |
