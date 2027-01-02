@@ -389,7 +389,7 @@ Results go to `browser-results.json`, separate from the app results.
 
 ```sh
 python3 -m http.server 8080 --directory bench/native-h2
-bench/native-h2/runner/testmu-tunnel.sh <folder of the tunnel program> 8080 sh -c \
+tools/testmu-tunnel.sh <folder of the tunnel program> 8080 sh -c \
   'node bench/native-h2/runner/browser-run.mjs --tunnel "$TUNNEL_NAME" \
     --url http://localhost.lambdatest.com:8080/runner/browser-page.html'
 ```

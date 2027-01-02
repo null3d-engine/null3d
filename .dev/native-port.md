@@ -2013,7 +2013,7 @@ The phone reaches the page through TestMu's own tunnel program, on a Mac:
    `codesign -dv`. Put its SHA-256 beside it with `shasum -a 256 LT > LT.sha256`.
 2. Put the account into `~/.testmu-user` and `~/.testmu`, which only their owner may read.
 3. Start the page server first, on this computer alone (`127.0.0.1`).
-4. Run the pair through `bench/native-h2/runner/testmu-tunnel.sh <folder> <page port> <command>`. It
+4. Run the pair through `tools/testmu-tunnel.sh <folder> <page port> <command>`. It
    compares the hash, opens the tunnel, runs the command with the tunnel's name in `TUNNEL_NAME`, and
    closes the tunnel, also when the run breaks off.
 5. Give the script above the address `https://localhost.lambdatest.com:<port>`, a name that leads to the
@@ -2026,7 +2026,7 @@ key in the command would show in `ps` and in logs. Two locks hold the program:
   server, the program's own small server, and our proxy. It may listen on its own port alone. Without that
   port the program closes the tunnel after some minutes. It cannot read the home folder, the temporary
   folders or other disks, and it writes into one folder of its own.
-- The proxy (`testmu-gate.mjs`) is its only way to the internet. It answers CONNECT to port 443 alone, and
+- The proxy (`tools/testmu-gate.ts`) is its only way to the internet. It answers CONNECT to port 443 alone, and
   only for names under `lambdatest.com`. It looks up each name itself, refuses the name when one of its
   addresses is private, local or a link address, and connects to the address that it has checked. It logs
   each request.
