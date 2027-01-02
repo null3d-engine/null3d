@@ -224,8 +224,8 @@ export function testMuApi(
 
 /**
  * How many sessions to run at once: one, or the number asked for, at most the account's free
- * sessions. Throws when every session of the account is in use. The service gives its separate limit
- * for real phones only on its dashboard, and holds a phone session over that limit in its queue.
+ * sessions. Throws when every session of the account is in use. The service lends
+ * one real phone at a time, which this limit does not show.
  */
 export function parallelSessions(usage: Usage, asked = 1): number {
 	const free = usage.max_concurrency - usage.running;

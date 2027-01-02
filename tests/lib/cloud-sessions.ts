@@ -60,6 +60,12 @@ export const UNANSWERED_POLLS = 3;
  */
 const UNANSWERED_ERRORS = new Set(['no answer', 'script timeout']);
 
+/**
+ * How often a session is asked for when the cloud cuts the request with no answer, as it does to one
+ * that waits about a minute for a busy device or for the account's only phone.
+ */
+export const OPEN_TRIES = 5;
+
 /** The Appium context of the device's own screen, where the system's and the browser's prompts show. */
 export const NATIVE_CONTEXT = 'NATIVE_APP';
 
@@ -123,7 +129,7 @@ export class CloudSessions {
 		const driver = this.account.driver(device);
 		let id: string;
 		try {
-			id = await driver.newSession(this.account.capabilities(device, runner));
+			id = await this.newSession(runner, driver, this.account.capabilities(device, runner));
 		} catch (e) {
 			this.log(`${runner}: the cloud did not open a session: ${(e as Error).message}`);
 			return false;
@@ -143,6 +149,23 @@ export class CloudSessions {
 		await this.bringToFront(runner, session, url);
 		session.timer = setInterval(() => void this.poll(runner), this.pollMs);
 		return true;
+	}
+
+	/** Asks for a session, and asks again while the cloud cuts the request with no answer. */
+	private async newSession(
+		runner: string,
+		driver: WebDriver,
+		capabilities: Record<string, unknown>,
+	): Promise<string> {
+		for (let attempt = 1; ; attempt++) {
+			try {
+				return await driver.newSession(capabilities);
+			} catch (e) {
+				const cut = e instanceof WebDriverError && e.code === 'no answer';
+				if (!cut || attempt >= OPEN_TRIES) throw e;
+				this.log(`${runner}: the cloud cut the request, ${attempt} of ${OPEN_TRIES}; asking again`);
+			}
+		}
 	}
 
 	/** Whether the page gets an animation frame within the session's wait. */

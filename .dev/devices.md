@@ -1061,7 +1061,8 @@ The tunnel script runs on macOS only. Do these steps once.
 - A fresh worktree holds no built engine package. Its pages then stop with E1406, because the browser cannot download the engine's WebAssembly. Copy the engine's build from a built checkout at the same commit, or run `bun run build` there, before the run.
 - `--part 2/3` runs only the second of three parts of the picked devices, in the list's order. Each part is a run of its own, with its own build on the dashboard.
 - `--plan` picks the plan, which is `smoke` by default.
-- The account runs one real phone at a time, and two desktops. TestMu gives these limits only on its dashboard. So the command opens one session at a time, unless `--parallel 2` asks for more. TestMu holds a phone over the limit in its queue for up to 5 minutes, then gives up.
+- The account runs one real phone at a time, for web runs and app runs together, and two desktops. TestMu shows separate limits for the two kinds, but its sessions never overlapped. So do not start an app run while a web run holds the phone. The command opens one session at a time, unless `--parallel 2` asks for more.
+- TestMu cuts a request that waits about a minute for a phone. The runner then asks again, up to 5 times.
 - Options after `--` go to the device runner as they are. For example, `bun run devices:cloud --only tmpixel10-chrome -- --only capabilities` runs one page on one device.
 - The tunnel uses the ports 19090 and 19091, so a computer runs one such command at a time.
 - Another tool can use the tunnel too: `tools/testmu-tunnel.sh ~/.testmu-tunnel <port> <command>` opens it for the time of one command, which finds the tunnel's name in `TUNNEL_NAME`.

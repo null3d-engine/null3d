@@ -8,6 +8,7 @@ import {
 	FRAME_SCRIPT,
 	NATIVE_CONTEXT,
 	NETWORK_PROMPT_XPATH,
+	OPEN_TRIES,
 	PROMPT_HOLD,
 	STATUS_SCRIPT,
 	UNANSWERED_POLLS,
@@ -466,6 +467,28 @@ describe('CloudSessions', () => {
 		expect(lines.join('\n')).not.toContain(CREDENTIALS.key);
 		expect(lines.join('\n')).not.toContain(CREDENTIALS.user);
 		expect(sessions.summary()).toEqual([]);
+	});
+
+	it('asks again for a session while the cloud cuts the request, up to a limit', async () => {
+		hub = fakeHub();
+		let cuts = OPEN_TRIES - 1;
+		let asked = 0;
+		const sessions = sessionsOn(hub, [], [], undefined, (driver) => ({
+			...driver,
+			newSession: (capabilities) => {
+				asked++;
+				return cuts-- > 0
+					? Promise.reject(new WebDriverError('no answer', 'POST /session: closed'))
+					: driver.newSession(capabilities);
+			},
+		}));
+		expect(await sessions.open('tmpixel10-chrome', PAGE)).toBe(true);
+		expect(asked).toBe(OPEN_TRIES);
+		await sessions.closeAll();
+		cuts = OPEN_TRIES;
+		asked = 0;
+		expect(await sessions.open('tmiphone17-safari', PAGE)).toBe(false);
+		expect(asked).toBe(OPEN_TRIES);
 	});
 
 	it('ends a session that could not load the runner page', async () => {
