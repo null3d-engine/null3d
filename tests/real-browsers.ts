@@ -32,10 +32,9 @@
 //   bun tests/real-browsers.ts --plan warm-up-time --allow-no-webgpu --android chrome
 //   bun tests/real-browsers.ts --plan governor --allow-no-webgpu --android chrome --lan ipad-safari
 //   bun tests/real-browsers.ts --plan texture-cache --android chrome --lan ipad-safari
-//   bun tests/real-browsers.ts --plan object-growth --cloud bsgalaxys25-chrome
+//   bun run devices:cloud --plan object-growth --only tmgalaxys25-chrome
 //   bun tests/real-browsers.ts --plan occlusion-s6 --android chrome --lan ipad-safari
 //   bun tests/real-browsers.ts --plan smoke --allow-no-webgpu --lan tmgalaxys25-chrome
-//   bun tests/real-browsers.ts --plan smoke --cloud tmiphone17-safari,tmpixel10-chrome --parallel 2
 // Options:
 //   --plan <name>       the plan to run: checks (the default), smoke, a tenth of the checks for a
 //                       device in a cloud session of limited time, devices, the pages that a device

@@ -588,7 +588,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 ## The reflection plan
 
 - The `reflection` plan times a reflection pass, for [D-120](decisions/D-120-planar-reflections.md). It plays S1 with water under the swarm, through the benchmark page's `reflection` switch, with the pass at a quarter and at half the render size. It plays S1 without the water too. It runs each on null3D's WebGPU and WebGL2 pages, for 10 seconds of warm-up and 10 measured, in 3 rounds. The sizes take turns in each round, so a device that warms up slows each size alike.
-- The bench summary gives a row for each size, such as `null3d-webgpu reflection=half`. Compare the GPU time per frame within one session. On a cloud device, the frame rate says little, as [Where Automate differs from Live](#what-cloud-runs-taught-us) says.
+- The bench summary gives a row for each size, such as `null3d-webgpu reflection=half`. Compare the GPU time per frame within one session. On a cloud device, the frame rate says little, as [What cloud runs taught us](#what-cloud-runs-taught-us) says.
 - Run it with `bun run devices:cloud --only tmgalaxys25-chrome,tmpixel9-chrome --plan reflection`. The reflection image tests run in the checks plan: `-- --only` with their `image-reflection-` ids.
 
 ## The anti-aliasing plan
@@ -992,7 +992,7 @@ Tier B covers low memory, the other browser engines, more GPU lines and desktop 
 | Galaxy S24 | Android 16 | Chrome | Xclipse 940 or Adreno 750, by region | WebGL2 on Xclipse | Samsung's AMD-based GPU on the newest Android | 10 |
 | Galaxy A16 5G | Android 15 | Chrome | Mali-G68 MP2 or Mali-G57 MC2, 4 to 8 GB | WebGPU or compatibility mode | A low-end Mali with little memory | 15 |
 | Pixel 7 | Android 13 | Chrome | Mali-G710 | WebGPU, compatibility mode, WebGL2 | The oldest Pixel that null3D tests | 15 |
-| Galaxy Tab S12+ | Android 17 | Chrome | TABS12GPU | WebGPU, compatibility mode, WebGL2 | The newest large Android tablet. It stands in for the Galaxy Tab S11, which TestMu lacks | 15 |
+| Galaxy Tab S12+ | Android 17 | Chrome | Mali-G1-Ultra MC12 | WebGPU, compatibility mode, WebGL2 | The newest large Android tablet. It stands in for the Galaxy Tab S11, which TestMu lacks | 15 |
 | Galaxy Tab S9 | Android 14 | Chrome | Adreno 740 | WebGPU, compatibility mode, WebGL2 | The nearest to the mid-range Galaxy Tab S9 FE, which TestMu lacks; the owner accepted mid-range Android tablets at Low, though slow | 12 |
 | Oppo A96 | Android 11 | Chrome | Adreno 610 | Compatibility mode, WebGL2 | A phone with compatibility mode only, on a real OpenGL ES driver | 12 |
 | Pixel 11 | Android 17 | Chrome | PowerVR CXTP-48-1536 | Not known yet | The newest Pixel GPU, which Chrome's WebGPU list does not name | 15 |

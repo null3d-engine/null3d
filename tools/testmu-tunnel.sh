@@ -32,6 +32,16 @@ cat > box.sb <<P
 (deny file-write*)
 (allow file-write* (literal "/dev/null") (subpath "$PWD/run"))
 P
+writer=; proxy=; tunnel=
+# Ends the program first, and gives it some seconds to tell the service through the proxy. Then ends the proxy.
+stop() {
+	trap "" INT TERM HUP
+	kill $writer $tunnel 2>/dev/null
+	[ -z "$tunnel" ] || for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do kill -0 "$tunnel" 2>/dev/null || break; sleep 1; done
+	kill -9 $tunnel 2>/dev/null; kill $proxy 2>/dev/null; [ -z "$tunnel" ] || wait "$tunnel" 2>/dev/null
+	cd "$home" && rm -f run/settings.yaml; cat run/stopped.txt 2>/dev/null; echo "$(date +%H:%M:%S) tunnel closed"
+}
+trap stop EXIT; trap 'exit 130' INT TERM HUP
 rm -rf run; mkdir -m 700 run; mkfifo -m 600 run/settings.yaml
 ( umask 077; printf 'user: "%s"\nkey: "%s"\ntunnelName: "%s"\nallowHosts: "localhost.lambdatest.com"\nmitm: true\nport: "%s"\n' \
 	"$(tr -d '\r\n' < "$HOME/.testmu-user")" "$(tr -d '\r\n' < "$HOME/.testmu")" "$name" "$own" > run/settings.yaml ) &
@@ -40,13 +50,6 @@ bun "$here/testmu-gate.ts" $gate run/gate.log ${GATE_NAMES:-} & proxy=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do lsof -nP -iTCP:$gate -sTCP:LISTEN >/dev/null && break; sleep 0.5; done
 ( cd run && exec env -i HOME="$PWD" PATH=/usr/bin:/bin sandbox-exec -f ../box.sb ../LT --config settings.yaml --proxy-host 127.0.0.1 --proxy-port "$gate" --proxy-type http ) > run/out.txt 2>&1 &
 tunnel=$!
-# Ends the program first, and gives it some seconds to tell the service through the proxy. Then ends the proxy.
-stop() {
-	kill "$writer" "$tunnel" 2>/dev/null
-	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do kill -0 "$tunnel" 2>/dev/null || break; sleep 1; done
-	kill -9 "$tunnel" 2>/dev/null; kill "$proxy" 2>/dev/null; wait "$tunnel" 2>/dev/null
-	cd "$home" && rm -f run/settings.yaml; cat run/stopped.txt 2>/dev/null; echo "$(date +%H:%M:%S) tunnel closed"
-}
 # The addresses on which the program, or anything on its port, listens.
 listens() { { lsof -nP -a -p "$(echo $tunnel $(pgrep -P "$tunnel") | tr ' ' ',')" -iTCP -sTCP:LISTEN; lsof -nP -iTCP:$own -sTCP:LISTEN; } 2>/dev/null | awk '$1 != "COMMAND" {print $9}' | sort -u | tr '\n' ' '; }
 # The addresses of the local network that the program has connected to, or tries to.
@@ -58,7 +61,6 @@ inside() { lsof -nP -a -p "$(echo $tunnel $(pgrep -P "$tunnel") | tr ' ' ',')" -
 	now=$(listens); case $now in ''|"127.0.0.1:$own ") ;; *) echo "stopped: it listens on $now" > run/stopped.txt; break;; esac
 	now=$(inside); [ -z "$now" ] || { echo "stopped: it reached for $now" > run/stopped.txt; break; }; sleep 1
 done; kill $(pgrep -P "$tunnel") "$tunnel" 2>/dev/null; sleep 3; kill -9 "$tunnel" 2>/dev/null; kill "$proxy" 2>/dev/null ) > /dev/null 2>&1 &
-trap stop EXIT; trap 'exit 130' INT TERM
 n=0
 until grep -qi "start testing" run/out.txt; do
 	n=$((n + 1)); kill -0 "$tunnel" 2>/dev/null && [ $n -lt 60 ] || { echo "the tunnel did not open"; sed -E 's/[A-Za-z0-9_]{32,}/(hidden)/g' run/out.txt | tail -15; exit 5; }
@@ -71,9 +73,10 @@ echo "it listens on $now"
 grep -qF -f "$HOME/.testmu" run/out.txt && { echo "the program printed the key"; exit 7; }
 ps -Ao command= | grep -F -f "$HOME/.testmu" | grep -qv grep && { echo "a command line shows the key"; exit 8; }
 # The command runs beside this shell, so that a stop sent to this shell alone reaches it, and the tunnel
-# stays open until the command has ended its sessions.
+# stays open until the command has ended its sessions. A shell starts such a command deaf to Ctrl-C's
+# signal, so every stop goes on to it as a plain request to end.
 cd "$from" || exit 1
 TUNNEL_NAME=$name "$@" <&0 & command=$!
-trap 'kill -INT "$command" 2>/dev/null' INT; trap 'kill -TERM "$command" 2>/dev/null' TERM
+trap 'kill -TERM "$command" 2>/dev/null' INT TERM HUP
 while :; do wait "$command"; code=$?; kill -0 "$command" 2>/dev/null || break; done
 exit "$code"
