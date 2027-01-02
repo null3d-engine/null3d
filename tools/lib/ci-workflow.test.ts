@@ -882,6 +882,17 @@ describe("CI's workflow", () => {
 		expect(bench.shard?.strategy?.matrix?.shard).toEqual(shards);
 	});
 
+	it("builds the daily benchmark's pages once for each commit, and never in a shard", () => {
+		const text = readFileSync(join(ROOT, '.github/workflows/bench.yml'), 'utf8');
+		const { jobs: bench } = Bun.YAML.parse(text) as { jobs: Record<string, Job> };
+		const scripts = (job: string) => (bench[job]?.steps ?? []).map((step) => step.run ?? '');
+		expect(
+			scripts('build').filter((run) => run.includes('load-server.ts bench-pages')),
+		).toHaveLength(1);
+		const compare = (bench.shard?.steps ?? []).find((step) => step.run?.includes('--compare'));
+		expect(compare?.env?.NULL3D_LOAD_PAGES).toBe('prebuilt');
+	});
+
 	it('names every job of another workflow that may take longer, and why', () => {
 		// A job here either waits, or publishes, or has a cold case that no run may cut off. A job
 		// that tests something splits instead, as the newest-nightly job does.

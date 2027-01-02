@@ -22,6 +22,7 @@ import {
 	startServer,
 	startServerAt,
 } from '../../tests/lib/server.ts';
+import { secondsSince } from '../../tools/lib/build-cache.ts';
 import { BuildNames } from './source-names';
 
 /** The option that picks the dev server's pages. */
@@ -120,6 +121,30 @@ export function ensureBenchPages(root: string, outDir: string): boolean {
 }
 
 /**
+ * Gives a comparison the pages of the copy at `root` in `outDir`, and says where they come from. With
+ * `NULL3D_LOAD_PAGES=prebuilt` it takes the build that an earlier step put there, and fails when
+ * there is none: a build takes longer than a CI shard may run. Otherwise it builds them when the
+ * sources changed.
+ */
+export function ensureComparePages(
+	root: string,
+	outDir: string,
+	ensure: typeof ensureBenchPages = ensureBenchPages,
+): void {
+	if (process.env[LOAD_PAGES_SWITCH] === 'prebuilt') {
+		if (!existsSync(join(outDir, 'bench/pages/index.html')))
+			throw new Error(
+				`${LOAD_PAGES_SWITCH}=prebuilt, but ${outDir} holds no build of the benchmark pages`,
+			);
+		console.log(`The benchmark pages in ${outDir} come from an earlier step.`);
+		return;
+	}
+	console.log(`Building the benchmark pages of ${root}, unless ${outDir} holds them already`);
+	const started = performance.now();
+	if (ensure(root, outDir)) console.log(`Built the pages in ${secondsSince(started)} s.`);
+}
+
+/**
  * Serves a build of the benchmark pages that is already made, such as a prepared baseline's, from
  * the copy of the repository at `root`.
  */
@@ -144,7 +169,7 @@ export async function serveBenchPages({
 	// A build that an earlier step made serves as it is when the switch says so, as in CI.
 	const load = LOAD_BUILDS.find((build) => build.dir === outDir);
 	if (load && process.env[LOAD_PAGES_SWITCH] === 'prebuilt') makeLoadBuild(load);
-	else if (reuse) ensureBenchPages(root, outDir);
+	else if (reuse) ensureComparePages(root, outDir);
 	else buildBenchPages(root, outDir);
 	return serveBuiltPages(outDir, port ?? PREVIEW_PORT, root);
 }
