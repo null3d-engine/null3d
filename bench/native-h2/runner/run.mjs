@@ -994,7 +994,11 @@ async function main() {
 
 	const context = {
 		service,
-		close: (id, isWhole) => service.close({ id }, isWhole),
+		close: async (id, isWhole) => {
+			const ended = await service.close({ id }, isWhole);
+			if (ended.notClosed) log(`WARNING  ${ended.notClosed}`);
+			return ended;
+		},
 		redact,
 		build,
 		commit,
