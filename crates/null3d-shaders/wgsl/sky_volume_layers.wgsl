@@ -1587,7 +1587,7 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
     let pixel = pixel_width(direction);
-    let clouds = with_glow(cloud_stored(in.clip.xy / frame.target_size.xy), direction, pixel);
+    let clouds = with_glow(cloud_stored(in.clip.xy / frame.target_size.xy, frame.target_size.xy), direction, pixel);
     return blended(clouds, direction, in.clip.xy);
 }
 #endif

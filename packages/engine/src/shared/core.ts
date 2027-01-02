@@ -1064,7 +1064,7 @@ export interface CoreGlue extends CoreErrors {
 	/**
 	 * Sets the steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer. The
 	 * share of the render size that the clouds' history targets take comes in thousandths: 1000 at
-	 * the render size, 500 at half each way, and 250 at a quarter.
+	 * the render size, and 500 at half each way.
 	 */
 	setCloudSteps(steps: number, resolution: number): number;
 	/**

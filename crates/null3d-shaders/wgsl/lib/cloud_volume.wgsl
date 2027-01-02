@@ -1069,10 +1069,20 @@ fn cloud_kept(d: vec3f, position: vec2f) -> vec4f {
     return cloud_rounded(cloud_history_read(place, frame), position, frame);
 }
 
-/// The clouds that the camera's cloud step left at `uv` on its history, as `cloud_march` gives
-/// them: the history that the opaque pass's group binds. The history may be smaller than the
-/// picture, so the sky reads it with the linear filter and scales it back up.
-fn cloud_stored(uv: vec2f) -> vec4f {
-    let kept = textureSampleLevel(cloud_history, cloud_history_sampler, uv, 0.0);
-    return vec4f(kept.rgb, 1.0 - kept.a);
+/// The clouds that the camera's cloud step left at `uv` in the drawn corner, as `cloud_march`
+/// gives them: the history that the opaque pass's group binds. `picture` is the drawn corner's
+/// size in pixels. The history may be smaller than the picture, so the sky reads the history's
+/// corner with the Catmull-Rom filter, which keeps the clouds' edges sharper than one linear read,
+/// and scales it back up. A history as large as the picture reads its own texels.
+fn cloud_stored(uv: vec2f, picture: vec2f) -> vec4f {
+    let frame = cloud_values();
+    let corner = frame.size.xy;
+    let origin = cloud_corner_origin(corner, frame);
+    let texel = origin + uv * corner;
+    let kept = select(
+        cloud_history_at(texel / frame.size.zw),
+        cloud_history_filtered(texel, origin, corner),
+        corner.x < picture.x,
+    );
+    return vec4f(max(kept.rgb, vec3f(0.0)), 1.0 - clamp(kept.a, 0.0, 1.0));
 }

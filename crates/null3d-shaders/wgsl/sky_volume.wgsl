@@ -139,5 +139,5 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
 /// The camera's draw over the sky: the clouds that the cloud step left at the pixel.
 @fragment
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
-    return blended(cloud_stored(in.clip.xy / frame.target_size.xy), normalize(in.direction), in.clip.xy);
+    return blended(cloud_stored(in.clip.xy / frame.target_size.xy, frame.target_size.xy), normalize(in.direction), in.clip.xy);
 }

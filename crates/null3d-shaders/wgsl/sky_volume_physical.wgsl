@@ -174,5 +174,5 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
 @fragment
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
-    return blended(with_glow(cloud_stored(in.clip.xy / frame.target_size.xy), direction), direction, in.clip.xy);
+    return blended(with_glow(cloud_stored(in.clip.xy / frame.target_size.xy, frame.target_size.xy), direction), direction, in.clip.xy);
 }

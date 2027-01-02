@@ -1655,12 +1655,11 @@ impl SceneSettings {
         let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
         let camera = view.transform(scene, parity, aspect)?;
         let history = self.cloud_history_size();
-        let cloud_size = history.made(canvas, scale);
         let seen = CloudView {
             view_proj: camera.view_proj,
             orthographic: camera.eye[3] == 0.0,
-            size: cloud_size,
-            canvas: cloud_size,
+            size: history.viewport(canvas, scale),
+            canvas: history.made(canvas, scale),
         };
         // The physical sky's tables light the clouds. The step runs before this frame records
         // them, so it reads the height that the last frame drew them for: a camera that rises
@@ -3879,6 +3878,14 @@ mod tests {
         };
         assert!(clouds.set_camera(Some(CloudFrame::still(0, true))));
         assert!(!clouds.set_camera(Some(CloudFrame::still(1, false))));
+        // A camera's history of another size declares its passes again, and keeps them while it stands.
+        let half_history = CloudFrame {
+            history: Size::Scaled(1),
+            ..CloudFrame::still(1, false)
+        };
+        assert!(clouds.set_camera(Some(half_history)));
+        assert!(!clouds.set_camera(Some(half_history)));
+        assert!(clouds.set_camera(Some(CloudFrame::still(1, false))));
         let half = Size::Scaled(1);
         assert!(clouds.set_mirrors(mirror(half, None)));
         // A mirror whose turn comes keeps its passes, and one of another size does not.
@@ -4015,6 +4022,58 @@ mod scene_tests {
         };
         settings.set_camera(camera, flat);
         assert_eq!(frame(settings), None);
+    }
+
+    /// The camera's cloud step draws the corner that the frame draws at any render scale below one,
+    /// whatever size its history takes.
+    #[test]
+    fn the_cameras_cloud_step_sees_the_drawn_corner_at_every_history_size() {
+        let mut scene = SceneStorage::with_capacity(1);
+        let camera = scene.reserve().unwrap();
+        scene.set_position(camera, [0.0, 5.0, 0.0]).unwrap();
+        let made = Command::create(camera, Handle::NONE, 1, flags::VISIBLE);
+        scene.apply_commands(&[made], 1).unwrap();
+        scene.update_transforms(&JobSystem::new(0));
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_camera(camera, LENS);
+        settings.set_background_source(Some(Background {
+            source: BackgroundSource::Sky(crate::background::Sky::default()),
+            intensity: 1.0,
+            blur: 0.0,
+            rotation: [0.0; 3],
+            sun_visibility: 1.0,
+        }));
+        settings.set_cloud_steps(32);
+        let parity = scene.parity();
+        let step = |settings: &mut SceneSettings, scale: RenderScale| {
+            settings.pace_views(&scene, parity, CANVAS, scale, true);
+            settings.mark_shown_views();
+            let frame = settings
+                .cloud_frame(&scene, parity, CANVAS, scale, true)
+                .expect("the camera keeps a history");
+            let seen = settings.clouds.camera.last.expect("the frame's view").view;
+            (frame.size, seen.canvas, frame.history)
+        };
+        // At resolution 1 the history holds the whole canvas while the step draws the render-scaled
+        // corner of it, so a render scale below one never stretches the clouds from the canvas size.
+        assert_eq!(settings.cloud_history_size(), Size::Full);
+        assert_eq!(
+            step(settings, RenderScale::from_thousandths(500)),
+            ((400, 200), (800, 400), Size::Full)
+        );
+        settings.set_cloud_resolution(500);
+        assert_eq!(settings.cloud_history_size(), Size::Scaled(1));
+        assert_eq!(
+            step(settings, RenderScale::from_thousandths(500)),
+            ((200, 100), (200, 100), Size::Scaled(1))
+        );
+        settings.set_cloud_resolution(1000);
+        assert_eq!(settings.cloud_history_size(), Size::Full);
+        assert_eq!(
+            step(settings, RenderScale::FULL),
+            ((800, 400), (800, 400), Size::Full)
+        );
     }
 
     /// A sea that mirrors a sky of layered clouds once in some frames, under a camera that a test
