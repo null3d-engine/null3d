@@ -8,6 +8,14 @@ summary: "createOverlay; menus and text drawn over the finished picture, sharp a
 
 An overlay draws chosen objects over the finished picture, at the canvas's own pixels. Use it for a menu, a score or a map that the engine draws. The objects show their own sRGB colors. The render scale, the tone curve and the effects of the scene do not touch them.
 
+![A blue car on a stand in a dark paint shop. A see-through panel on the right lists six paints with swatches, names and prices. A small panel at the bottom left has four buttons for the render scale.](../images/api/overlays/drawn-menu.webp)
+
+The [drawn menu demo](https://github.com/null3d-engine/null3d/tree/main/examples/drawn-menu). The engine draws both panels, with their text and buttons, on an overlay.
+
+![The same two lines of text twice. Above, the letters are gray with rough, blurred edges. Below, they are white and sharp.](../images/api/overlays/text-in-scene-and-overlay.webp)
+
+Text of 12 and 16 pixels at half the render scale, enlarged four times: on a see-through plane of the scene above, and on an overlay below.
+
 The calls are in [overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/overlay.ts), and the pass is in [overlay.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/overlay.rs).
 
 ```ts
@@ -43,6 +51,8 @@ export default defineSketch(({ scene, geometry, materials, textures }) => {
 ## Choose the objects
 
 `scene.createOverlay({ layers })` takes a 32-bit mask of [render layers](../concepts/render-layers.md). An object on one of those layers leaves the scene. No camera, shadow, reflection or render pass shows it. The mask cannot include layer 0, where every object starts.
+
+Raycasts, picks and overlap tests leave the overlay's objects out. To find what the pointer is over, compare its place in CSS pixels with the boxes of your menu.
 
 The overlay covers the whole canvas once, over every view of `scene.createView`.
 

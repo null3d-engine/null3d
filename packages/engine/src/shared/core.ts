@@ -1038,8 +1038,11 @@ export interface CoreGlue extends CoreErrors {
 	clearOverlayCamera(place: number): number;
 	/** Removes the overlay at `place`, whose objects draw in the scene again. */
 	destroyOverlay(place: number): number;
-	/** True when an overlay draws the mesh with the material, both by id. */
-	drawsOnOverlay(mesh: number, material: number): boolean;
+	/**
+	 * True when an overlay draws the mesh with the material, both by id, for the object in scene
+	 * slot `slot`, or for a batch with 0.
+	 */
+	drawsOnOverlay(mesh: number, material: number, slot: number): boolean;
 	/**
 	 * Gives the full-screen pass of a view place the uniforms at `effectValues` and the textures at
 	 * `effectTextures`, from the next frame on, or fails with the render graph's error.

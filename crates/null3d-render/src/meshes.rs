@@ -1081,6 +1081,7 @@ impl MeshStorage {
     /// the cards that draws in the camera's picture, and shrinks toward the anchor, so the sphere
     /// holds each anchor and each vertex at that growth. Returns the new radius, or `None` for a
     /// mesh that is not live or whose format has no cards.
+    #[optimize(size)]
     pub fn grow_for_cards(&mut self, mesh: u32, floor: f32) -> Option<f32> {
         let slot = *self.mesh(mesh)?;
         if slot.format & vertex::CARDS == 0 {

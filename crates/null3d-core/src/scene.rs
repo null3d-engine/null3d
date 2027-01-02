@@ -660,6 +660,7 @@ impl SceneStorage {
     ///
     /// # Panics
     /// When `capacity` is over [`crate::handle::MAX_SLOTS`].
+    #[optimize(size)]
     pub fn with_capacity(capacity: u32) -> Self {
         let slots = SlotAllocator::with_capacity(capacity);
         let rows = capacity as usize + 1;
@@ -759,6 +760,7 @@ impl SceneStorage {
 
     /// Adds the bytes of each array that the storage owns to the memory register: its rows, its
     /// world output, its slot allocator, its cell table and its level table.
+    #[optimize(size)]
     pub fn account(&self, register: &mut MemoryRegister) {
         let mut scene = MemoryUse::default();
         for array in [
@@ -819,6 +821,7 @@ impl SceneStorage {
     ///
     /// # Panics
     /// When `capacity` is over [`crate::handle::MAX_SLOTS`].
+    #[optimize(size)]
     pub fn try_grow(&mut self, capacity: u32) -> Result<(), CoreError> {
         let old = self.capacity();
         if capacity <= old {
@@ -1222,14 +1225,17 @@ impl SceneStorage {
     }
 
     /// True when the last update wrote another world row for an object that the scene's own views
-    /// draw: one on no layer of an overlay.
+    /// draw. With an overlay in the scene, that leaves out the overlays' objects, and the objects
+    /// without a mesh, such as a group of them or an overlay's camera: a view that one of those
+    /// moves changes its own values or the rows of the objects under it.
     pub fn scene_rows_changed(&self) -> bool {
         if self.overlay_layers == 0 {
             return self.rows_changed.any();
         }
         self.rows_changed
             .iter_ones()
-            .any(|slot| !self.in_overlay(slot as usize))
+            .map(|slot| slot as usize)
+            .any(|slot| self.meshes[slot] != 0 && !self.in_overlay(slot))
     }
 
     /// True when the last update wrote another world row for an object of an overlay.
@@ -4011,9 +4017,13 @@ mod tests {
         let jobs = JobSystem::new(0);
         let mut scene = SceneStorage::with_capacity(8);
         let (rock, a) = object(&mut scene, [0.0; 3], Handle::NONE, SHOWN);
-        let (title, b) = object(&mut scene, [1.0; 3], Handle::NONE, SHOWN);
+        let menu = scene.reserve().unwrap();
+        let group = Command::create(menu, Handle::NONE, 0, SHOWN);
+        let (title, b) = object(&mut scene, [1.0; 3], menu, SHOWN);
+        let mesh = |handle| Command::set_mesh(handle, 1);
+        let layers = Command::set_layers(title, MENU);
         scene
-            .apply_commands(&[a, b, Command::set_layers(title, MENU)], 1)
+            .apply_commands(&[a, group, b, mesh(rock), mesh(title), layers], 1)
             .unwrap();
         scene.update_transforms(&jobs);
         scene.take_structure_changed();
@@ -4048,6 +4058,11 @@ mod tests {
             moved(frame, None, [0.0; 3]);
         }
         assert_eq!(moved(10, Some(rock), [3.0; 3]), [true, false]);
+        for frame in 11..14 {
+            moved(frame, None, [0.0; 3]);
+        }
+        // The group stays on the scene's layer, and only the title under it draws.
+        assert_eq!(moved(14, Some(menu), [4.0; 3]), [false, true]);
     }
 
     #[test]

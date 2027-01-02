@@ -408,6 +408,21 @@ fn a_surface_function_without_uniforms_has_none() {
 }
 
 #[test]
+fn a_material_says_whether_its_wgsl_reads_the_time_of_the_frame() {
+    let reads = |body: &str| {
+        let source = format!(
+            "fn unlit(input: SurfaceInput) -> vec4f {{\n    {body}\n    return vec4f(input.uv, 0.0, 1.0);\n}}"
+        );
+        compile_with(&source, None, &[0]).unwrap().reads_time
+    };
+    assert!(reads("let t = frame.time;"));
+    assert!(reads("let t = f32(frame.index);"));
+    assert!(reads("let all = frame;"));
+    assert!(!reads("let size = frame.resolution;"));
+    assert!(!reads("let time = 2.0 * input.uv.x;"));
+}
+
+#[test]
 fn a_uniform_of_another_type_is_refused_at_its_name() {
     let source = TINTED.replace("count: u32", "count: mat2x2f");
     let problem = only_problem(&source);

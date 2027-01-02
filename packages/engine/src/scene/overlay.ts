@@ -162,14 +162,14 @@ export class OverlayCheck {
 			if (!object || object.destroyedFrame >= 0 || (object.layerMask & layers) === 0) continue;
 			const { mesh, material } = object as Partial<Mesh>;
 			if (!mesh || !material) continue;
-			const error = this.judge(object, mesh, material);
+			const error = this.judge(object, mesh, material, object.slot);
 			if (error) return error;
 		}
 		for (const batch of batches) {
 			if (!batch || batch.destroyedFrame >= 0 || (batch.layerMask & layers) === 0) continue;
 			const { meshes, materials } = batch.uses;
 			for (let k = 0; k < meshes.length; k++) {
-				const error = this.judge(batch, meshes[k] as MeshGeometry, materials[k] as Material);
+				const error = this.judge(batch, meshes[k] as MeshGeometry, materials[k], 0);
 				if (error) return error;
 			}
 		}
@@ -180,12 +180,14 @@ export class OverlayCheck {
 	private judge(
 		drawn: { describe(): string },
 		mesh: MeshGeometry,
-		material: Material,
+		material: Material | undefined,
+		slot: number,
 	): EngineError | undefined {
 		const { glue } = this.scene.core;
-		// A destroyed mesh or material keeps drawing nowhere, and its id names nothing.
-		if (!mesh.live || this.reported.has(drawn) || glue.drawsOnOverlay(mesh.id, material.place))
-			return undefined;
+		// What draws with a destroyed mesh or material draws nowhere, and its id names nothing.
+		if (!mesh.live || material?.live === false || this.reported.has(drawn)) return undefined;
+		// A batch of lines names no material.
+		if (material && glue.drawsOnOverlay(mesh.id, material.place, slot)) return undefined;
 		this.reported.add(drawn);
 		return new EngineError(
 			'E1227',

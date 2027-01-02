@@ -39,6 +39,7 @@ impl Skeleton {
     /// `rest` holds [`REST_FLOATS`] values per joint, and `inverse_bind` one row-major 3 × 4
     /// matrix of 12 values per joint: the inverse of the joint's matrix in the skeleton's space
     /// when the mesh was bound to it.
+    #[optimize(size)]
     pub fn new(
         parents: &[u32],
         rest: &[f32],

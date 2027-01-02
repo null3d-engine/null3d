@@ -905,6 +905,8 @@ impl SceneQueries {
                 let (scene, s) = (view.scene, slot as usize);
                 let world = scene.world(scene.parity());
                 let shown = world.radii()[s] >= 0.0 && scene.layers()[s] & layers != 0;
+                // An overlay draws over the scene, in another space.
+                let shown = shown && !scene.in_overlay(s);
                 if !shown {
                     return None;
                 }
@@ -919,6 +921,7 @@ impl SceneQueries {
                 let world = batch.current_world();
                 let r = row as usize;
                 let shown = world.radii()[r] >= 0.0 && batch.layers() & layers != 0;
+                let shown = shown && !view.batches.in_overlay(batch);
                 if !shown {
                     return None;
                 }

@@ -465,6 +465,7 @@ impl Layout {
     /// meshes that draw their trees of cluster patches; the casters' layout draws the trees of
     /// `scene_trees`, the scene's, whose buffers the scene's upload makes.
     #[allow(clippy::too_many_arguments)]
+    #[optimize(size)]
     pub(super) fn rebuild(
         &mut self,
         settings: &SceneSettings,

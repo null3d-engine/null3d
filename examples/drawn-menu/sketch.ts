@@ -133,7 +133,7 @@ export default defineSketch(async (ctx) => {
 	});
 	const paint = createCarPaint(ctx, {
 		color: PAINTS[0][2],
-		flakes: { cells: [120, 210], tilt: 0.25, angle: 0.38, max: 10 },
+		flakes: false,
 		seams: { spacing: [0.34, 0], width: 0.0022, shade: 0.85 },
 	});
 	const metal = (color: string, roughness: number) =>

@@ -624,7 +624,7 @@ The engine finds a still view by comparing each frame's draw commands and upload
 - When a new version of a pipeline takes over in play, such as the one with the soft edges of the sun's shadow, the view starts to blend again. The blended picture then holds no frame of the old version.
 - Some views never blend. Their picture can change on the GPU alone, or with the clock alone, or the blend would mix what it cannot average. Those views draw every frame as before. Views with bloom, outlines, automatic or local exposure, screen-space reflections, temporal anti-aliasing, volumetric fog, particles or custom effects never blend. Nor do views with custom materials, a material with `toneMapped: false` on the HDR path, the physical sky or sharpening. A canvas that keeps its alpha, and the 8-bit color path, never blend either.
 - The history is one 16-bit target the size of the canvas: 8 bytes per pixel, about 17 MB at 1920 × 1080.
-- A change of an [overlay](../api/overlays.md) alone keeps the collected samples. Three things collect them again: an object that joins or leaves the overlay's layers, an overlay that comes or goes, and a texture or a material that the overlay shares with the scene.
+- A change of an [overlay](../api/overlays.md) alone keeps the collected samples. Four things collect them again: an object that joins or leaves the overlay's layers, an overlay that comes or goes, new vertices of a mesh, and a texture or a material that the overlay shares with the scene.
 - Hold mode, and so the image tests, draws without it. The option `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
 
 ## Temporal anti-aliasing

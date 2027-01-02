@@ -7,16 +7,18 @@ mod common;
 
 use std::collections::HashMap;
 
-use common::{World, base_box, count, grid};
+use common::{World, base_box, count, grid, map_desc};
 use null3d_core::handle::Handle;
-use null3d_core::scene::Command;
+use null3d_core::scene::{Command, flags};
 use null3d_gpu::caps::Capabilities;
 use null3d_gpu::drawlist::{NO_TARGET, Op, format, template};
 use null3d_gpu::mock::MockBackend;
+use null3d_render::background::{Background, BackgroundSource};
+use null3d_render::camera::{Lens, Orthographic};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
-use null3d_render::materials::{Shading, feature};
+use null3d_render::materials::{MapSlot, Shading, feature};
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::overlay::OverlayCamera;
 use null3d_render::still::MAX_SAMPLES;
@@ -287,6 +289,133 @@ fn a_change_of_an_overlay_alone_keeps_the_still_views_accumulation() {
     on_both!(format::RGBA16_FLOAT, Antialias::None, check);
 }
 
+#[test]
+fn a_moving_group_and_a_moving_camera_of_an_overlay_keep_the_accumulation() {
+    fn check<B: FrameBuilder>(world: &mut World<B>) {
+        let mut device = device();
+        world.renderer.settings_mut().set_still_enabled(true);
+        // Both stay on the scene's layer, as the sketch makes them.
+        let [group, camera] = [(); 2].map(|_| world.scene.reserve().unwrap());
+        let create = |object| Command::create(object, Handle::NONE, 0, flags::VISIBLE);
+        let commands = [create(group), create(camera)];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        let place = create_overlay(world);
+        let menu = add_to_menu(world, true, 0.0);
+        let under = Command::set_parent(menu, group);
+        world.scene.apply_commands(&[under], world.frame).unwrap();
+        still_step(world, &mut device, true);
+        rest(world, &mut device);
+        let mut expect = |world: &mut World<B>, what: &str| {
+            let samples = world.renderer.still().samples();
+            still_step(world, &mut device, false);
+            assert!(world.renderer.overlays_changed(), "{what} shows at once");
+            for _ in 0..3 {
+                still_step(world, &mut device, false);
+            }
+            assert!(!world.renderer.overlays_changed(), "{what}, then nothing");
+            let after = world.renderer.still().samples();
+            assert!(after >= samples, "{what}: {samples} samples, then {after}");
+        };
+        world.scene.set_position(group, [5.0, -9.0, 0.0]).unwrap();
+        expect(world, "a group of the overlay's objects");
+
+        let lens = Lens::Orthographic(Orthographic {
+            height: 200.0,
+            width: None,
+            center: [0.0; 2],
+            near: -10.0,
+            far: 10.0,
+            shift: [0.0; 2],
+        });
+        let overlays = world.renderer.settings_mut().overlays_mut();
+        overlays
+            .change(place, |overlay| {
+                overlay.camera = OverlayCamera::Object(camera, lens);
+            })
+            .unwrap();
+        expect(world, "a camera of the sketch's own");
+        world.scene.set_position(camera, [3.0, 4.0, 0.0]).unwrap();
+        expect(world, "a move of that camera");
+    }
+    on_both!(format::RGBA16_FLOAT, Antialias::None, check);
+}
+
+#[test]
+fn a_still_view_whose_scale_can_drop_draws_its_overlays_in_the_same_render_pass() {
+    fn check<B: FrameBuilder>(world: &mut World<B>, antialias: Antialias) {
+        let mut watch = Watch::new();
+        let settings = world.renderer.settings_mut();
+        settings.set_still_enabled(true);
+        settings.set_render_scaling(true);
+        create_overlay(world);
+        add_to_menu(world, false, 0.0);
+        watch.step(world, true);
+        rest(world, &mut watch.device);
+        let object = world.objects[0];
+        world.scene.set_position(object, [0.0, 3.0, 0.0]).unwrap();
+        for _ in 0..8 {
+            let frame = watch.step(world, false);
+            assert_eq!(frame.canvas_passes, 1, "{antialias:?}: {frame:?}");
+            assert_eq!(frame.on_canvas.last(), Some(&template::OVERLAY_UNLIT));
+        }
+        assert!(world.renderer.still().samples() > 0, "the view accumulates");
+    }
+    for antialias in [Antialias::None, Antialias::Msaa] {
+        on_both!(format::RGBA16_FLOAT, antialias, |world: &mut _| check(
+            world, antialias
+        ));
+    }
+}
+
+#[test]
+fn a_texture_that_the_background_shows_too_is_not_the_overlays_alone() {
+    fn check<B: FrameBuilder>(world: &mut World<B>) {
+        const SIZE: u32 = 16;
+        let mut device = device();
+        world.renderer.settings_mut().set_still_enabled(true);
+        create_overlay(world);
+        let menu = add_to_menu(world, false, 0.0);
+        let settings = world.renderer.settings_mut();
+        let texture = settings.textures_mut().create(map_desc(SIZE)).unwrap();
+        let material = (settings.materials_mut())
+            .create(Shading::UnlitMap, 0, [1.0; 4])
+            .unwrap();
+        (settings.materials_mut())
+            .set_map(material, MapSlot::BaseColor, texture, false)
+            .unwrap();
+        // The engine counts each object that takes a material.
+        let materials = settings.materials_mut();
+        materials.move_user(None, Some(material)).unwrap();
+        let mapped = Command::set_material(menu, material + 1);
+        world.scene.apply_commands(&[mapped], world.frame).unwrap();
+        // Gives the texture new texels, and returns the samples of the resting view after them.
+        let mut image = 0;
+        let mut refresh = |world: &mut World<B>, rebuilt: bool| {
+            still_step(world, &mut device, rebuilt);
+            rest(world, &mut device);
+            let textures = world.renderer.settings_mut().textures_mut();
+            textures.set_image(texture, SIZE, SIZE, 0).unwrap();
+            image += 1;
+            world.arrive(&mut device, image, SIZE);
+            still_step(world, &mut device, false);
+            world.renderer.still().samples()
+        };
+        refresh(world, true);
+        assert!(refresh(world, false) > 0, "the overlay alone shows it");
+        let background = Background {
+            source: BackgroundSource::Texture(texture),
+            intensity: 1.0,
+            blur: 0.0,
+            rotation: [0.0; 3],
+            sun_visibility: 1.0,
+        };
+        let settings = world.renderer.settings_mut();
+        settings.set_background_source(Some(background));
+        assert_eq!(refresh(world, false), 0, "the scene shows it too");
+    }
+    on_both!(format::RGBA16_FLOAT, Antialias::None, check);
+}
+
 /// The count of indices of each draw in the last pass, in order, without the final pass's own.
 fn overlay_counts(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
     let last = commands
@@ -411,4 +540,15 @@ fn an_overlay_takes_unlit_surfaces_and_no_lit_ones() {
             "{shading:?}"
         );
     }
+    // An overlay poses no mesh, and a draw that makes its own vertices names its place itself.
+    let [plain, posed, drawn] = [(); 3].map(|_| add_to_menu(&mut world, false, 0.0));
+    let pose = Command::set_morph(posed, Some(0));
+    world.scene.apply_commands(&[pose], world.frame).unwrap();
+    let slot = |object| world.scene.resolve(object).unwrap();
+    let settings = world.renderer.settings_mut();
+    let draws = settings.vertex_draws_mut();
+    draws.create(slot(drawn), 3, 1).unwrap();
+    let on_overlay = [plain, posed, drawn]
+        .map(|it| settings.slot_draws_on_overlay(&world.scene, slot(it) as usize));
+    assert_eq!(on_overlay, [true, false, false]);
 }

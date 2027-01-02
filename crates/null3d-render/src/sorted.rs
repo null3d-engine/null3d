@@ -338,12 +338,18 @@ impl SortedView {
     }
 
     /// A number that differs when the view draws other runs of rows. A frame that draws fewer rows
-    /// may upload nothing, so the overlays tell by it that their picture changed.
-    pub(crate) fn stamp(&self) -> u64 {
-        let words = (self.draws.iter()).flat_map(|draw| [draw.bucket, draw.first, draw.count]);
-        words.fold(0xcbf2_9ce4_8422_2325, |stamp, word| {
-            (stamp ^ u64::from(word)).wrapping_mul(0x0100_0000_01b3)
-        })
+    /// may upload nothing, so the overlays tell by it, and by the camera of `frame`, that their
+    /// picture changed.
+    pub(crate) fn stamp(&self, frame: &ViewFrame) -> u64 {
+        let camera = (frame.uniform.view_proj.iter()).chain(&frame.camera.local);
+        let place = frame.camera.cell.map(|axis| axis as u32);
+        let draws = (self.draws.iter()).flat_map(|draw| [draw.bucket, draw.first, draw.count]);
+        let words = camera.map(|value| value.to_bits()).chain(place);
+        words
+            .chain(draws)
+            .fold(0xcbf2_9ce4_8422_2325, |stamp, word| {
+                (stamp ^ u64::from(word)).wrapping_mul(0x0100_0000_01b3)
+            })
     }
 
     /// Forgets the rows and their draws, for a frame whose view has no camera or no blended rows.
@@ -576,8 +582,10 @@ impl SortedLayout {
     /// With `single`, the targets of the camera's one-sample layer, each bucket whose material
     /// asks for that layer and blends with the normal blending, without letting light through,
     /// gets that layer's pipelines instead of the other layers'. The layout then reserves every
-    /// list that a frame's sort takes.
+    /// list that a frame's sort takes. The closures come as references, so the core holds one copy
+    /// of this code for every kind of layout.
     #[allow(clippy::too_many_arguments)]
+    #[optimize(size)]
     pub(crate) fn rebuild(
         &mut self,
         settings: &SceneSettings,
@@ -585,9 +593,9 @@ impl SortedLayout {
         targets: PassTargets,
         scene: &SceneStorage,
         batches: &BatchTable,
-        place: impl Fn(usize, &InstanceBatch) -> (u32, u32),
+        place: &dyn Fn(usize, &InstanceBatch) -> (u32, u32),
         resident: u32,
-        skin: impl Fn(usize, DrawKey) -> SkinnedPipeline,
+        skin: &dyn Fn(usize, DrawKey) -> SkinnedPipeline,
         weighted: Option<PassTargets>,
         moment: Option<PassTargets>,
         single: Option<PassTargets>,
@@ -636,9 +644,8 @@ impl SortedLayout {
         let overlay = kind == SortedKind::Overlay;
         let pair_key = |slot: usize| {
             // An object on an overlay's layer belongs to the overlays alone.
-            // An overlay poses no mesh, so a skinned or morphed one draws nothing there.
             if scene.in_overlay(slot) != overlay
-                || overlay && (scene.skins()[slot] | scene.morphs()[slot]) != 0
+                || overlay && !settings.slot_draws_on_overlay(scene, slot)
             {
                 return None;
             }
@@ -667,10 +674,6 @@ impl SortedLayout {
         let scene_key = |slot: usize| {
             let key = pair_key(slot)?;
             if let Some(id) = vertex_draws.draw_of(slot as u32) {
-                // A vertex draw names its point of the frame itself.
-                if overlay {
-                    return None;
-                }
                 return Some((key.0, key.1, key.2, key.3, key.4, VERTEX_DRAW_GROUP | id));
             }
             if matches!(

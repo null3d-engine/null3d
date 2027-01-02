@@ -1407,6 +1407,7 @@ impl ParityLists {
 
     /// Adds the bytes that the parities' upload arenas hold to the uploads area, and those of the
     /// draw lists and their snapshots to the draw-lists area.
+    #[optimize(size)]
     pub(crate) fn account(&self, register: &mut MemoryRegister) {
         let mut uploads = MemoryUse::default();
         for arena in &self.arenas {
@@ -1955,6 +1956,7 @@ const BOTH_FACES_BIAS: DepthBias = DepthBias {
 
 impl SceneSettings {
     /// Settings with no scene content yet, whose cascades' shadow map stores `cascade_depth`.
+    #[optimize(size)]
     pub fn new(
         meshes: MeshStorage,
         max_materials: u32,
@@ -2334,6 +2336,7 @@ impl SceneSettings {
     /// What the draws of the overlay at `place` read in this frame, or `None` while it draws
     /// nothing. Without `clocked` its values leave the time out, so they stay equal from frame to
     /// frame while nothing of the overlay changes.
+    #[optimize(size)]
     pub(crate) fn overlay_frame(
         &self,
         place: usize,
@@ -3368,6 +3371,9 @@ impl SceneSettings {
     pub fn set_background_source(&mut self, mut background: Option<Background>) {
         if let Some(background) = background.as_mut() {
             background.sun_visibility = self.sun_visibility();
+            // The scene shows the texture from now on, whatever overlay showed it alone before.
+            self.textures
+                .take_from_overlays(background.source.texture());
         }
         self.background = background;
         self.update_sky();
@@ -3825,6 +3831,7 @@ impl SceneSettings {
     /// custom material with textures, whose slots without a texture bind a white texel. A texture
     /// that moves to another array changes its material's group, and such a move comes with a
     /// rebuild.
+    #[optimize(size)]
     pub(crate) fn prepare_rebuild(&mut self, pipelines: &mut PipelineCache) {
         let count = self.materials.len();
         if self.materials.take_destroyed() {
@@ -4549,6 +4556,7 @@ impl SceneSettings {
     /// again, so that a frame can tell what it uploads for the overlays alone. Anything else that
     /// reads one of them keeps it out: an object or a batch of the scene, a material's level, the
     /// background, an effect or a full-screen pass.
+    #[optimize(size)]
     pub(crate) fn note_overlay_use(&mut self, scene: &SceneStorage, batches: &BatchTable) {
         let (mut materials, mut textures) = (Bitset::default(), Bitset::default());
         if scene.overlay_layers() != 0 {
@@ -4569,7 +4577,7 @@ impl SceneSettings {
             };
             for id in ids.clone().filter(|&id| only(id)) {
                 materials.insert(id);
-                for map in self.materials.maps(id).iter().filter(|map| !map.is_none()) {
+                for map in self.materials.textures_of(id).filter(|map| !map.is_none()) {
                     textures.insert(map.slot());
                 }
             }
@@ -4579,10 +4587,10 @@ impl SceneSettings {
                 }
             };
             for id in ids.filter(|&id| !only(id) && self.materials.is_live(id)) {
-                self.materials.maps(id).into_iter().for_each(&mut drop);
+                self.materials.textures_of(id).for_each(&mut drop);
             }
-            if let Some(BackgroundSource::Texture(texture)) = self.background.map(|b| b.source) {
-                drop(texture);
+            if let Some(background) = &self.background {
+                drop(background.source.texture());
             }
             let effects = self.effects().iter().map(|effect| &effect.maps);
             let passes = self.views.iter().filter_map(|view| {
@@ -5361,6 +5369,14 @@ impl SceneSettings {
     /// True when an overlay draws the pair of `mesh` and `material`.
     pub fn draws_on_overlay(&self, mesh: u32, material: u32) -> bool {
         self.overlay_pipeline_of(mesh, material, false).is_some()
+    }
+
+    /// True when an overlay draws the object in `slot` of `scene` with a pair that overlays draw.
+    /// It poses no mesh, and a draw that makes its own vertices names its place in the frame
+    /// itself.
+    pub fn slot_draws_on_overlay(&self, scene: &SceneStorage, slot: usize) -> bool {
+        (scene.skins()[slot] | scene.morphs()[slot]) == 0
+            && self.vertex_draws.draw_of(slot as u32).is_none()
     }
 
     /// What the pair of `mesh` and `material` takes light from in the camera's view, whatever

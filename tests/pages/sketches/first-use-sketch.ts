@@ -400,6 +400,15 @@ const CASES: Record<string, Case> = {
 			occluder: true,
 		});
 	},
+	overlays: ({ scene, geometry, materials }) => {
+		scene.createOverlay({ layers: 1 << 8 });
+		scene.createMesh({
+			mesh: geometry.plane({ width: 80, height: 40 }),
+			material: materials.unlit({ color: '#ffcc40' }),
+			position: [60, -40, 0],
+			layers: 1 << 8,
+		});
+	},
 	// The camera's one-sample layer takes a blended surface that asks for it, which the High preset
 	// draws with several samples. The draw adapter sets `singleLayer` for an add-on feature at the
 	// `'resolve'` frame point; no page or add-on declares such a feature today, so this case is the

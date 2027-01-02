@@ -4,12 +4,12 @@
 // bright and turns every effect on, so an effect that touches the menu changes its pixels. A box of
 // the scene stands right in front of the camera, which the menu must cover.
 //
-// In the picture tests, `text` adds three sizes of text on a see-through panel, and `scale` and `views`
+// `dark` starts with the scene of the `plain` message. In the picture tests, `text` adds three sizes of text on a see-through panel, and `scale` and `views`
 // do what the messages of those names do.
 //
 // The page's messages: `scale` fixes the render scale, `ratio` caps the pixel ratio, `plain` swaps
 // the scene for an empty black one, `views` adds two more views of the scene, `show` shows or hides
-// the overlay, `move` moves one square, `paint` refreshes the canvas texture, `box` moves the scene's
+// the overlay, `move` moves one square, `slide` moves the group that the square is under, `paint` refreshes the canvas texture, `box` moves the scene's
 // box, and `end` removes the overlay.
 import { defineSketch, type SketchContext, type Vec3 } from '@null3d/engine';
 import { loadFont } from '../../../examples/drawn-menu/atlas';
@@ -199,7 +199,10 @@ export default defineSketch(
 			colorSpace: 'srgb',
 		});
 		put(CHECKER, materials.unlit({ color: '#ffffff', map: checker }));
+		// The group stays on the scene's layer, as a sketch makes it.
+		const slider = scene.createGroup();
 		const mover = put(MOVER.from, paint(MOVER.color, true));
+		mover.setParent(slider);
 
 		if (params.has('text')) {
 			const at: Box = [128, 16, 176, 88];
@@ -211,6 +214,13 @@ export default defineSketch(
 			scene.createView({ camera, rect: [0.25, 0.25, 0.5, 0.5] });
 		};
 		if (params.has('views')) views();
+		const plain = () => {
+			scene.setBackground('#000000');
+			scene.setFog(null);
+			near.setVisible(false);
+			ground.setVisible(false);
+		};
+		if (params.has('dark')) plain();
 		const scale = Number(params.get('scale') ?? 0);
 		if (scale) quality.set({ minRenderScale: scale, maxRenderScale: scale });
 
@@ -218,15 +228,12 @@ export default defineSketch(
 			if (message === 'scale')
 				quality.set({ minRenderScale: data as number, maxRenderScale: data as number });
 			if (message === 'ratio') quality.set({ maxPixelRatio: data as number });
-			if (message === 'plain') {
-				scene.setBackground('#000000');
-				scene.setFog(null);
-				near.setVisible(false);
-				ground.setVisible(false);
-			}
+			if (message === 'plain') plain();
 			if (message === 'views') views();
 			if (message === 'show') overlay.setEnabled(data as boolean);
 			if (message === 'move') mover.setPosition(...middle(data ? MOVER.to : MOVER.from));
+			if (message === 'slide')
+				slider.setPosition(MOVER.to[0] - MOVER.from[0], MOVER.from[1] - MOVER.to[1], 0);
 			if (message === 'box') near.setPosition(0.2, 1.9, 6.5);
 			if (message === 'paint') {
 				fill([...COLORS].reverse());

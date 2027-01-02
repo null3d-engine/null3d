@@ -120,6 +120,7 @@ impl OverlayPass {
 
     /// Makes what the overlays that draw lack: the ring of frame uniforms, and the frame groups,
     /// which bind `lit` as the camera's groups do.
+    #[optimize(size)]
     pub(super) fn bind(
         &mut self,
         list: &mut DrawList,
@@ -141,6 +142,7 @@ impl OverlayPass {
 
     /// Sorts each overlay's rows and uploads what changed: the rows themselves, its uniform, its
     /// index list and its draw records.
+    #[optimize(size)]
     pub(super) fn upload(
         &mut self,
         list: &mut DrawList,
@@ -175,6 +177,7 @@ impl OverlayPass {
 
     /// Uploads the overlays' world matrices and row values that changed into the resident textures,
     /// which the scene's own upload leaves out.
+    #[optimize(size)]
     fn upload_rows(
         &self,
         list: &mut DrawList,
@@ -241,6 +244,7 @@ impl OverlayPass {
     }
 
     /// Sorts the rows of each overlay that draws and uploads its view.
+    #[optimize(size)]
     fn upload_views(
         &mut self,
         list: &mut DrawList,
@@ -284,7 +288,7 @@ impl OverlayPass {
             self.views
                 .upload(list, &mut over.arena, view, upload, &self.records)?;
             let sorted = self.culling.sorted(view);
-            let stamp = sorted.stamp();
+            let stamp = sorted.stamp(&values);
             over.changed |= std::mem::replace(&mut self.stamps[place], stamp) != stamp;
             self.draws.prepare(place, sorted, &self.layout, settings, 0);
             if new_list {
@@ -300,6 +304,7 @@ impl OverlayPass {
     /// their creation. `light_slot` names the camera's textures of lights, and `scene` the group
     /// that stands in for the scene's depth.
     #[allow(clippy::too_many_arguments)]
+    #[optimize(size)]
     pub(super) fn record(
         &self,
         list: &mut DrawList,
@@ -324,7 +329,7 @@ impl OverlayPass {
                 ids::draws_group(view),
                 self.views.sorted_records_at(view, &self.records),
                 meshes,
-                |list| self.views.bind_view(list, view, light_slot, scene, false),
+                &|list| self.views.bind_view(list, view, light_slot, scene, false),
                 &|_| false,
                 (particles, 0),
                 vertex_draws,

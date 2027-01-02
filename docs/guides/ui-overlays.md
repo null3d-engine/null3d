@@ -39,7 +39,11 @@ Choose HTML when one of these holds:
 
 An overlay draws in the same frame as the scene, so nothing between them lags. Its text and its panels are rows of instance batches, and its look is the sketch's own. The sketch paints the letters, lays them out and finds what a press hits. Put the same meaning in HTML around the canvas, as [Accessibility](accessibility.md) shows.
 
-The [drawn menu demo](https://github.com/null3d-engine/null3d/tree/main/examples/drawn-menu) draws a paint shop's menu with an overlay. The [3D labels demo](https://github.com/null3d-engine/null3d/tree/main/examples/css3d-labels) draws HTML cards that turn with the scene. The [screens demo](https://github.com/null3d-engine/null3d/tree/main/examples/canvas-screen) paints screens on walls.
+![A blue car on a stand in a dark paint shop. A see-through panel on the right lists six paints with swatches, names and prices. A small panel at the bottom left has four buttons for the render scale.](../images/api/overlays/drawn-menu.webp)
+
+The [drawn menu demo](https://github.com/null3d-engine/null3d/tree/main/examples/drawn-menu). The engine draws both panels, with their text and buttons, on an overlay.
+
+The [3D labels demo](https://github.com/null3d-engine/null3d/tree/main/examples/css3d-labels) draws HTML cards that turn with the scene. The [screens demo](https://github.com/null3d-engine/null3d/tree/main/examples/canvas-screen) paints screens on walls.
 
 ## Messages and labels
 

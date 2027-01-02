@@ -1377,6 +1377,7 @@ declare class InstanceBatch implements ViewHolder {
 	setLayers(mask: number): void;
 	setOccluder(occluder: boolean): void;
 	setReceiveShadows(receive: boolean): void;
+	setRenderOrder(order: number): void;
 	get shaderId(): number;
 	get values(): Float32Array | undefined;
 }
@@ -1660,6 +1661,7 @@ declare class LineBatch implements ViewHolder {
 	get positions(): Float32Array;
 	setActiveCount(count: number): void;
 	setLayers(mask: number): void;
+	setRenderOrder(order: number): void;
 	setWidth(width: number): void;
 }
 export type { LineBatch };
@@ -2045,6 +2047,22 @@ export interface OverlapHit {
 	object: QueryTarget | null;
 }
 
+declare class Overlay {
+	get camera(): Camera | null;
+	destroy(): void;
+	get enabled(): boolean;
+	readonly layers: number;
+	get live(): boolean;
+	setCamera(camera: Camera | null): void;
+	setEnabled(enabled: boolean): void;
+}
+export type { Overlay };
+
+export interface OverlayOptions {
+	camera?: Camera;
+	layers: number;
+}
+
 export declare const PLUGIN_INTERFACE_VERSION = 1;
 
 export interface ParentOptions {
@@ -2329,6 +2347,7 @@ declare class PointBatch {
 	get positions(): Float32Array;
 	setActiveCount(count: number): void;
 	setLayers(mask: number): void;
+	setRenderOrder(order: number): void;
 	setSize(size: number): void;
 }
 export type { PointBatch };
@@ -2835,6 +2854,7 @@ declare class Scene implements ViewHolder {
 	createLines(options: LineOptions): Promise<LineBatch>;
 	createMesh(options: MeshOptions): Mesh;
 	createOrthographicCamera(options?: OrthographicCameraOptions): OrthographicCamera;
+	createOverlay(options: OverlayOptions): Overlay;
 	createParticleBuffer(options: ParticleBufferOptions): Promise<ParticleBuffer>;
 	createPerspectiveCamera(options?: PerspectiveCameraOptions): PerspectiveCamera;
 	createPointLight(options: PointLightOptions): PointLight;
@@ -3156,6 +3176,7 @@ declare class SpriteBatch implements ViewHolder {
 	get rotations(): Float32Array;
 	setActiveCount(count: number): void;
 	setLayers(mask: number): void;
+	setRenderOrder(order: number): void;
 	get sizes(): Float32Array;
 }
 export type { SpriteBatch };
@@ -4755,6 +4776,7 @@ declare const ERROR_FIXES: {
 	E1224: string;
 	E1225: string;
 	E1226: string;
+	E1227: string;
 	E1301: string;
 	E1302: string;
 	E1303: string;
@@ -4881,6 +4903,7 @@ declare const SHADER_FEATURES: readonly [
 	"motion",
 	"motion_blur",
 	"occlusion",
+	"overlays",
 	"parallax",
 	"particles",
 	"physical_sky",

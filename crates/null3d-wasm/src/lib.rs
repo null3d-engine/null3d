@@ -11,6 +11,7 @@
 //! Functions that can fail return an error code (0 for success), or 0 in place of a handle or an
 //! address; `lastErrorCode` and `lastErrorDetail` then describe the failure with the codes of the
 //! engine's error table.
+#![feature(optimize_attribute)]
 #![cfg_attr(not(panic = "immediate-abort"), feature(alloc_error_hook))]
 
 use std::alloc::Layout;
@@ -4148,6 +4149,7 @@ pub fn fail_texture_reload(texture: u32) {
 // the numbers about one texture. Fails with 0 for a texture that is not live.
 /// Reads one of the texture store's numbers.
 #[wasm_bindgen(js_name = textureStat)]
+#[optimize(size)]
 pub fn texture_stat(field: u32, texture: u32) -> f64 {
     let mut value = 0.0;
     with_engine(|e| {
@@ -4407,13 +4409,15 @@ pub fn clear_overlay_camera(place: u32) -> u32 {
     })
 }
 
-/// True when an overlay draws mesh `mesh` with material `material`, for the check of development
-/// builds.
+/// True when an overlay draws mesh `mesh` with material `material` for the object in scene slot
+/// `slot`, or for a batch with slot 0. Development builds check with it.
 #[wasm_bindgen(js_name = drawsOnOverlay)]
-pub fn draws_on_overlay(mesh: u32, material: u32) -> bool {
+pub fn draws_on_overlay(mesh: u32, material: u32, slot: u32) -> bool {
     value_with_engine(|e| {
         let settings = e.renderer.settings();
-        Ok(u32::from(settings.draws_on_overlay(mesh, material)))
+        let draws = settings.draws_on_overlay(mesh, material)
+            && (slot == 0 || settings.slot_draws_on_overlay(&e.scene, slot as usize));
+        Ok(u32::from(draws))
     }) != 0
 }
 

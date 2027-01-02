@@ -2,8 +2,8 @@
 // and reads its pixels through the engine after each change: of the render scale, the scene, the
 // views, the menu itself, the canvas's size, its pixel ratio and the GPU device. Each step adds what
 // it found wrong to the list that the page reports. With ?still, the page follows the still-camera
-// accumulation instead: the view comes to rest, one square of the menu moves, and the page reports
-// how many frames the view then drew before it rested again.
+// accumulation instead: the view comes to rest, one square of the menu moves, by itself and then
+// under a group, and the page reports how many frames the view then drew before it rested again.
 import { createEngine, type Engine } from '@null3d/engine';
 import { Slot } from '../../packages/engine/src/shared/control';
 import { engineSlots, watchEngine } from './lib/engine-watch';
@@ -188,11 +188,19 @@ run('overlay', async () => {
 			'moved at rest',
 			wrongAt(await engine.captureFrame(), MOVER.to, srgbOf(MOVER.color), 'the square'),
 		);
+		engine.postToSketch('move', false);
+		await rest(slots);
+		engine.postToSketch('slide', null);
+		const afterSlide = await rest(slots);
+		step(
+			'moved with its group at rest',
+			wrongAt(await engine.captureFrame(), MOVER.to, srgbOf(MOVER.color), 'the square'),
+		);
 		engine.postToSketch('box', null);
 		const afterScene = await rest(slots);
 		await engine.destroy();
 		stopWatch();
-		return { ...reported, wrong, toRest, afterMove, afterScene };
+		return { ...reported, wrong, toRest, afterMove, afterSlide, afterScene };
 	}
 
 	engine.postToSketch('views', null);

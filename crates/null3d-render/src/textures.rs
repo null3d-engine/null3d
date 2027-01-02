@@ -2405,6 +2405,13 @@ impl TextureStore {
         }
     }
 
+    /// Notes that the scene shows `texture` too, so its new texels reach a resting view.
+    pub(crate) fn take_from_overlays(&mut self, texture: Handle) {
+        if !texture.is_none() {
+            self.overlay_only.clear(texture.slot());
+        }
+    }
+
     /// True when the last recorded texture work did more than give new texels to textures that
     /// only overlays draw, such as an upload of a texture that the scene shows, or an array that
     /// grew.
@@ -3112,6 +3119,7 @@ impl TextureStore {
     /// Forgets every GPU object after the thread that draws replaced the GPU. Textures whose
     /// images the thread still holds, or whose data the store still holds, upload again from the
     /// start; the rest wait for new texels.
+    #[optimize(size)]
     pub fn reset_gpu(&mut self) {
         if self.apart {
             // The GPU holds what the load-only frames made. Only the render graph's targets are new.

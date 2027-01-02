@@ -83,6 +83,7 @@ impl OverlayPass {
 
     /// Makes what the overlays that draw lack: the frame uniform buffer, and the frame group, which
     /// binds `inputs` as the camera's group does.
+    #[optimize(size)]
     pub(super) fn bind(
         &mut self,
         list: &mut DrawList,
@@ -106,6 +107,7 @@ impl OverlayPass {
     }
 
     /// Sorts each overlay's rows and uploads what changed: its uniform and its instances.
+    #[optimize(size)]
     pub(super) fn upload(
         &mut self,
         list: &mut DrawList,
@@ -145,7 +147,7 @@ impl OverlayPass {
                 continue;
             };
             let view = ViewId::overlay(place);
-            let stamp = self.draws.sorted(view).stamp();
+            let stamp = self.draws.sorted(view).stamp(frame);
             over.changed |= std::mem::replace(&mut self.stamps[place], stamp) != stamp;
             if self.written[place].as_ref() != Some(&frame.uniform) {
                 over.arena
@@ -170,6 +172,7 @@ impl OverlayPass {
 
     /// Records the overlays inside the render pass that the render graph began, in the order of
     /// their creation.
+    #[optimize(size)]
     pub(super) fn record(
         &self,
         list: &mut DrawList,

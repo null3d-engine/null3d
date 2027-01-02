@@ -2957,7 +2957,7 @@ impl FrameGraph {
         self.declare_step_after(|steps| &mut steps.moment, scene);
         // The still accumulation blends the color that the final pass would show, so it follows
         // every step that writes that color, the moment layer's anti-aliasing among them.
-        self.declare_accumulate();
+        let still = self.declare_accumulate();
         let resolve = Pass::new("Resolve", PassKind::Resolve)
             .reads(SCENE_COLOR)
             .writes(CANVAS);
@@ -2978,6 +2978,11 @@ impl FrameGraph {
         });
         if two_step {
             self.declare_step_shown(|steps| &mut steps.taa, scene);
+        }
+        // The still build comes right before the final pass, after the first of the two steps, so
+        // that they share the one render pass that draws on the canvas.
+        if let Some(still) = still {
+            self.add(still, Role::Canvas(CanvasStep::FinalStill));
         }
         let shown = two_step.then(|| self.shown_output());
         let (mut final_pass, outlined, step) =
@@ -3353,16 +3358,15 @@ impl FrameGraph {
         self.steps.bloom.declared().then_some(BLOOM_LEVELS[0])
     }
 
-    /// Keeps the still-camera accumulation's history and declares its blend and the final pass's
-    /// still build while the page lets a view accumulate (see [`StillView`]).
-    fn declare_accumulate(&mut self) {
-        let Some(target) = self.canvas_passes.still.declare() else {
-            return;
-        };
+    /// Keeps the still-camera accumulation's history and declares its blend while the page lets a
+    /// view accumulate (see [`StillView`]). Returns the final pass's still build, to declare before
+    /// the final pass.
+    fn declare_accumulate(&mut self) -> Option<Pass> {
+        let target = self.canvas_passes.still.declare()?;
         self.graph.keep(accumulate::HISTORY, target, Size::Full);
         let [blend, still] = StillView::passes(self.color_output());
         self.add(blend, Role::Canvas(CanvasStep::Accumulate));
-        self.add(still, Role::Canvas(CanvasStep::FinalStill));
+        Some(still)
     }
 
     /// Says whether the page lets a still view accumulate its frames. Hold mode and the image tests

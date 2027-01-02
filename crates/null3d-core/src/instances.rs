@@ -1916,6 +1916,7 @@ pub struct BatchTable {
 
 impl BatchTable {
     /// Adds the bytes that the table and its batches hold to the memory register.
+    #[optimize(size)]
     pub fn account(&self, register: &mut MemoryRegister) {
         let mut use_ = MemoryUse::default();
         for array in [

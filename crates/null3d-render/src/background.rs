@@ -82,6 +82,17 @@ pub enum BackgroundSource {
     Atmosphere(Atmosphere),
 }
 
+impl BackgroundSource {
+    /// The texture that a material may show too, or `Handle::NONE`. A cube texture belongs to
+    /// another table of handles, which no material reads.
+    pub(crate) fn texture(&self) -> Handle {
+        match self {
+            Self::Texture(texture) => *texture,
+            _ => Handle::NONE,
+        }
+    }
+}
+
 /// The scene's background as the sketch sets it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Background {

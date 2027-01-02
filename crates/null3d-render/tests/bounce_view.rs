@@ -113,3 +113,23 @@ fn a_mark_moves_to_the_view_as_it_stands_and_hidden_objects_count_for_nothing() 
         .unwrap();
     assert!(check(&mut world, &mut mark, false));
 }
+
+#[test]
+fn objects_of_an_overlay_count_for_nothing() {
+    const MENU: u32 = 1 << 8;
+    let mut world = World::new();
+    let mut mark = ViewMark::default();
+    // The camera draws every layer, and the overlay takes its objects out of the scene.
+    let settings = world.renderer.settings_mut();
+    settings.set_layers(ViewId::CAMERA, u32::MAX);
+    world.scene.set_overlay_layers(MENU);
+    world.batches.set_overlay_layers(MENU);
+    assert!(!check(&mut world, &mut mark, false));
+    for k in 0..10 {
+        let at = [k as f32 * 0.1, 0.0, 0.0];
+        let object = world.add_object_at(&base_box(), Shading::Unlit, 0, at);
+        let layers = null3d_core::scene::Command::set_layers(object, MENU);
+        world.scene.apply_commands(&[layers], world.frame).unwrap();
+    }
+    assert!(!check(&mut world, &mut mark, false));
+}

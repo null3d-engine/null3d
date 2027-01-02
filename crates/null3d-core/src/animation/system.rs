@@ -453,6 +453,7 @@ impl ClipEvents {
 
 impl Animations {
     /// Adds the bytes that the animation table's arrays hold to the memory register.
+    #[optimize(size)]
     pub fn account(&self, register: &mut MemoryRegister) {
         let mut use_ = MemoryUse::default();
         for array in [
@@ -624,6 +625,7 @@ impl Animations {
     /// must be made again. Returns the old matrix buffers, which a frame's draw list that a
     /// thread still replays may read: the caller keeps them until no such list remains. A
     /// capacity no larger than the current one stays as it is. On failure the table is unchanged.
+    #[optimize(size)]
     pub fn try_grow(
         &mut self,
         instances: u32,

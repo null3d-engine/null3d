@@ -560,6 +560,7 @@ pub struct CpuCulledRenderer {
 }
 
 impl CpuCulledRenderer {
+    #[optimize(size)]
     pub fn new(mut config: CpuCulledConfig) -> Self {
         assert!(
             config.max_materials <= sizes::MAX_MATERIALS,
@@ -852,6 +853,7 @@ impl CpuCulledRenderer {
     /// shadow maps. `wanted` says which of the other layouts a pass draws: the outlined objects,
     /// the objects whose material has a scatter radius, and the objects whose material keeps its
     /// display color; and whether the scene's draws get their motion pipelines.
+    #[optimize(size)]
     fn rebuild_layout(
         &mut self,
         input: &FrameInput<'_>,
@@ -1029,9 +1031,9 @@ impl CpuCulledRenderer {
                 targets,
                 input.scene,
                 input.batches,
-                place,
+                &place,
                 RESIDENT,
-                |slot, key| skins.sorted_pipeline(slot, key),
+                &|slot, key| skins.sorted_pipeline(slot, key),
                 weighted,
                 moment,
                 self.graph.single_targets(targets),
@@ -1047,9 +1049,9 @@ impl CpuCulledRenderer {
                 targets,
                 input.scene,
                 input.batches,
-                place,
+                &place,
                 RESIDENT,
-                |_, _| SkinnedPipeline::NotSkinned,
+                &|_, _| SkinnedPipeline::NotSkinned,
                 None,
                 None,
                 None,
@@ -1069,9 +1071,9 @@ impl CpuCulledRenderer {
                     targets,
                     input.scene,
                     input.batches,
-                    place,
+                    &place,
                     RESIDENT,
-                    |_, _| SkinnedPipeline::NotSkinned,
+                    &|_, _| SkinnedPipeline::NotSkinned,
                     None,
                     None,
                     None,
@@ -1096,9 +1098,9 @@ impl CpuCulledRenderer {
                     targets,
                     input.scene,
                     input.batches,
-                    place,
+                    &place,
                     RESIDENT,
-                    |slot, key| skins.sorted_pipeline(slot, key),
+                    &|slot, key| skins.sorted_pipeline(slot, key),
                     None,
                     None,
                     None,
@@ -1319,6 +1321,7 @@ impl CpuCulledRenderer {
     /// material it holds and one for each material's custom values, and three.js's table of
     /// specular terms in the columns after them, and of the shadows' settings block and comparison
     /// sampler.
+    #[optimize(size)]
     fn create_fixed(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
         shadows::create_objects(list, SHARED.shadows, SHARED.shadow_sampler, None)?;
         list.push(
@@ -2567,7 +2570,7 @@ impl CpuCulledRenderer {
                         draws,
                         at,
                         meshes,
-                        bind,
+                        &bind,
                         &hidden,
                         (particles, opaque.frame_slot(view)),
                         vertex_draws,
@@ -2593,7 +2596,7 @@ impl CpuCulledRenderer {
                         draws,
                         at,
                         meshes,
-                        bind,
+                        &bind,
                         &hidden,
                         (particles, opaque.frame_slot(view)),
                         vertex_draws,
@@ -2628,7 +2631,7 @@ impl CpuCulledRenderer {
                         draws,
                         at,
                         meshes,
-                        bind,
+                        &bind,
                         &hidden,
                         (particles, opaque.frame_slot(view)),
                         vertex_draws,
@@ -2714,7 +2717,7 @@ impl CpuCulledRenderer {
                         ids::draws_group(view),
                         at,
                         meshes,
-                        bind,
+                        &bind,
                         &hidden,
                         (particles, opaque.frame_slot(view)),
                         vertex_draws,

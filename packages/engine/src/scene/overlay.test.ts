@@ -26,6 +26,8 @@ function fakeCore() {
 		calls.push(['lens', camera, target]);
 		return 0;
 	};
+	/** The slots of the objects that an animation or morph targets pose. */
+	const posed = new Set<number>();
 	const glue = {
 		meshCenter: () => 0,
 		sceneCapacity: () => CAPACITY,
@@ -61,8 +63,9 @@ function fakeCore() {
 			places[place - 1] = false;
 			return 0;
 		},
-		/** The material of place 1 is unlit, and any other takes light. */
-		drawsOnOverlay: (_mesh: number, material: number) => material === 1,
+		/** The material of place 1 is unlit, and any other takes light. A posed object draws nothing. */
+		drawsOnOverlay: (_mesh: number, material: number, slot: number) =>
+			material === 1 && !posed.has(slot),
 		lastErrorCode: () => 0,
 		lastErrorDetail: () => 0,
 	};
@@ -71,7 +74,7 @@ function fakeCore() {
 	const box = new MeshGeometry(1, 1, core);
 	const unlit = new Material(1, core, 'materials.unlit');
 	const lit = new Material(2, core, 'materials.standard');
-	return { scene, calls, box, unlit, lit };
+	return { scene, calls, box, unlit, lit, posed };
 }
 
 /** The error that `call` throws. */
@@ -157,6 +160,23 @@ describe('overlays', () => {
 		expect(errors.map((error) => error?.code)).toEqual(['E1227', 'E1227', undefined]);
 		expect(errors[0]?.message).toContain(title.describe());
 		expect(errors[1]?.message).toContain(rows.describe());
+	});
+
+	test('a development build names a batch of lines and a posed mesh, and no destroyed material', () => {
+		const { scene, box, unlit, lit, posed } = fakeCore();
+		scene.createOverlay({ layers: MENU });
+		const figure = scene.createMesh({ mesh: box, material: unlit, layers: MENU, name: 'figure' });
+		posed.add(figure.slot);
+		expect(scene.checkOverlays()?.message).toContain(figure.describe());
+		// A batch of lines lists no material among what it uses.
+		const lines = scene.createInstances(box, 3, { material: unlit, layers: MENU });
+		(lines.uses.materials as Material[]).length = 0;
+		const error = scene.checkOverlays();
+		expect(error?.code).toBe('E1227');
+		expect(error?.message).toContain(lines.describe());
+		scene.createMesh({ mesh: box, material: lit, layers: MENU });
+		Object.assign(lit, { liveId: 0 });
+		expect(scene.checkOverlays()).toBeUndefined();
 	});
 
 	test('a batch takes its draw order, and refuses one that is not finite', () => {

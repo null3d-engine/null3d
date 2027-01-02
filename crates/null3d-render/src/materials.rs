@@ -2446,6 +2446,13 @@ impl MaterialTable {
         maps
     }
 
+    /// Every texture that a material reads, with `Handle::NONE` among them: its maps, its
+    /// displacement map and its light map's direction map.
+    pub(crate) fn textures_of(&self, id: u32) -> impl Iterator<Item = Handle> + use<> {
+        let others = [self.displacement_map(id), self.light_map_direction(id)];
+        self.maps(id).into_iter().chain(others)
+    }
+
     /// The transmission or thickness map of a material, in that order, or `Handle::NONE`.
     pub fn volume_map(&self, id: u32, thickness: bool) -> Handle {
         self.volume

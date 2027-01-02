@@ -967,6 +967,7 @@ impl ViewMark {
             if meshes[row] == 0
                 || object_flags[row] & flags::VISIBLE == 0
                 || !shares_layer(layers[row], view.layers)
+                || scene.in_overlay(row)
             {
                 continue;
             }
@@ -981,7 +982,8 @@ impl ViewMark {
             }
         }
         for (k, (_, batch)) in batches.iter().enumerate() {
-            if batch.mesh() == 0 || !shares_layer(batch.layers(), view.layers) {
+            let drawn = shares_layer(batch.layers(), view.layers) && !batches.in_overlay(batch);
+            if batch.mesh() == 0 || !drawn {
                 continue;
             }
             if batch_in_view(batch, table, parity, view) {
