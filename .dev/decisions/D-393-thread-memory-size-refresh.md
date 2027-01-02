@@ -31,7 +31,7 @@ iPhone 17 first visits in BrowserStack Automate, from the examples' production b
 | 26.2 | 2 of 4 failed with E1404 (Skyway and island at the third preset failed; two network runs passed) | 3 of 3 passed, all the instances demo; Skyway and island never ran there |
 | 26.5 and 26.6 | 0 failures | 0 failures |
 
-Automate offers only "iOS 26" ([Where Automate differs from Live](../devices.md#where-automate-differs-from-live)). Safari 26.2 came up in 3 of 32 sessions, then in none of 23 more, so the fixed build never ran on it.
+Automate offers only "iOS 26" ([Where Automate differs from Live](../devices.md#what-cloud-runs-taught-us)). Safari 26.2 came up in 3 of 32 sessions, then in none of 23 more, so the fixed build never ran on it.
 
 A test page with no engine shows the fault. A worker makes an instance of a small module on a shared memory of one page. The main thread grows the memory to 17 pages. The worker then fills 1 KiB at the start of the new pages with `memory.fill`. Playwright's WebKit builds give:
 

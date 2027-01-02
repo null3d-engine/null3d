@@ -136,7 +136,7 @@ describe('fromLoopback', () => {
 	});
 
 	it('counts a tunnel by its host name, and any other peer, as remote', () => {
-		expect(asked('127.0.0.1', 'bs-local.com:3001')).toBe(false);
+		expect(asked('127.0.0.1', 'localhost.lambdatest.com:3001')).toBe(false);
 		expect(asked('192.168.1.20', 'localhost:5174')).toBe(false);
 		expect(asked('100.64.0.7', '100.64.0.2:5174')).toBe(false);
 		expect(asked('192.168.1.20', 'my-mac.local:5174')).toBe(false);
@@ -146,7 +146,7 @@ describe('fromLoopback', () => {
 describe('compressAnswers', () => {
 	let server: Server;
 	let port = 0;
-	const REMOTE = 'bs-local.com:3001';
+	const REMOTE = 'localhost.lambdatest.com:3001';
 
 	beforeAll(async () => {
 		({ server, port } = await serve([compressAnswers((req) => !fromLoopback(req))], (req, res) => {

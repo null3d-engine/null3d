@@ -8,9 +8,9 @@ Each device and browser has a folder in [`tested-devices/`](tested-devices/). Th
 
 A new run is a new file, so two pull requests that record runs do not edit the same lines. They clash only when both add a device, a fact or a known issue at one place. [D-97](decisions/D-97-tested-devices-per-file.md) gives the reasons.
 
-The dates are the dates in the run names, which are in UTC. An empty cell means that nobody recorded the fact. "TestingBot's device list" or "BrowserStack's device list" marks a fact that the browser does not report, read from the cloud's own list of devices.
+The dates are the dates in the run names, which are in UTC. An empty cell means that nobody recorded the fact. "TestingBot's device list", "BrowserStack's device list" or "TestMu's device list" marks a fact that the browser does not report, read from the cloud's own list of devices.
 
-The Where fact names the place of each run: the owner's phone, tablet or Mac, TestingBot's device cloud, BrowserStack Live, or BrowserStack Automate. On BrowserStack Live, a person picks the device and the browser in each session. On BrowserStack Automate, the device runner opens and drives each session, with nobody at it ([Device sessions](devices.md#browserstack-automate)).
+The Where fact names the place of each run: the owner's phone, tablet or Mac, TestingBot's device cloud, BrowserStack Live, BrowserStack Automate, or TestMu automation. On BrowserStack Live, a person picked the device and the browser in each session. On BrowserStack Automate and TestMu automation, the device runner opens and drives each session, with nobody at it ([Device sessions](devices.md#testmus-device-cloud)).
 
 ## The public list
 

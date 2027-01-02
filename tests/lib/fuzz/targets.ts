@@ -25,7 +25,7 @@ import { readUfbx } from '../../../packages/cli/src/assets/fbx.js';
 import { decodeTga, readHeights } from '../../../packages/cli/src/assets/image-files.js';
 import { readPlyData } from '../../../packages/cli/src/assets/ply.js';
 import { readStl, weldSolid } from '../../../packages/cli/src/assets/stl.js';
-import { EngineError } from '../../../packages/engine/src/errors/engine-error.ts';
+import { EngineError, errorFixesReady } from '../../../packages/engine/src/errors/engine-error.ts';
 import { readLampFile } from '../../../packages/engine/src/lamps/lamp-file.ts';
 import {
 	directionLevelSize,
@@ -523,6 +523,9 @@ export const TARGETS: readonly Target[] = [
 		mutators: TEXT,
 		// Each file that reads makes a picture of the whole sphere, which takes milliseconds.
 		weight: 0.05,
+		// Errors wait in a list for the text of their fixes, and the cases leave no time for that
+		// file to load, so it loads before them.
+		setup: errorFixesReady,
 		read: (bytes) => readLampFile(bytes),
 		refuses: (error) => error instanceof EngineError && error.code === 'E1452',
 	},

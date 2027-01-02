@@ -1,22 +1,19 @@
-// Times first and repeat visits of the first-visit page on BrowserStack Automate's phones. Each
+// Times first and repeat visits of the first-visit page on TestMu AI's phones. Each
 // session is a new browser on a clean phone, so its first load is a cold visit, and each later load
-// of the session a repeat one. `serve.ts` and a tunnel named as `TUNNEL` below must run. From the repository root:
-//   bun bench/research/first-visit/scripts/phones.ts --device iphone13 --build base --sessions 3
+// of the session a repeat one. `serve.ts` must run. From the repository root:
+//   tools/testmu-tunnel.sh ~/.testmu-tunnel 6480 bun bench/research/first-visit/scripts/phones.ts --device iphone13 --build base --sessions 3
 // Options: --repeats <n> repeat visits in each session (2), --query <switches> for every load,
 // --page <file> another page of the build,
 // such as `compile.html` of the build `compile`, --port <n> the server's (6480), --label <name> for the result files.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { type CloudDevice, TUNNEL_HOST } from '../../../../tests/lib/cloud-devices.ts';
 import {
-	authHeaders,
 	capabilities,
-	certificateScript,
-	HUB_URL,
 	readCredentials,
-	redactor,
-} from '../../../../tests/lib/browserstack.ts';
-import type { CloudDevice } from '../../../../tests/lib/browserstack-devices.ts';
-import { webDriver } from '../../../../tests/lib/webdriver.ts';
+	TUNNEL_VARIABLE,
+	testMuDrivers,
+} from '../../../../tests/lib/testmu.ts';
 import { summary, type Visit } from './summary.ts';
 
 const ios = { os: 'ios', browser: 'safari' } as const;
@@ -24,10 +21,10 @@ const android = { os: 'android', browser: 'chrome' } as const;
 const DEVICES: Record<string, Omit<CloudDevice, 'tier'>> = {
 	iphone13: { ...ios, runner: 'iphone13', device: 'iPhone 13', osVersion: '18' },
 	iphone17: { ...ios, runner: 'iphone17', device: 'iPhone 17 Pro Max', osVersion: '26' },
-	pixel9: { ...android, runner: 'pixel9', device: 'Google Pixel 9', osVersion: '15.0' },
-	s23: { ...android, runner: 's23', device: 'Samsung Galaxy S23', osVersion: '13.0' },
+	pixel9: { ...android, runner: 'pixel9', device: 'Pixel 9', osVersion: '15' },
+	s23: { ...android, runner: 's23', device: 'Galaxy S23', osVersion: '13' },
 };
-/** How long a page may take to load before the certificate warning is taken to hold it. */
+/** How long a page may take to load before the load counts as failed. */
 const PAGE_LOAD_MS = 20_000;
 /** How many failed loads of a session are made up for with another load. */
 const TRIES = 4;
@@ -58,13 +55,9 @@ const answer = <T>(call: Promise<T>): Promise<T> =>
 		}),
 	]);
 
-const credentials = readCredentials();
-const driver = webDriver(HUB_URL, authHeaders(credentials), redactor(credentials));
-/**
- * The tunnel's name, given to BrowserStackLocal as `--local-identifier`. Without one, a session may
- * go through another tunnel of the account.
- */
-const TUNNEL = 'null3d-first-visit';
+const driver = testMuDrivers(readCredentials())(phone as CloudDevice);
+const tunnel = process.env[TUNNEL_VARIABLE];
+if (!tunnel) throw new Error('run this command through tools/testmu-tunnel.sh');
 /** True on one of the server's own pages. */
 const LOADED = "return document.title === 'ready' || !!window.__firstVisit;";
 /** What the browser shows, for a visit that gave no result. */
@@ -80,7 +73,7 @@ for (let s = 1; s <= Number(option('sessions', '1')); s++) {
 	const names = {
 		build: `first-visit ${label}`,
 		session: `${label} ${s}`,
-		localIdentifier: TUNNEL,
+		tunnel,
 	};
 	const session = await driver.newSession({
 		...capabilities(phone as CloudDevice, names),
@@ -91,9 +84,8 @@ for (let s = 1; s <= Number(option('sessions', '1')); s++) {
 	process.once('SIGTERM', release);
 	const visits: Visit[] = [];
 	try {
-		const base = `https://bs-local.com:${option('port', '6480')}`;
-		// Loads a page and passes the certificate warning that Safari shows in its place, which it can
-		// report as a failed load. The first page of the session is an empty one, so the first scene
+		const base = `https://${TUNNEL_HOST}:${option('port', '6480')}`;
+		// Loads a page, whose load the browser can report as failed though it stands. The first page of the session is an empty one, so the first scene
 		// load is still a cold visit.
 		const open = async (path: string) => {
 			const failed = await answer(driver.navigate(session, `${base}/${path}`)).then(
@@ -101,10 +93,7 @@ for (let s = 1; s <= Number(option('sessions', '1')); s++) {
 				(error: Error) => error,
 			);
 			if (await answer(driver.execute(session, LOADED)).catch(() => false)) return;
-			const pass = certificateScript(phone as CloudDevice);
-			if (!pass) throw failed ?? new Error(`${path} did not load`);
-			console.log(`passing the certificate warning at ${path}`);
-			await answer(driver.execute(session, pass));
+			throw failed ?? new Error(`${path} did not load`);
 		};
 		await open('blank.html');
 		// A file that the tunnel loses fails the start before any shader compiles. So a failed load is

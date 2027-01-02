@@ -18,6 +18,7 @@ interface CapabilitiesResult {
 		webgl2: {
 			available: boolean;
 			extensions: Record<string, boolean>;
+			compressedParts: boolean | null;
 			floatRenderTargets: {
 				rgba16f: FloatTargetTest;
 				rgba32f: FloatTargetTest;
@@ -49,4 +50,6 @@ test('the capability report says which float textures WebGL2 renders into', asyn
 	});
 	// The packed format's conversion is measured where the format draws, and null elsewhere.
 	expect([true, false, null]).toContain(webgl2.floatRenderTargets?.r11fG11fB10f.roundsTowardZero);
+	// A browser with a compressed format takes a part of a layer below its top.
+	expect([true, null]).toContain(webgl2.compressedParts);
 });

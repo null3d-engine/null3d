@@ -166,6 +166,11 @@ export interface WebGL2Report {
 		texSubImage2D: boolean;
 	} | null;
 	/**
+	 * Whether a texture array takes a part of a compressed layer that starts below the layer's top.
+	 * Where it does not, the engine uploads whole layers. Null without a compressed format.
+	 */
+	compressedParts: boolean | null;
+	/**
 	 * Whether the device renders into float textures, which high dynamic range color needs. The
 	 * engine tests a 16-bit and a 32-bit float RGBA texture, and the 32-bit packed format
 	 * `R11F_G11F_B10F`, which holds three channels in half the bytes of the 16-bit one. `complete`
@@ -335,6 +340,39 @@ function probeSharedUploads(gl: WebGL2RenderingContext): WebGL2Report['sharedMem
 	}
 	gl.deleteTexture(texture);
 	return { bufferSubData, texSubImage2D };
+}
+
+/** A format of 16-byte blocks of 4 x 4 texels for each extension that brings one. */
+const COMPRESSED_PROBE_FORMATS = [
+	['WEBGL_compressed_texture_astc', 0x93b0],
+	['EXT_texture_compression_bptc', 0x8e8c],
+	['WEBGL_compressed_texture_etc', 0x9278],
+] as const;
+
+/**
+ * Whether a texture array takes the lower half of a compressed layer, or null without a compressed
+ * format. Some OpenGL ES drivers refuse every part that starts below the top.
+ */
+export function probeCompressedParts(
+	gl: WebGL2RenderingContext,
+	extensions: Readonly<Record<string, boolean>>,
+): boolean | null {
+	const format = COMPRESSED_PROBE_FORMATS.find(([extension]) => extensions[extension])?.[1];
+	if (format === undefined) return null;
+	clearErrors(gl);
+	const array = gl.TEXTURE_2D_ARRAY;
+	const texture = gl.createTexture();
+	try {
+		gl.bindTexture(array, texture);
+		gl.texStorage3D(array, 1, format, 4, 8, 1);
+		gl.compressedTexSubImage3D(array, 0, 0, 4, 0, 4, 4, 1, format, new Uint8Array(16));
+		return gl.getError() === gl.NO_ERROR;
+	} catch {
+		return false;
+	} finally {
+		gl.deleteTexture(texture);
+		clearErrors(gl);
+	}
 }
 
 /** Reads the errors that earlier calls left, so they do not reach later checks. Each read clears one. */
@@ -526,6 +564,7 @@ function probeWebGL2(
 		maxViewportDims: null,
 		maxUniformBlockSize: null,
 		sharedMemoryUploads: null,
+		compressedParts: null,
 		floatRenderTargets: null,
 		renderer: null,
 	};
@@ -555,6 +594,7 @@ function probeWebGL2(
 			],
 			maxUniformBlockSize: gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) as number,
 			sharedMemoryUploads: probeSharedUploads(gl),
+			compressedParts: probeCompressedParts(gl, extensions),
 			floatRenderTargets: {
 				rgba16f: readsAs(probeFloatTarget(gl, gl.RGBA16F), floatReadback),
 				rgba32f: readsAs(probeFloatTarget(gl, gl.RGBA32F), floatReadback),

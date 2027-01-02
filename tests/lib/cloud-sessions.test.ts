@@ -1,12 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import {
-	ACCEPT_SSL_SCRIPT,
-	authHeaders,
-	capabilities,
-	certificateScript,
-	redactor,
-} from './browserstack.ts';
-import { type CloudDevice, cloudDevice } from './browserstack-devices.ts';
+import { type CloudDevice, cloudDevice } from './cloud-devices.ts';
 import {
 	ALLOW_XPATH,
 	type CloudAccount,
@@ -15,13 +8,16 @@ import {
 	FRAME_SCRIPT,
 	NATIVE_CONTEXT,
 	NETWORK_PROMPT_XPATH,
+	OPEN_TRIES,
 	PROMPT_HOLD,
 	STATUS_SCRIPT,
 	UNANSWERED_POLLS,
 	VISIBILITY_SCRIPT,
 } from './cloud-sessions.ts';
+import { authHeaders, capabilities, redactor } from './testmu.ts';
 import { type WebDriver, WebDriverError, webDriver } from './webdriver.ts';
 
+const NAMES = { build: 'build-1', tunnel: 'tunnel-1' };
 const CREDENTIALS = { user: 'tester-user-1', key: 'secret-access-key-123' };
 
 /** One request that the fake WebDriver server received. */
@@ -59,7 +55,7 @@ function fakeHub(
 	const change = () => {
 		drawing = options.drawing?.shift() ?? drawing;
 	};
-	let status = 'bsiphone17-safari: waiting for a run';
+	let status = 'tmiphone17-safari: waiting for a run';
 	const answer = (value: unknown, httpStatus = 200) =>
 		Response.json({ value }, { status: httpStatus });
 	const server = Bun.serve({
@@ -154,51 +150,46 @@ function sessionsOn(
 	marks: unknown[] = [],
 	pollMs = 60_000,
 	wrap: (driver: WebDriver) => WebDriver = (driver) => driver,
+	link: CloudAccount['link'] = async (id) => `https://cloud.example/sessions/${id}`,
 ) {
 	const devices = new Map(
-		['bsiphone17-safari', 'bspixel10-chrome'].map((name) => [
+		['tmiphone17-safari', 'tmpixel10-chrome'].map((name) => [
 			name,
 			cloudDevice(name) as CloudDevice,
 		]),
 	);
+	const driver = wrap(webDriver(fake.url, authHeaders(CREDENTIALS), redactor(CREDENTIALS)));
 	const account: CloudAccount = {
-		capabilities: (device, runner) => capabilities(device, { build: 'build-1', session: runner }),
-		certificateScript,
-		link: async (id) => `https://automate.example/sessions/${id}`,
+		driver: () => driver,
+		capabilities: (device, runner) => capabilities(device, { ...NAMES, session: runner }),
+		link,
 		mark: async (id, passed, reason) => {
 			marks.push({ id, passed, reason });
 		},
 	};
-	const driver = webDriver(fake.url, authHeaders(CREDENTIALS), redactor(CREDENTIALS));
-	return new CloudSessions(
-		devices,
-		wrap(driver),
-		account,
-		(line) => lines.push(line),
-		pollMs,
-		FRAME_WAIT_MS,
-	);
+	return new CloudSessions(devices, account, (line) => lines.push(line), pollMs, FRAME_WAIT_MS);
 }
 
 /** The tests' wait for a frame, short, as the fake page answers at once. */
 const FRAME_WAIT_MS = 20;
 
-const PAGE = 'https://bs-local.com:3001/tests/pages/runner.html?listen&runner=bsiphone17-safari';
+const PAGE =
+	'https://localhost.lambdatest.com:3001/tests/pages/runner.html?listen&runner=tmiphone17-safari';
 
 describe('CloudSessions', () => {
-	it('opens a session on the device, loads the page, passes the certificate warning on iOS, and ends it', async () => {
+	it('opens a session on the device, loads the page, and ends it', async () => {
 		hub = fakeHub();
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		expect(await sessions.open('bsiphone17-safari', PAGE)).toBe(true);
-		const [create, navigate, accept] = hub.received;
+		expect(await sessions.open('tmiphone17-safari', PAGE)).toBe(true);
+		const [create, navigate] = hub.received;
 		expect(create?.path).toBe('/session');
 		const caps = (create!.body!.capabilities as { alwaysMatch: Record<string, unknown> })
 			.alwaysMatch;
 		expect(caps).toEqual(
-			capabilities(cloudDevice('bsiphone17-safari') as CloudDevice, {
-				build: 'build-1',
-				session: 'bsiphone17-safari',
+			capabilities(cloudDevice('tmiphone17-safari') as CloudDevice, {
+				...NAMES,
+				session: 'tmiphone17-safari',
 			}),
 		);
 		expect(navigate).toMatchObject({
@@ -206,25 +197,22 @@ describe('CloudSessions', () => {
 			path: '/session/session-1/url',
 			body: { url: PAGE },
 		});
-		expect(accept?.body?.script).toBe(ACCEPT_SSL_SCRIPT);
 		expect(
 			hub.received.every((r) => r.authorization === authHeaders(CREDENTIALS).authorization),
 		).toBe(true);
-		expect(lines).toContain(
-			'bsiphone17-safari: session https://automate.example/sessions/session-1',
-		);
-		await sessions.close('bsiphone17-safari');
+		expect(lines).toContain('tmiphone17-safari: session https://cloud.example/sessions/session-1');
+		await sessions.close('tmiphone17-safari');
 		expect(hub.received.at(-1)).toMatchObject({ method: 'DELETE', path: '/session/session-1' });
-		expect(lines.at(-1)).toBe('bsiphone17-safari: session ended');
-		await sessions.close('bsiphone17-safari');
+		expect(lines.at(-1)).toBe('tmiphone17-safari: session ended');
+		await sessions.close('tmiphone17-safari');
 		expect(hub.received.filter((r) => r.method === 'DELETE')).toHaveLength(1);
 	});
 
-	it('sends no certificate command to Chrome on Android, whose capability accepts the certificate, and looks for its prompt', async () => {
+	it("looks for Chrome's prompt on Android after the load, then for a frame", async () => {
 		hub = fakeHub();
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		expect(await sessions.open('bspixel10-chrome', PAGE)).toBe(true);
+		expect(await sessions.open('tmpixel10-chrome', PAGE)).toBe(true);
 		expect(hub.received.map((r) => r.path)).toEqual([
 			'/session',
 			'/session/session-1/url',
@@ -244,28 +232,28 @@ describe('CloudSessions', () => {
 		hub = fakeHub({ drawing: [false, true], visibility: ['hidden'] });
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		expect(await sessions.open('bspixel10-chrome', PAGE)).toBe(true);
+		expect(await sessions.open('tmpixel10-chrome', PAGE)).toBe(true);
 		expect(
 			hub.received.find((r) => r.method === 'POST' && r.path.endsWith('/window'))?.body,
 		).toEqual({ handle: 'window-of-session-1' });
 		expect(hub.received.filter((r) => r.path.endsWith('/url'))).toHaveLength(1);
 		expect(lines.slice(-2)).toEqual([
-			'bspixel10-chrome: the page got no animation frame in 0.02 s; the browser reports it hidden',
-			'bspixel10-chrome: a switch to its window brought the page to the front, and it draws',
+			'tmpixel10-chrome: the page got no animation frame in 0.02 s; the browser reports it hidden',
+			'tmpixel10-chrome: a switch to its window brought the page to the front, and it draws',
 		]);
 		await sessions.closeAll();
 	});
 
-	it('loads the page again when it reads visible after the switch but still gets no frames, as Samsung Internet on the Galaxy S25 did', async () => {
+	it('loads the page again when it reads visible after the switch but still gets no frames', async () => {
 		hub = fakeHub({ drawing: [false, false, true], visibility: ['hidden', 'visible'] });
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		expect(await sessions.open('bspixel10-chrome', PAGE)).toBe(true);
+		expect(await sessions.open('tmpixel10-chrome', PAGE)).toBe(true);
 		expect(hub.received.filter((r) => r.path.endsWith('/url'))).toHaveLength(2);
 		expect(lines.slice(-3)).toEqual([
-			'bspixel10-chrome: the page got no animation frame in 0.02 s; the browser reports it hidden',
-			'bspixel10-chrome: still no animation frame in 0.02 s after a switch to its window; the browser reports the page visible',
-			'bspixel10-chrome: a second load brought the page to the front, and it draws',
+			'tmpixel10-chrome: the page got no animation frame in 0.02 s; the browser reports it hidden',
+			'tmpixel10-chrome: still no animation frame in 0.02 s after a switch to its window; the browser reports the page visible',
+			'tmpixel10-chrome: a second load brought the page to the front, and it draws',
 		]);
 		await sessions.closeAll();
 	});
@@ -274,13 +262,13 @@ describe('CloudSessions', () => {
 		hub = fakeHub({ drawing: [false], visibility: ['hidden', 'visible', 'hidden'] });
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		expect(await sessions.open('bspixel10-chrome', PAGE)).toBe(true);
+		expect(await sessions.open('tmpixel10-chrome', PAGE)).toBe(true);
 		expect(hub.received.filter((r) => r.path.endsWith('/url'))).toHaveLength(2);
 		expect(lines.slice(-4)).toEqual([
-			'bspixel10-chrome: the page got no animation frame in 0.02 s; the browser reports it hidden',
-			'bspixel10-chrome: still no animation frame in 0.02 s after a switch to its window; the browser reports the page visible',
-			'bspixel10-chrome: still no animation frame in 0.02 s after a second load; the browser reports the page hidden',
-			'bspixel10-chrome: no way brought the page to the front, so the runner page ends the turn when its wait for frames runs out',
+			'tmpixel10-chrome: the page got no animation frame in 0.02 s; the browser reports it hidden',
+			'tmpixel10-chrome: still no animation frame in 0.02 s after a switch to its window; the browser reports the page visible',
+			'tmpixel10-chrome: still no animation frame in 0.02 s after a second load; the browser reports the page hidden',
+			'tmpixel10-chrome: no way brought the page to the front, so the runner page ends the turn when its wait for frames runs out',
 		]);
 		await sessions.closeAll();
 	});
@@ -289,10 +277,10 @@ describe('CloudSessions', () => {
 		hub = fakeHub();
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		await sessions.open('bspixel10-chrome', PAGE);
-		hub.setStatus('bspixel10-chrome: 3 passed, 0 failed, 47 left; now shaders');
-		await sessions.poll('bspixel10-chrome');
-		await sessions.poll('bspixel10-chrome');
+		await sessions.open('tmpixel10-chrome', PAGE);
+		hub.setStatus('tmpixel10-chrome: 3 passed, 0 failed, 47 left; now shaders');
+		await sessions.poll('tmpixel10-chrome');
+		await sessions.poll('tmpixel10-chrome');
 		const polls = hub.received.filter((r) => r.body?.script === STATUS_SCRIPT);
 		expect(polls).toHaveLength(2);
 		expect(lines.filter((line) => line.includes('47 left'))).toHaveLength(1);
@@ -303,15 +291,15 @@ describe('CloudSessions', () => {
 		hub = fakeHub({ prompt: true });
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		await sessions.open('bspixel10-chrome', PAGE);
-		hub.setStatus('bspixel10-chrome: 3 passed, 0 failed, 47 left; now shaders');
-		await sessions.poll('bspixel10-chrome');
+		await sessions.open('tmpixel10-chrome', PAGE);
+		hub.setStatus('tmpixel10-chrome: 3 passed, 0 failed, 47 left; now shaders');
+		await sessions.poll('tmpixel10-chrome');
 		const taps = hub.received.filter((r) => r.path.endsWith('/click'));
 		expect(taps).toHaveLength(1);
 		expect(lines.filter((line) => line.includes('the driver tapped Allow'))).toHaveLength(1);
 		expect(lines.some((line) => line.includes('47 left'))).toBe(true);
 		expect(sessions.summary()).toEqual([
-			"bspixel10-chrome: https://automate.example/sessions/session-1 (Chrome's local network prompt held its pages once until the driver allowed it)",
+			"tmpixel10-chrome: https://cloud.example/sessions/session-1 (Chrome's local network prompt held its pages once until the driver allowed it)",
 		]);
 		await sessions.closeAll();
 	});
@@ -320,12 +308,12 @@ describe('CloudSessions', () => {
 		hub = fakeHub({ prompt: true, noAllow: true });
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		await sessions.open('bspixel10-chrome', PAGE);
-		await sessions.poll('bspixel10-chrome');
-		expect(lines.filter((line) => line === `bspixel10-chrome: ${PROMPT_HOLD}`)).toHaveLength(1);
-		expect(sessions.heldBy('bspixel10-chrome')).toBe(PROMPT_HOLD);
+		await sessions.open('tmpixel10-chrome', PAGE);
+		await sessions.poll('tmpixel10-chrome');
+		expect(lines.filter((line) => line === `tmpixel10-chrome: ${PROMPT_HOLD}`)).toHaveLength(1);
+		expect(sessions.heldBy('tmpixel10-chrome')).toBe(PROMPT_HOLD);
 		expect(sessions.summary()).toEqual([
-			`bspixel10-chrome: https://automate.example/sessions/session-1 (${PROMPT_HOLD})`,
+			`tmpixel10-chrome: https://cloud.example/sessions/session-1 (${PROMPT_HOLD})`,
 		]);
 		await sessions.closeAll();
 	});
@@ -333,8 +321,8 @@ describe('CloudSessions', () => {
 	it("never reads the device's own screen on iOS", async () => {
 		hub = fakeHub({ prompt: true });
 		const sessions = sessionsOn(hub, []);
-		await sessions.open('bsiphone17-safari', PAGE);
-		await sessions.poll('bsiphone17-safari');
+		await sessions.open('tmiphone17-safari', PAGE);
+		await sessions.poll('tmiphone17-safari');
 		expect(hub.received.some((r) => r.path.endsWith('/context'))).toBe(false);
 		await sessions.closeAll();
 	});
@@ -342,7 +330,7 @@ describe('CloudSessions', () => {
 	it('polls by itself, which keeps an idle session open', async () => {
 		hub = fakeHub();
 		const sessions = sessionsOn(hub, [], [], 20);
-		await sessions.open('bspixel10-chrome', PAGE);
+		await sessions.open('tmpixel10-chrome', PAGE);
 		const count = () => hub!.received.filter((r) => r.body?.script === STATUS_SCRIPT).length;
 		// Waits for the second poll rather than for a fixed time, since a loaded machine runs the
 		// timer late: the check is that the polls repeat, not how soon.
@@ -368,20 +356,20 @@ describe('CloudSessions', () => {
 		hub = fakeHub();
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		await sessions.open('bspixel10-chrome', PAGE);
-		expect(sessions.lost('bspixel10-chrome')).toBe(false);
+		await sessions.open('tmpixel10-chrome', PAGE);
+		expect(sessions.lost('tmpixel10-chrome')).toBe(false);
 		hub.drop('session-1');
-		await sessions.poll('bspixel10-chrome');
-		expect(sessions.lost('bspixel10-chrome')).toBe(true);
+		await sessions.poll('tmpixel10-chrome');
+		expect(sessions.lost('tmpixel10-chrome')).toBe(true);
 		expect(lines.at(-1)).toContain('the cloud ended the session');
 		const before = hub.received.length;
-		await sessions.poll('bspixel10-chrome');
-		await sessions.close('bspixel10-chrome');
+		await sessions.poll('tmpixel10-chrome');
+		await sessions.close('tmpixel10-chrome');
 		expect(hub.received.slice(before).map(({ method }) => method)).toEqual(['DELETE']);
 		expect(lines.at(-1)).toContain('the cloud ended the session');
 		expect(sessions.summary()).toEqual([
 			expect.stringContaining(
-				'bspixel10-chrome: https://automate.example/sessions/session-1 (the cloud ended it early',
+				'tmpixel10-chrome: https://cloud.example/sessions/session-1 (the cloud ended it early',
 			),
 		]);
 	});
@@ -399,23 +387,23 @@ describe('CloudSessions', () => {
 						)
 					: driver.execute(id, script),
 		}));
-		await sessions.open('bspixel10-chrome', PAGE);
+		await sessions.open('tmpixel10-chrome', PAGE);
 		silent = true;
-		for (let i = 1; i < UNANSWERED_POLLS; i++) await sessions.poll('bspixel10-chrome');
-		expect(sessions.lost('bspixel10-chrome')).toBe(false);
+		for (let i = 1; i < UNANSWERED_POLLS; i++) await sessions.poll('tmpixel10-chrome');
+		expect(sessions.lost('tmpixel10-chrome')).toBe(false);
 		expect(lines.at(-1)).toContain(`no answer to the status read, ${UNANSWERED_POLLS - 1} of`);
 		silent = false;
-		await sessions.poll('bspixel10-chrome');
+		await sessions.poll('tmpixel10-chrome');
 		silent = true;
-		for (let i = 1; i < UNANSWERED_POLLS; i++) await sessions.poll('bspixel10-chrome');
-		expect(sessions.lost('bspixel10-chrome')).toBe(false);
-		await sessions.poll('bspixel10-chrome');
-		expect(sessions.lost('bspixel10-chrome')).toBe(true);
+		for (let i = 1; i < UNANSWERED_POLLS; i++) await sessions.poll('tmpixel10-chrome');
+		expect(sessions.lost('tmpixel10-chrome')).toBe(false);
+		await sessions.poll('tmpixel10-chrome');
+		expect(sessions.lost('tmpixel10-chrome')).toBe(true);
 		expect(lines.at(-1)).toContain('the cloud ended the session: POST execute');
 		// The cloud still holds a session that stopped answering, so it gets the end command.
-		await sessions.close('bspixel10-chrome');
+		await sessions.close('tmpixel10-chrome');
 		expect(hub.received.at(-1)?.method).toBe('DELETE');
-		expect(lines.at(-1)).toBe('bspixel10-chrome: session ended');
+		expect(lines.at(-1)).toBe('tmpixel10-chrome: session ended');
 	});
 
 	it('counts a status read whose script timed out as unanswered, not as a lost session', async () => {
@@ -434,17 +422,17 @@ describe('CloudSessions', () => {
 						)
 					: driver.execute(id, script),
 		}));
-		await sessions.open('bspixel10-chrome', PAGE);
+		await sessions.open('tmpixel10-chrome', PAGE);
 		busy = true;
-		for (let i = 1; i < UNANSWERED_POLLS; i++) await sessions.poll('bspixel10-chrome');
-		expect(sessions.lost('bspixel10-chrome')).toBe(false);
+		for (let i = 1; i < UNANSWERED_POLLS; i++) await sessions.poll('tmpixel10-chrome');
+		expect(sessions.lost('tmpixel10-chrome')).toBe(false);
 		expect(lines.at(-1)).toContain(`no answer to the status read, ${UNANSWERED_POLLS - 1} of`);
 		busy = false;
-		await sessions.poll('bspixel10-chrome');
-		expect(sessions.lost('bspixel10-chrome')).toBe(false);
+		await sessions.poll('tmpixel10-chrome');
+		expect(sessions.lost('tmpixel10-chrome')).toBe(false);
 		busy = true;
-		for (let i = 0; i < UNANSWERED_POLLS; i++) await sessions.poll('bspixel10-chrome');
-		expect(sessions.lost('bspixel10-chrome')).toBe(true);
+		for (let i = 0; i < UNANSWERED_POLLS; i++) await sessions.poll('tmpixel10-chrome');
+		expect(sessions.lost('tmpixel10-chrome')).toBe(true);
 		expect(lines.at(-1)).toContain('the cloud ended the session: POST execute: script timeout');
 	});
 
@@ -472,7 +460,7 @@ describe('CloudSessions', () => {
 		hub = fakeHub({ refuseSessions: true });
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		expect(await sessions.open('bspixel10-chrome', PAGE)).toBe(false);
+		expect(await sessions.open('tmpixel10-chrome', PAGE)).toBe(false);
 		expect(lines.at(-1)).toContain(
 			'the cloud did not open a session: POST /session: session not created',
 		);
@@ -481,43 +469,63 @@ describe('CloudSessions', () => {
 		expect(sessions.summary()).toEqual([]);
 	});
 
+	it('asks again for a session while the cloud cuts the request, up to a limit', async () => {
+		hub = fakeHub();
+		let cuts = OPEN_TRIES - 1;
+		let asked = 0;
+		const sessions = sessionsOn(hub, [], [], undefined, (driver) => ({
+			...driver,
+			newSession: (capabilities) => {
+				asked++;
+				return cuts-- > 0
+					? Promise.reject(new WebDriverError('no answer', 'POST /session: closed'))
+					: driver.newSession(capabilities);
+			},
+		}));
+		expect(await sessions.open('tmpixel10-chrome', PAGE)).toBe(true);
+		expect(asked).toBe(OPEN_TRIES);
+		await sessions.closeAll();
+		cuts = OPEN_TRIES;
+		asked = 0;
+		expect(await sessions.open('tmiphone17-safari', PAGE)).toBe(false);
+		expect(asked).toBe(OPEN_TRIES);
+	});
+
 	it('ends a session that could not load the runner page', async () => {
 		hub = fakeHub({ failNavigate: true });
 		const lines: string[] = [];
 		const sessions = sessionsOn(hub, lines);
-		expect(await sessions.open('bspixel10-chrome', PAGE)).toBe(false);
+		expect(await sessions.open('tmpixel10-chrome', PAGE)).toBe(false);
 		expect(hub.received.at(-1)).toMatchObject({ method: 'DELETE', path: '/session/session-1' });
 	});
 
-	it('still passes the certificate warning in Safari when the load reports the warning page as an error', async () => {
-		hub = fakeHub({ failNavigate: true });
-		const sessions = sessionsOn(hub, []);
-		expect(await sessions.open('bsiphone17-safari', PAGE)).toBe(true);
-		expect(hub.received.map((r) => r.body?.script).filter(Boolean)).toEqual([
-			ACCEPT_SSL_SCRIPT,
-			FRAME_SCRIPT,
-			FRAME_SCRIPT,
-		]);
-		await sessions.closeAll();
+	it('asks again for the page of a session that the service did not know at its start', async () => {
+		hub = fakeHub();
+		const links = [undefined, 'https://cloud.example/late'];
+		const sessions = sessionsOn(hub, [], [], undefined, undefined, async () => links.shift());
+		await sessions.open('tmpixel10-chrome', PAGE);
+		await sessions.close('tmpixel10-chrome');
+		await sessions.mark('tmpixel10-chrome', true, 'passed');
+		expect(sessions.summary()).toEqual(['tmpixel10-chrome: https://cloud.example/late']);
 	});
 
 	it('marks a session passed or failed with the reason, after it ended', async () => {
 		hub = fakeHub();
 		const marks: unknown[] = [];
 		const sessions = sessionsOn(hub, [], marks);
-		await sessions.open('bspixel10-chrome', PAGE);
-		await sessions.close('bspixel10-chrome');
+		await sessions.open('tmpixel10-chrome', PAGE);
+		await sessions.close('tmpixel10-chrome');
 		await sessions.mark(
-			'bspixel10-chrome',
+			'tmpixel10-chrome',
 			false,
-			'bspixel10-chrome: 46 passed, 0 skipped, 4 failed',
+			'tmpixel10-chrome: 46 passed, 0 skipped, 4 failed',
 		);
-		await sessions.mark('bsiphone17-safari', true, 'never opened, so nothing to mark');
+		await sessions.mark('tmiphone17-safari', true, 'never opened, so nothing to mark');
 		expect(marks).toEqual([
 			{
 				id: 'session-1',
 				passed: false,
-				reason: 'bspixel10-chrome: 46 passed, 0 skipped, 4 failed',
+				reason: 'tmpixel10-chrome: 46 passed, 0 skipped, 4 failed',
 			},
 		]);
 	});
@@ -525,11 +533,11 @@ describe('CloudSessions', () => {
 
 describe('deviceText', () => {
 	it('names the device, its system and its browser as people do', () => {
-		expect(deviceText(cloudDevice('bsiphone17-safari') as CloudDevice)).toBe(
+		expect(deviceText(cloudDevice('tmiphone17-safari') as CloudDevice)).toBe(
 			'iPhone 17, iOS 26, safari',
 		);
-		expect(deviceText(cloudDevice('bsmacsequoia-safari') as CloudDevice)).toBe(
-			'macOS Sequoia, safari 18.4',
+		expect(deviceText(cloudDevice('tmmacsequoia-safari') as CloudDevice)).toBe(
+			'macOS Sequoia, safari',
 		);
 	});
 });

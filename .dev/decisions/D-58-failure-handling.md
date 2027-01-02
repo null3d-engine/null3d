@@ -82,7 +82,7 @@ Decided by the owner: keep the workers as they are, and document the cost. The e
 - A time limit on a kept worker, such as a few seconds. A page cannot know how long it has: an app may stop its engine and start another on the same canvas a minute later. That start would then fail with E1419. The canvas design above rejects a time limit for the same reason.
 - No canvas reuse for a canvas that a worker drew on, refused with E1419. Apps would then make a new canvas element for each engine. React components that render `<canvas ref>` would fail under StrictMode, which starts every effect twice.
 
-On the cloud iPhone 16, the runner's 12 engine pages pass with this design and fail without it. A different fault remains there. A frame that a live page removes keeps its engine's memory, with or without a kept worker. So the frame restart checks fail on that iPhone. The [device guide](../devices.md#where-automate-differs-from-live) gives the runs. That fault is outside this decision.
+On the cloud iPhone 16, the runner's 12 engine pages pass with this design and fail without it. A different fault remains there. A frame that a live page removes keeps its engine's memory, with or without a kept worker. So the frame restart checks fail on that iPhone. The [device guide](../devices.md#what-cloud-runs-taught-us) gives the runs. That fault is outside this decision.
 
 ## A capture during GPU-loss recovery
 

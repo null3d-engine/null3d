@@ -3696,6 +3696,7 @@ export interface WasmFile {
 
 export interface WebGL2Report {
 	available: boolean;
+	compressedParts: boolean | null;
 	error?: string;
 	extensions: Record<string, boolean>;
 	floatRenderTargets: null | {

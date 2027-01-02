@@ -38,7 +38,7 @@ import { watchIgnored } from './tools/lib/watch-ignored.ts';
 // layout, to modules that import them, and the desert benchmark's model files under /bench-desert/
 // once a run has built them. The null3D plugin compresses the answers to every request that does
 // not come from this computer's loopback, such as a phone's over the network or a cloud device's
-// through BrowserStack Local's tunnel. The dev server gives the engine the stamp of the core's Rust
+// through the cloud's tunnel. The dev server gives the engine the stamp of the core's Rust
 // sources, so a page whose WebAssembly core is older than the checkout fails with E1402. It also
 // names the checkout it serves, so a test run that finds it on its port refuses another checkout's.
 

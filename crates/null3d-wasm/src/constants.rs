@@ -1219,6 +1219,10 @@ pub fn typescript() -> String {
                     "FIRST_PROVOKING_VERTEX",
                     Capabilities::FIRST_PROVOKING_VERTEX.0 as u32,
                 ),
+                (
+                    "WHOLE_COMPRESSED_LAYERS",
+                    Capabilities::WHOLE_COMPRESSED_LAYERS.0 as u32,
+                ),
             ],
         ),
         (

@@ -469,6 +469,14 @@ describe('coreDevice on WebGL2', () => {
 		);
 	});
 
+	it('asks for whole compressed layers only where the device refused a part of one', () => {
+		const capabilities = (compressedParts: boolean | null) =>
+			coreDevice('webgl2', report({ compressedParts }), PLAIN).capabilities;
+		expect(capabilities(false)).toBe(C.CAPABILITY_WHOLE_COMPRESSED_LAYERS | F16);
+		expect(capabilities(true)).toBe(F16);
+		expect(capabilities(null)).toBe(F16);
+	});
+
 	it('reads shared memory only where WebGL accepts it for both kinds of upload', () => {
 		expect(coreDevice('webgl2', report({}), PLAIN).sharedUploads).toBe(true);
 		expect(coreDevice('webgl2', report({}), copied).sharedUploads).toBe(false);

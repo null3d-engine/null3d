@@ -4,8 +4,9 @@
 // devices. It starts the dev server, lets one browser per device run at a time, then judges every
 // result and prints a summary. On an Android phone it reads
 // the phone's heat through the run, and adds to each result the heat that the page ran in. When a
-// browser keeps refusing memory, the runner ends that browser's turn early, keeps the others going,
-// and prints what to reset and the --only list that goes on with the run. In plans that time pages,
+// browser keeps refusing memory, the runner ends that browser's turn early and keeps the others going.
+// On a cloud device it then opens a new session for the pages that are left. On any other device it
+// prints what to reset and the --only list that goes on with the run. In plans that time pages,
 // the runner page measures the display's refresh rate before each page, and a rate that is low or
 // changes through the run marks the run's timing figures as unreliable.
 // From the repository root:
@@ -32,10 +33,9 @@
 //   bun tests/real-browsers.ts --plan warm-up-time --allow-no-webgpu --android chrome
 //   bun tests/real-browsers.ts --plan governor --allow-no-webgpu --android chrome --lan ipad-safari
 //   bun tests/real-browsers.ts --plan texture-cache --android chrome --lan ipad-safari
-//   bun tests/real-browsers.ts --plan object-growth --cloud bsgalaxys25-chrome
+//   bun run devices:cloud --plan object-growth --only tmgalaxys25-chrome
 //   bun tests/real-browsers.ts --plan occlusion-s6 --android chrome --lan ipad-safari
-//   bun tests/real-browsers.ts --plan smoke --allow-no-webgpu --lan bsgalaxys25-samsung
-//   bun tests/real-browsers.ts --plan smoke --cloud bsiphone17-safari,bspixel10-chrome --parallel 2
+//   bun tests/real-browsers.ts --plan smoke --allow-no-webgpu --lan tmgalaxys25-chrome
 // Options:
 //   --plan <name>       the plan to run: checks (the default), smoke, a tenth of the checks for a
 //                       device in a cloud session of limited time, devices, the pages that a device
@@ -166,9 +166,9 @@
 //   --android <list>    browsers on the Android phone: chrome, chrome-beta, brave, firefox, samsung
 //   --lan <list>        names of runner pages that wait on the local network, as device-browser,
 //                       such as ipad-safari; pages on one device take turns
-//   --cloud <list>      runners of the device cloud list (tests/lib/browserstack-devices.ts): each
-//                       one's turn opens a BrowserStack Automate session on its device, through
-//                       BrowserStack Local, and ends it when the turn ends; bun run devices:cloud
+//   --cloud <list>      runners of the device cloud list (tests/lib/cloud-devices.ts): each
+//                       one's turn opens a TestMu session on its device, through the open
+//                       tunnel, and ends it when the turn ends; bun run devices:cloud
 //                       picks them by tier
 //   --parallel <n>      at most n runners at once, as a device cloud plan's parallel sessions
 //                       allow; 1 by default with --cloud, and no limit without it
@@ -233,8 +233,7 @@ import {
 	parkWindow,
 	refuseBackgroundPriority,
 } from './lib/app-window.ts';
-import { browserStackSessions, readCredentials } from './lib/browserstack.ts';
-import { type CloudDevice, cloudDevice, cloudSystem } from './lib/browserstack-devices.ts';
+import { type CloudDevice, cloudDevice, cloudSystem, TUNNEL_HOST } from './lib/cloud-devices.ts';
 import type { CloudSessions } from './lib/cloud-sessions.ts';
 import {
 	browserMismatch,
@@ -255,7 +254,7 @@ import {
 	skippedPathsText,
 } from './lib/gpu-paths.ts';
 import { HeatLog, type HeatSample, type HeatSummary, heatText, summarizeHeat } from './lib/heat.ts';
-import { clearCandidates } from './lib/images.ts';
+import { clearCandidate, clearCandidates } from './lib/images.ts';
 import { buildsForLoads, makeLoadBuild, prepareLoads } from './lib/load-server.ts';
 import { objectGrowthSummary } from './lib/object-growth.ts';
 import { occlusionS6Summary } from './lib/occlusion-s6.ts';
@@ -305,6 +304,7 @@ import {
 	type Plan,
 	type PlanItem,
 	type PlanPlace,
+	pagesLeft,
 	pickItems,
 	type Runner,
 	readDevice,
@@ -353,6 +353,7 @@ import {
 import { writeShaderCover } from './lib/shader-cover.ts';
 import { storageSpeedSummary } from './lib/storage-speed.ts';
 import { progressName, tabEndedResult } from './lib/tab-end.ts';
+import { readCredentials, TUNNEL_VARIABLE, testMuSessions } from './lib/testmu.ts';
 import { textureCacheSummary } from './lib/texture-cache.ts';
 import { COVER_SET } from './pages/lib/shader-list.ts';
 
@@ -501,7 +502,7 @@ export function parseArgs(args: readonly string[]): Options {
 	const unknownCloud = options.cloud.filter((name) => !cloudDevice(name));
 	if (unknownCloud.length > 0)
 		throw new Error(
-			`--cloud: the device cloud list (tests/lib/browserstack-devices.ts) has no runner ${unknownCloud.join(', ')}`,
+			`--cloud: the device cloud list (tests/lib/cloud-devices.ts) has no runner ${unknownCloud.join(', ')}`,
 		);
 	if (options.cloud.length > 0 && options.plan === SCALE_PLAN)
 		throw new Error(`--cloud runs fixed plans only, not --plan ${SCALE_PLAN}\n${USAGE}`);
@@ -593,16 +594,22 @@ const browserOf = (device: DeviceFacts) => device.browser ?? detectBrowser(devic
 const DEVICE_CHECK_PLANS: ReadonlySet<string> = new Set(['checks', 'smoke', 'devices']);
 
 /**
+ * Which pages of a plan a run holds: the plan's own, those that an earlier session had no memory
+ * left for, or failed pages that run once more.
+ */
+type PlanTurn = 'first' | 'rest' | 'again';
+
+/**
  * How much of a device's check a run covers, or undefined for a plan that checks no whole device.
  * A run of chosen pages is a part, which a person changes when it goes on with an earlier run.
  */
 export function checkExtent(
 	options: Pick<Options, 'plan' | 'only' | 'shard'>,
-	rerun: boolean,
+	turn: PlanTurn,
 ): DeviceCheck['extent'] | undefined {
 	if (!DEVICE_CHECK_PLANS.has(options.plan)) return undefined;
-	if (rerun) return 'again';
-	return options.only || options.shard ? 'part' : 'complete';
+	if (turn === 'again') return 'again';
+	return turn === 'rest' || options.only || options.shard ? 'part' : 'complete';
 }
 
 /**
@@ -675,9 +682,16 @@ export interface RunnerSummary {
 	pass: number;
 	skip: number;
 	fail: number;
-	/** The pages that passed and the pages that failed, in the plan's order. */
+	/**
+	 * The pages that passed and the pages that failed, in the plan's order. `fail` also counts a
+	 * runner page that never started or got no frames, which is no page's failure.
+	 */
 	passed: string[];
 	failed: string[];
+	/** The pages that it skipped, in the plan's order. */
+	skipped: string[];
+	/** The failed pages that a later run draws again, because a fresh browser can clear the failure. */
+	handedOn: string[];
 	/** The browser that the runner page found itself in, with its version, when it started. */
 	browser?: string;
 	/** After a turn that ended early: the pages that never ran. */
@@ -701,7 +715,7 @@ export interface RunnerSummary {
  */
 export function summaryLine(
 	runner: string,
-	summary: Omit<RunnerSummary, 'passed' | 'failed'>,
+	summary: Omit<RunnerSummary, 'passed' | 'failed' | 'skipped' | 'handedOn'>,
 ): string {
 	const browser = summary.browser ? ` (${summary.browser})` : '';
 	const notRun = summary.notRun === undefined ? '' : `, ${summary.notRun} not run`;
@@ -839,8 +853,8 @@ function openApp({ app, window }: AppLaunch, url: string): boolean {
 const runnerUrl = (baseUrl: string, run: string, runner: string, from?: number, tabs = false) =>
 	`${baseUrl}/tests/pages/runner.html?run=${run}&runner=${runner}${from ? `&from=${from}` : ''}${tabs ? '&tabs' : ''}`;
 
-/** Where cloud devices reach the dev server's HTTPS port, through BrowserStack Local. */
-const CLOUD_URL = `https://bs-local.com:${HTTPS_PORT}`;
+/** Where cloud devices reach the dev server's HTTPS port, through the cloud's tunnel. */
+const CLOUD_URL = `https://${TUNNEL_HOST}:${HTTPS_PORT}`;
 
 /** The address of the runner page that waits for its turn, on a device of the cloud. */
 const cloudRunnerUrl = (runner: string) =>
@@ -1191,7 +1205,7 @@ export function memoryResetText(
 	only: string[],
 ): string {
 	if (launch?.kind === 'cloud')
-		return `Run it again with bun run devices:cloud --only ${runner} -- --only ${only.join(',')}, in a new session with a fresh browser`;
+		return `The run goes on in a new session with a fresh browser. To run the pages left by hand: bun run devices:cloud --only ${runner} -- --only ${only.join(',')}`;
 	const { app, place } = deviceWords(runner, launch);
 	const front = launch?.kind === 'lan' ? ', bring the runner page to the front,' : ',';
 	return `Quit and reopen ${app} on ${place}${front} then run again with --only ${only.join(',')}`;
@@ -1203,7 +1217,7 @@ export function memoryResetText(
  */
 export function noFramesTodo(runner: string, launch: Launch | undefined): string {
 	if (launch?.kind === 'cloud')
-		return `The session could not bring the page to the front. Run it again with bun run devices:cloud --only ${runner} for a new session, or test this browser in BrowserStack Live, where a person holds the device`;
+		return `The session could not bring the page to the front. Run it again with bun run devices:cloud --only ${runner} for a new session, or test this browser in a live session on TestMu's site, where a person holds the device`;
 	const { app, place } = deviceWords(runner, launch);
 	return `Bring the runner page to the front in ${app} on ${place}, keep the screen on, then run again`;
 }
@@ -1407,12 +1421,9 @@ export class TurnGuard {
 			),
 		];
 		const only = onlyIds(
-			this.plan.items
-				.filter((item) => {
-					const result = storedResult(this.plan.run, runner, item.id);
-					return !result || outOfMemory(result);
-				})
-				.map((item) => item.id),
+			pagesLeft(this.plan.items, (id) => storedResult(this.plan.run, runner, id)).map(
+				({ id }) => id,
+			),
 		);
 		this.record(runner, {
 			reason: `the browser keeps refusing the engine's memory (${errors.join(' and ')} on ${failed.length} of its last ${latest.length} pages)`,
@@ -1571,7 +1582,7 @@ export function planItems(options: Options): PlanItem<Check>[] | undefined {
  * Runs a fixed plan: each batch of runners, one browser per device, at most --parallel runners at
  * once, while the phone's heat is read. A runner's turn starts as soon as a place frees. Each cloud
  * runner's session ends with its turn, and is marked passed or failed once the run is judged. Judges
- * each result and prints a summary; returns the number of failures.
+ * each result and prints a summary.
  */
 async function runPlan(
 	options: Options,
@@ -1580,9 +1591,10 @@ async function runPlan(
 	launches: Launches,
 	local: DevServer,
 	cloud?: CloudSessions,
-	rerun = false,
+	planTurn: PlanTurn = 'first',
 ): Promise<PlanOutcome> {
 	const run = runName(options.plan);
+	const left = new Map<string, PlanItem<Check>[]>();
 	const reruns = new Map<string, { item: PlanItem<Check>; verdict: string[] }[]>();
 	const timed = TIMED_PLANS.has(options.plan);
 	const paths = withGpuPaths(items, options.missing, options.imageFaults);
@@ -1665,7 +1677,6 @@ async function runPlan(
 		);
 	}
 
-	let failures = 0;
 	const summary: Record<string, RunnerSummary> = {};
 	// For a device without both of three.js's renderers, the parity check falls back to these.
 	const storedPath = join(REPO_ROOT, STORED_BASELINES_FILE);
@@ -1694,6 +1705,8 @@ async function runPlan(
 			fail: 0,
 			passed: [],
 			failed: [],
+			skipped: [],
+			handedOn: [],
 			...(endedEarly && { notRun: 0, endedEarly }),
 			...(unreliableTiming && { unreliableTiming }),
 			...(braveShields !== undefined && { braveShields }),
@@ -1701,7 +1714,6 @@ async function runPlan(
 		summary[name] = counts;
 		if (!device) {
 			counts.fail++;
-			failures++;
 			console.log(`FAIL  ${name}: the runner page never started`);
 			continue;
 		}
@@ -1725,7 +1737,18 @@ async function runPlan(
 			braveShields,
 		};
 		// The images this runner saved for review in an earlier run are stale once this run is judged.
-		clearCandidates({ runner: name, device: imagesOf });
+		// A later turn replaces those of its own pages alone, and keeps what the turns before it saved.
+		const place = { runner: name, device: imagesOf };
+		if (planTurn === 'first') clearCandidates(place);
+		else
+			for (const { check } of plan.items)
+				if (check.kind === 'image') clearCandidate(check.run, place);
+		const nextSession = new Set(
+			endedEarly && endedEarly.only.length > 0 && runner.launch.kind === 'cloud'
+				? pagesLeft(plan.items, context.resultOf)
+				: [],
+		);
+		if (nextSession.size > 0) left.set(name, [...nextSession]);
 		for (const item of plan.items) {
 			const result = readResult(run, name, item.id);
 			// The pages after a turn that the guard ended are listed once, in its message.
@@ -1758,6 +1781,7 @@ async function runPlan(
 			if (Object.keys(facts).length > 0) addToResult(run, name, item.id, facts);
 			if (verdict === 'skip') {
 				counts.skip++;
+				counts.skipped.push(item.id);
 				const imageFault = result && skippedForImages(result);
 				if (imageFault) {
 					counts.imageFault = imageFault;
@@ -1778,7 +1802,11 @@ async function runPlan(
 				counts.fail++;
 				counts.failed.push(item.id);
 				if (item.check.kind === 'image') imageFailures++;
-				const again = !rerun && rerunsInNewTab(browser.name, verdict, device);
+				const again =
+					planTurn !== 'again' &&
+					!nextSession.has(item) &&
+					rerunsInNewTab(browser.name, verdict, device);
+				if (again || nextSession.has(item)) counts.handedOn.push(item.id);
 				if (again) reruns.set(name, [...(reruns.get(name) ?? []), { item, verdict }]);
 				console.log(
 					`FAIL  ${name}: ${item.id}: ${verdict.join('; ')}${again ? ' (RERUN: runs once more in a new runner page)' : ''}`,
@@ -1801,7 +1829,6 @@ async function runPlan(
 				.map(({ id, seconds }) => `${id} ${seconds} s`);
 			console.log(`slowest pages of ${name}: ${slowest.join(', ')}`);
 		}
-		failures += counts.fail;
 	}
 	writeFileSync(join(RUNS_DIR, run, 'summary.json'), JSON.stringify(summary, null, '\t'));
 	for (const { name } of runners) {
@@ -1847,23 +1874,94 @@ async function runPlan(
 		if (unreliableTiming) console.log(refreshText(name, launches.get(name), unreliableTiming));
 		if (endedEarly) console.log(endedEarlyText(name, endedEarly));
 	}
-	printRecordEntries(run, runners, summary, checkExtent(options, rerun));
+	printRecordEntries(run, runners, summary, checkExtent(options, planTurn));
 	console.log(`results: ${runFolder(run)}`);
 	if (imageFailures > 0)
 		console.log('Review the new and changed images with their diffs: bun run images:review');
-	return { run, failures, reruns };
+	return { run, reruns, left, summary };
 }
 
-/** A plan's run: its name, its failures, and the failed pages that run once more, by runner. */
+/** A plan's run: its name, the failed pages that run once more by runner, and each runner's result. */
 interface PlanOutcome {
 	run: string;
-	failures: number;
 	reruns: Map<string, { item: PlanItem<Check>; verdict: string[] }[]>;
+	/** For each cloud runner whose browser ran out of memory, the pages for a new session. */
+	left: Map<string, PlanItem<Check>[]>;
+	summary: Record<string, RunnerSummary>;
+}
+
+/**
+ * One runner's result over all the runs that its pages took, oldest first: each page counts once, by
+ * its last result. A failure that no later run was to clear stays, even where the page drew again as
+ * another page's comparison. The first run holds every page, so what it did not run and no later run did is
+ * still not run. `fail` adds the failures that belong to no page, such as a runner page that never
+ * started.
+ */
+export function mergedSummary(runs: readonly RunnerSummary[]): RunnerSummary {
+	const verdicts = new Map<string, 'passed' | 'failed' | 'skipped'>();
+	const settled = new Set<string>();
+	let pageless = 0;
+	for (const run of runs) {
+		for (const verdict of ['passed', 'failed', 'skipped'] as const)
+			for (const id of run[verdict]) if (!settled.has(id)) verdicts.set(id, verdict);
+		for (const id of run.failed) if (!run.handedOn.includes(id)) settled.add(id);
+		pageless += run.fail - run.failed.length;
+	}
+	const ids = (wanted: 'passed' | 'failed' | 'skipped') =>
+		[...verdicts].filter(([, verdict]) => verdict === wanted).map(([id]) => id);
+	const passed = ids('passed');
+	const failed = ids('failed');
+	const skipped = ids('skipped');
+	const first = runs[0];
+	const planned = first
+		? first.passed.length + first.failed.length + first.skipped.length + (first.notRun ?? 0)
+		: 0;
+	const notRun = planned - verdicts.size;
+	return {
+		pass: passed.length,
+		skip: skipped.length,
+		fail: failed.length + pageless,
+		passed,
+		failed,
+		skipped,
+		handedOn: [],
+		...(notRun > 0 && { notRun }),
+	};
+}
+
+/**
+ * Runs the pages that a browser had no memory left for, in one new session after another, and
+ * returns what each session gave. `runRest` runs pages in a new session. A cloud gives a session any
+ * of its devices, and some browser releases run out of memory sooner than others, so this goes on
+ * while each session leaves fewer pages than the one before.
+ */
+export async function finishInNewSessions<
+	Outcome extends { left: ReadonlyMap<string, PlanItem<Check>[]> },
+>(
+	name: string,
+	first: PlanItem<Check>[],
+	runRest: (items: PlanItem<Check>[]) => Promise<Outcome>,
+): Promise<Outcome[]> {
+	const outcomes: Outcome[] = [];
+	let rest: PlanItem<Check>[] | undefined = first;
+	while (rest) {
+		console.log(
+			`\nNEW SESSION ${name}: its browser ran out of memory, and ${rest.length} pages are left: ${rest.map(({ id }) => id).join(', ')}`,
+		);
+		const outcome = await runRest(rest);
+		outcomes.push(outcome);
+		const next = outcome.left.get(name);
+		const shorter: boolean = next !== undefined && next.length < rest.length;
+		if (next && !shorter)
+			console.log(`${name}: a new session got no further, so ${next.length} pages stay undone`);
+		rest = shorter ? next : undefined;
+	}
+	return outcomes;
 }
 
 /**
  * Runs each page whose failure a new runner page can clear once more, each in a new runner page, and
- * returns the run's failures: those of the first run, less the pages that passed the second time.
+ * returns the new runs.
  * Such a failure is memory that WebKit kept, in Safari or in any browser on iOS, or a worker whose
  * files did not load (`rerunsInNewTab`). Each rerun is printed, and recorded in the first run's
  * results as `reruns`, so a fault that a second run hides stays in the record.
@@ -1875,8 +1973,8 @@ async function rerunInNewTabs(
 	launches: Launches,
 	local: DevServer,
 	cloud?: CloudSessions,
-): Promise<number> {
-	let failures = outcome.failures;
+): Promise<PlanOutcome[]> {
+	const outcomes: PlanOutcome[] = [];
 	for (const [name, pages] of outcome.reruns) {
 		const runner = runners.find((r) => r.name === name);
 		if (!runner) continue;
@@ -1884,19 +1982,21 @@ async function rerunInNewTabs(
 			`\nRERUN ${name}: ${pages.length} pages failed in a way that a new runner page can clear: memory that WebKit kept, in Safari or in any browser on iOS, or a worker or sketch module whose files did not load. Each runs once more in a new runner page, and fails only if it fails again: ${pages.map(({ item }) => item.id).join(', ')}`,
 		);
 		const items = pages.map(({ item }) => ({ ...item, ownTab: true as const }));
-		const again = await runPlan(options, items, [runner], launches, local, cloud, true);
-		failures += again.failures - pages.length;
+		const again = await runPlan(options, items, [runner], launches, local, cloud, 'again');
+		outcomes.push(again);
+		const passed = again.summary[name]?.passed.length ?? 0;
+		const failedAgain = pages.length - passed;
 		const record = {
 			rerunIn: again.run,
 			pages: pages.map(({ item, verdict }) => ({ id: item.id, firstVerdict: verdict })),
-			failedAgain: again.failures,
+			failedAgain,
 		};
 		writeRunnerFile(outcome.run, name, 'reruns', record);
 		console.log(
-			`RERUN ${name}: ${pages.length - again.failures} of ${pages.length} passed in a new runner page, ${again.failures} failed again (run ${again.run})`,
+			`RERUN ${name}: ${passed} of ${pages.length} passed in a new runner page, ${failedAgain} failed again (run ${again.run})`,
 		);
 	}
-	return failures;
+	return outcomes;
 }
 
 /** One count that the phone-scale search tried on a runner. */
@@ -2056,13 +2156,17 @@ async function runScale(
 function cloudSessions(options: Options): CloudSessions | undefined {
 	if (options.cloud.length === 0) return undefined;
 	const build = options.cloudBuild ?? `null3D ${runName(options.plan)}`;
-	const localIdentifier = process.env.BROWSERSTACK_LOCAL_IDENTIFIER;
-	return browserStackSessions(
+	const tunnel = process.env[TUNNEL_VARIABLE];
+	if (!tunnel)
+		throw new Error(
+			`--cloud needs an open tunnel, whose name is in ${TUNNEL_VARIABLE}: run bun run devices:cloud, which opens one`,
+		);
+	return testMuSessions(
 		options.cloud.map((name) => cloudDevice(name)!),
 		readCredentials(),
 		{
 			build,
-			...(localIdentifier && { localIdentifier }),
+			tunnel,
 			...(options.networkLogs && { networkLogs: true }),
 		},
 	);
@@ -2101,8 +2205,7 @@ async function main(): Promise<void> {
 	const lan =
 		options.lan.length > 0 || options.cloud.length > 0 ? await startServer(true) : undefined;
 	const forgetCloud = cloud && onStopSignal(() => cloud.closeAll());
-	if (cloud)
-		console.log(`Cloud devices open ${cloudRunnerUrl('<name>')} through BrowserStack Local.`);
+	if (cloud) console.log(`Cloud devices open ${cloudRunnerUrl('<name>')} through the tunnel.`);
 	if (lan && options.lan.length > 0) {
 		console.log(
 			`On each tablet or phone, open ${lan.url}/tests/pages/runner.html?listen&runner=<name>`,
@@ -2111,22 +2214,54 @@ async function main(): Promise<void> {
 			`with <name> one of ${options.lan.map(slug).join(', ')}. A waiting page runs each new run when its turn comes.`,
 		);
 	}
-	let failures: number;
+	let failed: boolean;
 	try {
 		const names = builds.map(({ name }) => name);
 		if (names.length > 0)
 			for (const server of [local, lan]) if (server) await prepareLoads(server.selfUrl, names);
 		if (items) {
 			const outcome = await runPlan(options, items, runners, launches, local, cloud);
-			failures = await rerunInNewTabs(outcome, options, runners, launches, local, cloud);
-		} else failures = await runScale(options, runners, launches, local);
+			const outcomes = [outcome];
+			for (const [name, first] of outcome.left) {
+				const runner = runners.filter((r) => r.name === name);
+				const rest = await finishInNewSessions(name, first, (pages) =>
+					runPlan(
+						options,
+						// A page that is judged against another page's result needs that result in its own run.
+						pickItems(
+							items,
+							pages.map(({ id }) => id),
+							(item) => itemsNeeded(item.check),
+						),
+						runner,
+						launches,
+						local,
+						cloud,
+						'rest',
+					),
+				);
+				outcomes.push(...rest);
+			}
+			for (const each of [...outcomes]) {
+				outcomes.push(...(await rerunInNewTabs(each, options, runners, launches, local, cloud)));
+			}
+			failed = false;
+			for (const { name } of runners) {
+				const runs = outcomes.flatMap(({ summary }) => summary[name] ?? []);
+				const merged = mergedSummary(runs);
+				if (merged.fail > 0 || merged.notRun) failed = true;
+				if (runs.length < 2) continue;
+				const failedPages = merged.failed.length > 0 ? `; failed: ${merged.failed.join(', ')}` : '';
+				console.log(`\nALL ${runs.length} RUNS ${summaryLine(name, merged)}${failedPages}`);
+			}
+		} else failed = (await runScale(options, runners, launches, local)) > 0;
 	} finally {
 		await cloud?.closeAll();
 		forgetCloud?.();
 		await local.stop();
 		await lan?.stop();
 	}
-	process.exit(failures > 0 ? 1 : 0);
+	process.exit(failed ? 1 : 0);
 }
 
 if (import.meta.main) {

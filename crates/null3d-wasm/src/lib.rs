@@ -846,6 +846,8 @@ pub fn init_engine(
                 multi_draw: capabilities.contains(Capabilities::MULTI_DRAW),
                 first_provoking_vertex: capabilities.contains(Capabilities::FIRST_PROVOKING_VERTEX),
                 float16_targets: capabilities.contains(Capabilities::FLOAT16_TARGETS),
+                whole_compressed_layers: capabilities
+                    .contains(Capabilities::WHOLE_COMPRESSED_LAYERS),
                 max_texture_size: max_texture_size.max(CpuCulledConfig::default().max_texture_size),
                 cell_culling,
                 depth_prepass,

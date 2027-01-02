@@ -15,7 +15,7 @@ The iPhone 15 shows the same figures. The engine smooths edges with FXAA on thes
 
 Under BrowserStack Automate, Safari keeps the memory of engines in frames that a live page removed.
 The cloud iPhone 16 and iPhone 18 Pro do the same.
-So `frame-destroyed-restarts-pipelined` fails with E1109 once the room is gone, which takes 2 to 6 starts ([run](20261012-014322-smoke.md), [run](20261012-020348-smoke.md), [Where Automate differs from Live](../../devices.md#where-automate-differs-from-live)).
+So `frame-destroyed-restarts-pipelined` fails with E1109 once the room is gone, which takes 2 to 6 starts ([run](20261012-014322-smoke.md), [run](20261012-020348-smoke.md), [Where Automate differs from Live](../../devices.md#what-cloud-runs-taught-us)).
 The owner's own iPad passes the same page with no refusal, so this is a fault of the cloud devices.
 
 The device list's "iOS 26" iPhone 17 gives Safari 26.2, 26.5 or 26.6 by chance. Safari 26.2 keeps each thread's own size of the shared memory, which a grow on another thread leaves behind (WebKit changes 299880 and 304204).
