@@ -11,7 +11,9 @@ const AIR = [
 	{ position: [0, 3.1, -11.5], size: [14, 2.6, 3], strength: 0.8 },
 ] as const;
 /** The strength of each choice. */
-const HEAT: Record<string, number> = { Hot: 1, Gentle: 0.4 };
+const HEAT: Record<string, number> = { Hot: 4, Gentle: 2 };
+/** The length of a ripple in meters, wide enough that the waves read across the square. */
+const RIPPLE = 0.4;
 
 export default defineSketch<{ heat?: string }>(async (ctx) => {
 	const { scene, geometry, materials, textures, input, page } = ctx;
@@ -86,7 +88,7 @@ export default defineSketch<{ heat?: string }>(async (ctx) => {
 	const red = solid('#c23b2c', 0.5);
 	for (let k = -3; k <= 3; k++) part(red, [k * 2.2, 0.9, -4.6], [0.12, 1.8, 0.12]);
 
-	const shimmer = createHeatShimmer(ctx, camera, { air: AIR, start: 4, ripple: 0.12 });
+	const shimmer = createHeatShimmer(ctx, camera, { air: AIR, start: 4, ripple: RIPPLE });
 	let on = new URL(import.meta.url).searchParams.get('shimmer') !== 'off';
 	let chosen = HEAT.Hot as number;
 	if (ctx.data?.heat !== undefined) chosen = HEAT[String(ctx.data.heat)] ?? 1;

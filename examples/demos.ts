@@ -892,7 +892,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Heat shimmer',
 		scene: 'Sunlit square in hot air',
 		summary:
-			'Hot air bends the view over a sunlit square: checker paving, a tiled wall and warm roofs wobble behind two boxes of heat, while red posts before the air keep their straight edges. S turns the shimmer off and on, and the strength choice makes the air gentle or hot.',
+			'Hot air bends the view over a sunlit square: checker paving, a tiled wall and warm roofs wave in visible ripples behind two boxes of heat, while the near paving and the red posts before the air keep their straight edges. S turns the shimmer off and on, and the strength choice makes the air gentle or hot.',
 		controls: [{ keys: ['S'], does: 'Heat shimmer on or off' }],
 		choices: [{ name: 'heat', label: 'Strength', options: ['Hot', 'Gentle'] }],
 		hold: 1.5,
