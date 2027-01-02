@@ -9,6 +9,7 @@ import {
 	creekTierCuts,
 	SUN_DISC,
 	TIER_DETAIL,
+	TIER_MIRROR_LAYERS,
 	TIER_PLANTING,
 	tierPlants,
 } from './parts';
@@ -45,7 +46,24 @@ describe('the lowest quality tier of the Creek', () => {
 		const spots = ['a', 'b', 'c', 'd', 'e'];
 		expect(tierPlants(spots, true)).toEqual(['a', 'c', 'e']);
 		expect(tierPlants(spots, false)).toBe(spots);
+		// The trees of each kind take the same thinning.
+		const trees = [
+			{ kind: 'maple', at: 0 },
+			{ kind: 'maple', at: 1 },
+			{ kind: 'pine', at: 2 },
+		];
+		expect(
+			tierPlants(
+				trees.filter((tree) => tree.kind === 'maple'),
+				true,
+			),
+		).toEqual([{ kind: 'maple', at: 0 }]);
 		expect(TIER_PLANTING).toBeLessThan(1);
+	});
+
+	it('draws the sky alone into its mirror at a tier start', () => {
+		// A mask of zero draws no object; the sky's features still draw in the reflection view.
+		expect(TIER_MIRROR_LAYERS).toBe(0);
 	});
 
 	it('leaves the tier’s prepass to the engine unless the address fixes it', () => {

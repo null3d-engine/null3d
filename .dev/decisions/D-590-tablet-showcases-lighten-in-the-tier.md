@@ -45,9 +45,20 @@ The other three pages still missed their floors: the Creek drew 4.95 frames a se
 the Island 3.39 on WebGPU and 2.60 on WebGL2. Two findings from that run set the further cuts: the
 Creek's WebGL2 page drew 1.66M triangles against the WebGPU page's 0.56M, and the Island's WebGPU
 page spent 289.9 ms on 1.14M triangles and 1,166 draws. The Creek's two lip ledge meshes were
-9,180 triangles together but the WebGL2 page counted about 864,000 from them; the Island's sea
-mirror redrew the whole island, half its triangles and draws. The build below cuts both at a tier
-start (decision 8), and the tablet figures of that build are owed.
+9,180 triangles together and the next run counted 313,241 fewer WebGL2 triangles than the first
+(1,659,310 to 1,346,069); the Island's sea mirror redrew the whole island, half its triangles and
+draws. The build at `9cb9752d2c` cut both at a tier start (decision 8).
+
+The plan run at `9cb9752d2c` (run 20270102-062046) had every page settle with no GPU loss and
+within its memory limit: Creek WebGPU passed at 8.70 frames a second and 126.1 MiB, Creek WebGL2
+drew 5.12 frames a second and 138.5 MiB, and the Island 4.90 on WebGPU (0.1 under its floor) and
+3.94 on WebGL2. Its cliff cut had its error multiplied instead of divided, so the cliff tiles took
+their coarse level four times farther away; the next build divides it. The WebGL2 pages also drew
+their town's code-built forms in clusters of 64 rows, each visible cluster drawing 64 instances of
+its mesh whatever the number of rows; at a 1-row form such as the square's fountain, 63 of the 64
+instances draw nothing. The next build culls a batch whose rows fit one cluster row by row, draws
+the Creek's water mirror as the sky alone and stands every other tree of each kind, and leaves the
+Island's wall-top loose stones out at a tier start (decision 10). Its tablet figures are owed.
 
 Summary: after the first AAA look and the second pass, the Adreno 619 refused the water add-on's
 WebGPU pipeline with E1307 on the Creek and the Island alike, and both scenes drew far under their
@@ -94,7 +105,7 @@ BrowserStack Automate, running the `small-tablet` plan. The record files are in
 `ef854a534e`, `20270101-150019` at `fef9ff5f6c`, `20270101-152149` at `cfbc0f3da6` and
 `20270101-155331` at `c08ea58c16`, `20270101-170234` at `207ab4f6d2`, `20270101-175108` at `4312317f02`, `20270101-182716` at
 `f39465275f`, `20270101-193400` and `20270101-194630` at `c5ef7ed286`, `20270101-201131` at
-`f7d17067ca`, and `20270102-035730` at `b01f6c5041`. The cost and diagnostic pages quoted in this record (runs
+`f7d17067ca`, `20270102-035730` at `b01f6c5041` and `20270102-062046` at `9cb9752d2c`. The cost and diagnostic pages quoted in this record (runs
 135955, 140147, 140349 and 140601 at `00770dee13`; 181247 at `4312317f02`; 183921, 184125 and
 184332 at `94507f0285`) were single-page cost sessions with no record files; their figures come
 from the run folders.
@@ -114,6 +125,7 @@ from the run folders.
 | `f39465275f` (candidate detail cuts 16, 64 and 8, reverted after; Island prepass restored) | no E1307, 6.37 fps, scene settled, 151.6 MiB, 476k triangles | no E1307, 5.25 fps, scene settled, 154.9 MiB | no E1307, 3.36 fps, scene settled, 389.8 MiB, 188 pipelines, first frame 163.7 s | no E1307, 2.63 fps, scene settled, 418.5 MiB |
 | `f7d17067ca` (candidate cuts reverted; plain-tier fixes, scans not loaded) | no E1307, 5.89 fps, scene settled 34.5 s after its first frame, 133.5 MiB (76.0 textures, 57.5 buffers) | no E1307, 3.70 fps, scene settled 24.8 s after its first frame, 142.5 MiB | no E1307, 2.80 fps, scene settled 6.7 s after its first frame, 354.9 MiB (156.8 textures, 198.1 buffers), 168 pipelines, first frame 153.1 s | no E1307, 2.63 fps, scene settled 35.5 s after its first frame, 388.5 MiB (197.5 textures, 191.0 buffers), 86 pipelines |
 | `b01f6c5041` (coarser tier detail: engine settings deep, tier planting, tier-start detail) | no E1307, **pass**, 8.36 fps, 127.3 MiB, 557,611 triangles, 419 draws, first frame 29.4 s, settled 31.4 s | no E1307, 4.95 fps, 138.0 MiB, 1,659,310 triangles, 149 draws | no E1307, 3.39 fps, 310.0 MiB, 1,143,439 triangles, 1,166 draws, 168 pipelines, first frame 141.7 s | no E1307, 2.60 fps, 362.3 MiB, 2,492,177 triangles, 837 draws |
+| `9cb9752d2c` (tier lip walls, sea mirror and cliff rock) | no E1307, **pass**, 8.70 fps, 126.1 MiB, 562,324 triangles, 436.5 draws, first frame 30.3 s, settled 34.3 s | no E1307, 5.12 fps, 138.5 MiB, 1,346,069 triangles, 171 draws, first frame 25.8 s, settled 24.0 s | no E1307, 4.90 fps, 325.4 MiB, 995,463 triangles, 1,225.5 draws, 168 pipelines, first frame 151.8 s, GPU 187.2 ms | no E1307, 3.94 fps, 366.6 MiB, 2,723,756 triangles, 832 draws, first frame 83.7 s, settled 46.5 s |
 
 The `f17592adbd` and `fa249e0323` WebGL2 pages ran after the WebGPU refusals in the same browser
 session, and the session lost the GPU once, so their rates do not stand as clean measurements.
@@ -295,7 +307,7 @@ Island held 414.4 MiB at the refusal in its own session at `f17592adbd`, more th
 held when the pipeline built at `3f2ddf2ed9`.
 
 How the data was produced: the thirteen builds ran the `small-tablet` plan through BrowserStack
-Automate on the tablet (sixteen runs, the last at `b01f6c5041` run 20270102-035730), and eight
+Automate on the tablet (seventeen runs, the last at `9cb9752d2c` run 20270102-062046), and eight
 diagnostic pages ran on the same tablet: four Creek WebGPU cost pages at `00770dee13`, three at
 `94507f0285` and the Island prepass page `20270101-181247` at `4312317f02`. The shader sizes come from `compileMaterial` of the Vite shader
 compiler on this computer. The buffer capture and the prepass and pipeline measurements on a
@@ -367,9 +379,11 @@ unchanged.
    picture not loaded, the coast stones' mask dropped and the cut-out leaf cards left out; the
    Creek's scans and ground picture not loaded and its plain lanterns; the plants' plain sway
    materials; the Island's omitted people and vehicles and its pools that keep their flat quads;
-   the Creek's coarser land, cliff wall, creek sheet, lip ledges and rock mesh and its halved
-   ground cover; the Island's tree card hand-over at twice the pixel size, its sea's halved
-   segments, its sea's mirror drawing the sky alone and its cliff tiles' coarse level from nearer.
+   the Creek's coarser land, cliff wall, creek sheet, lip ledges and rock mesh, its halved
+   ground cover and every other tree of each kind, and its water's mirror drawing the sky alone;
+   the Island's tree card hand-over at twice the pixel size, its sea's halved segments, its sea's
+   mirror drawing the sky alone, its cliff tiles' coarse level from four times nearer and its
+   wall-top loose stones left out.
    A runtime tier entry
    keeps the fuller materials, traffic and meshes; a tier start keeps them off after the tier ends, and its
    probe grid is made when the tier ends, with the bake file loaded then. The Island writes the
@@ -426,12 +440,27 @@ unchanged.
    The run at `b01f6c5041` (run 20270102-035730) passed the Creek on WebGPU at 8.36 fps and missed
    the other three pages (Creek WebGL2 4.95, Island WebGPU 3.39, Island WebGL2 2.60), and named
    two costs that the further tier-start cuts take: the Creek's two lip ledges, 9,180 triangles
-   together but about 864,000 counted on the WebGL2 page, now build at a tenth of the triangles
-   (about 860 together, the same surface sampled more coarsely: `lipLedge` and `TIER_ROWS`,
-   `TIER_COLUMN`); the Island's sea mirror, which redrew the whole island in every frame for half
-   its triangles and draws, now draws the sky alone at a tier start (no layer draws into it:
-   `seaMirrorLayers`, and the ocean keeps half its segments, `seaSegments`), and the cliff tiles
-   take their coarse level from about four times nearer (`TIER_CLIFF_STRAY`). The earlier
+   together, now build at a tenth of the triangles (about 860 together, the same surface sampled
+   more coarsely: `lipLedge` and `TIER_ROWS`, `TIER_COLUMN`), and the run at `9cb9752d2c` counted
+   313,241 fewer Creek WebGL2 triangles than `b01f6c5041` (1,659,310 to 1,346,069); the Island's
+   sea mirror, which redrew the whole island in every frame for half its triangles and draws, now
+   draws the sky alone at a tier start (no layer draws into it: `seaMirrorLayers`, and the ocean
+   keeps half its segments, `seaSegments`), and the cliff tiles take their coarse level from about
+   four times nearer (`TIER_CLIFF_STRAY`, which divides the level's error). The run at
+   `9cb9752d2c` (run 20270102-062046) raised the Island to 4.90 frames a second on WebGPU and 3.94
+   on WebGL2 and the Creek to 8.70 and 5.12, still short of three floors. The cliff cut at that
+   build multiplied the error, which moved the coarse level four times farther away, and the build
+   below divides it (the route's median triangles rose to 2,723,756 on the Island's WebGL2 page
+   although the mirror cut halves the same view's triangles on the desktop, 3.87M to 1.96M). The
+   build below also draws the Creek's water mirror as the sky alone at a tier start
+   (`TIER_MIRROR_LAYERS`) and stands every other tree of each kind (`tierPlants` on the trees),
+   and leaves the Island's wall-top loose stones out at a tier start (`TIER_WALL_STONES`). Measured
+   on this computer through `demo-frames.html` at 900x600 with the tier's first view: the Creek's
+   WebGL2 page drew 1,381,501 triangles over the moving route before the mirror cut, 882,442 with
+   it (draws 158 to 123) and 785,224 with every other tree (its grass 283k, trees 122k, crowns 47k,
+   water 72k and cliff 30k of it); the Island's WebGL2 page drew 1,960,023 triangles before the
+   culling fix and 551,213 after it (draws 200), and the Creek's 785,224 fell to 606,448. The
+   earlier
    measurements that led to the ruling: on a still Creek view Low's own values (2, 12,
    1) drew 2.34M triangles, the first candidate values (4, 24, 2) 2.05M and the deeper ones (16,
    64, 8) 1.10M. The tablet runs did not pass the floors with the candidates: at `207ab4f6d2` the
@@ -451,6 +480,18 @@ unchanged.
    draws no scene frame, and keeps the buffers of a view that drew before, such as a mirror that
    draws every few frames. The change is on the WebGPU path alone; WebGL2 never held these
    buffers.
+
+10. **A static batch whose rows fit one cluster is culled row by row on WebGL2.** The WebGL2 frame
+   builder culls the rows of a static batch in clusters of 64, and a visible cluster draws 64
+   instances of its mesh, whatever the number of rows it holds: the rows a cluster lacks draw
+   nothing. A batch of one row, such as a code-built town form that stands once, paid 64 instances
+   of its whole mesh; the square's fountain alone counted 327,680 triangles a frame from a 5,120
+   triangle mesh. `BatchSlot::clustered` now also requires more than `CLUSTER_ROWS` rows, so a
+   smaller batch lists its rows one by one, as a dynamic or levelled batch does; its pixels do not
+   change, and a larger static batch still clusters. On the first view the Island's WebGL2 page
+   fell from 1,960,023 triangles to 551,213 and the Creek's from 785,224 to 606,448. Test:
+   `a_static_batch_whose_rows_fit_one_cluster_is_listed_by_row` in
+   `crates/null3d-render/tests/cpu_culled.rs`.
 
 Rejected:
 
@@ -491,14 +532,20 @@ Rejected:
   view makes none and a second camera view does, and a view switched off keeps its buffers and
   culls with them when shown again) and `crates/null3d-render/tests/snapshots/frames-webgpu.txt`
   (the three full-screen-pass frame records).
+- `crates/null3d-render/src/cpu_culled/layout.rs` (`BatchSlot::rows` and `BatchSlot::clustered`)
+  and `crates/null3d-render/tests/cpu_culled.rs` (a static batch of one cluster's rows or fewer is
+  listed by row and writes no cluster).
 - Tests: `packages/water/src/water.test.ts`, `packages/water/src/cadence.test.ts` (shared state
   grids keep stepping in the tier and owned sea grids stop their solver), `packages/grass/src/grass.test.ts`,
   `examples/lib/tier-wishes.test.ts`, `examples/lib/showcase-effects.test.ts`,
   `examples/lib/bounce-grid.test.ts`, `examples/lib/sway.test.ts`,
-  `examples/showcase/creek/tier.test.ts` (the tier's cuts, its coarser detail values and the
-  halved ground cover), `lip.test.ts` (the tier's coarser lip ledges) and `plain.test.ts` (the Creek's plain tier loads no scans
+  `examples/showcase/creek/tier.test.ts` (the tier's cuts, its coarser detail values, the
+  halved ground cover and trees, and the sky-only mirror), `lip.test.ts` (the tier's coarser lip
+  ledges) and `plain.test.ts` (the Creek's plain tier loads no scans
   or ground picture, and the lantern options), `examples/showcase/island/tier.test.ts` (the tier's
-  live values, the sketch's own shadow caster detail and the values it gives back),
+  live values, the sketch's own shadow caster detail and the values it gives back, the cliff
+  level's switch distance four times nearer under the engine's own rule, and the loose wall stones
+  left out),
   `preset-fit.test.ts` (the tier planting share, live and at a tier start), `sea.test.ts` (the
   tier's mirror layers and surface segments) and `plain.test.ts` (the plain coast stone's options,
   the omitted cut-out leaf parts and the town scans not loaded), `examples/lib/stage.test.ts`,
@@ -512,10 +559,13 @@ Rejected:
   threaded WebGPU core is 582.7 KB Brotli of 584 KB, the threaded WebGL2 core 568.5 of 569, the
   single WebGPU core 582.1 of 584 and the single WebGL2 core 567.8 of 569.
 - Still owed: the `small-tablet` plan passes on the Galaxy Tab A9 Plus, and a run of the further
-  tier-start cuts above. At `b01f6c5041` (run 20270102-035730) every page settled without a GPU
+  tier-start cuts and the WebGL2 culling fix above. At `9cb9752d2c` (run 20270102-062046) every
+  page settled without a GPU loss and within its memory limit, the Creek passed on WebGPU at 8.70
+  fps and 126.1 MiB, and the Creek WebGL2 page drew 5.12 fps and the Island 4.90 and 3.94 against
+  8 and 5. At `b01f6c5041` (run 20270102-035730) every page settled without a GPU
   loss and within its memory limit, the Creek passed on WebGPU at 8.36 fps and 127.3 MiB, and the
   Creek WebGL2 page drew 4.95 fps and the Island 3.39 and 2.60 against 8 and 5. At `f7d17067ca`
   (run 20270101-201131), before the detail cuts, the same four pages settled within their memory
   limits and missed all four floors (5.89, 3.70, 2.80 and 2.63 fps). The owner's ruling is in
-  decision 8; the build with the lip, mirror and cliff cuts is in the tree, and its tablet figures
-  are owed.
+  decision 8; the build at `9cb9752d2c` carried the lip, mirror and cliff cuts, and the build
+  below carries the further tier-start cuts and the WebGL2 culling fix.

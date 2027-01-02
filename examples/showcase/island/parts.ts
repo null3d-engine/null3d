@@ -120,11 +120,18 @@ export const ISLAND_OWN: Readonly<IslandOwnSettings> = {
 };
 
 /**
- * How many times farther a cliff tile lets its coarser level draw from at a page start in the
- * lowest quality tier: the rock along the coast road draws coarse from about four times nearer
- * (D-590).
+ * How much of its measured error a cliff tile's coarser level counts for at a page start in the
+ * lowest quality tier. A smaller error switches the level nearer, so the rock along the coast road
+ * draws coarse from about four times nearer (D-590).
  */
-export const TIER_CLIFF_STRAY = 4;
+export const TIER_CLIFF_STRAY = 1 / 4;
+
+/**
+ * Whether the loose stones on the dry stone walls' tops stand at a page start in the lowest quality
+ * tier. The tier leaves them out: the walls keep their masonry, and the thousands of loose stone
+ * copies and the mortar beds under them draw nothing (D-590).
+ */
+export const TIER_WALL_STONES = false;
 
 /**
  * The live settings that the Island's tier writes: the analytic sky, the far shadow cadence, the

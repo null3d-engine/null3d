@@ -116,7 +116,7 @@ import {
 	standObjects,
 } from './objects';
 import { atOnce, type Pace } from './pace';
-import { type IslandParts, partsOf } from './parts';
+import { type IslandParts, partsOf, TIER_WALL_STONES } from './parts';
 import {
 	bunkerSpots,
 	CHURCH_AT,
@@ -6174,7 +6174,7 @@ async function settleLandmarks(
 			dressed.stand(ctx);
 		}
 	await pace();
-	if (scans)
+	if (scans && (!coarse || TIER_WALL_STONES))
 		createWallStones(
 			ctx,
 			kit.wallTops.flatMap(wallStones),

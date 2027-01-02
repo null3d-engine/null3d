@@ -82,7 +82,15 @@ import {
 } from './lights';
 import { createLips, waterLip } from './lip';
 import { createCreekStage, STAGE, shaftsOf } from './look';
-import { creekPrepass, creekTierCuts, partsOf, SUN_DISC, TIER_DETAIL, VIGNETTE } from './parts';
+import {
+	creekPrepass,
+	creekTierCuts,
+	partsOf,
+	SUN_DISC,
+	TIER_DETAIL,
+	TIER_MIRROR_LAYERS,
+	VIGNETTE,
+} from './parts';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
 import { creekSheet } from './river';
@@ -389,7 +397,7 @@ const FOAM_REACH = 0.25;
  * ends where the rim does. The shape gives the bed and the current at each point, so every part of
  * the water carries the creek's own flow, out of the pool both ways. The stones that break the
  * surface give it the foam. The reflection draws layer 0 and the plants, which leaves out what lies
- * on or under the water.
+ * on or under the water; at a page start in the lowest quality tier it draws the sky alone.
  */
 function createCreekWater(
 	ctx: SketchContext,
@@ -401,12 +409,13 @@ function createCreekWater(
 	reflectScale: 0.25 | 0.5 | 1 | undefined,
 	wind: WindField,
 	withState: boolean,
+	coarser = false,
 ): Water {
 	return createWater(ctx, {
 		shapes: [creekSheet(columns)],
 		level: WATER,
 		camera,
-		layers: 1 | PLANT_LAYER,
+		layers: coarser ? TIER_MIRROR_LAYERS : 1 | PLANT_LAYER,
 		// The creek runs smooth between its foam. Its surface is level, so the water's drawn height and
 		// the height where its tint begins are one, and the camera dives through a single waterline.
 		// The fine ripples are faint, so a low view along the water shows no even lines of them.
@@ -684,6 +693,7 @@ export default defineSketch(async (ctx) => {
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
 				PARTS.state,
+				tier,
 			);
 	// The stones in the current that break the surface feed the state grid, one push each.
 	const foamSources = stateFoamSources(stones.rocks, FOAM_BOX);

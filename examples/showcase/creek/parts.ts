@@ -102,13 +102,24 @@ export function creekTierCuts(tier: boolean, open = 1): CreekTierCuts {
  */
 export const TIER_DETAIL = { land: 96, water: 96, rock: 1 } as const;
 
-/** The share of its ground cover that the lowest quality tier stands: a coarser planting level. */
+/**
+ * The share of its planting that the lowest quality tier stands: every other ground-cover plant
+ * and tree of each kind, a coarser planting level that keeps the garden's shape.
+ */
 export const TIER_PLANTING = 0.5;
 
 /**
- * The ground cover that the lowest quality tier stands: every other plant of the list, in the same
- * order, so the garden keeps its shape while its ground cover is half as thick. Above the tier the
- * whole list stands.
+ * The layers that the creek's reflection draws at a page start in the lowest quality tier: none, so
+ * the mirror holds the sky alone and the garden is not drawn a second time (D-590). Above the tier
+ * the reflection draws the water's own layer and the plants, which leaves out what lies on or under
+ * the water.
+ */
+export const TIER_MIRROR_LAYERS = 0;
+
+/**
+ * The plants that the lowest quality tier stands: every other plant of the list, in the same order,
+ * so the garden keeps its shape while its ground cover and its trees are half as thick. Above the
+ * tier the whole list stands.
  */
 export function tierPlants<T>(spots: readonly T[], lowest: boolean): readonly T[] {
 	return lowest ? spots.filter((_, k) => k % 2 === 0) : spots;

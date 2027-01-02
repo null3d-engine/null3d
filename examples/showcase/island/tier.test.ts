@@ -3,7 +3,9 @@
 // shadows off, no probe grid, and Low's own anisotropic filtering. The shared stage controls, the
 // saved wishes, the cloud shade and the probe grid have their own tests; the sea add-on pauses its
 // state grid in the tier on its own.
+
 import { describe, expect, it } from 'bun:test';
+import { levelSwitchDistance } from '@null3d/engine';
 import {
 	ISLAND_OWN,
 	islandOwnValues,
@@ -12,6 +14,7 @@ import {
 	islandTierValues,
 	SUN_ANGULAR_SIZE,
 	TIER_CLIFF_STRAY,
+	TIER_WALL_STONES,
 } from './parts';
 
 describe('the lowest quality tier of the Island', () => {
@@ -66,8 +69,18 @@ describe('the lowest quality tier of the Island', () => {
 		});
 	});
 
-	it('draws the cliff rock coarse from nearer at a tier start', () => {
-		expect(TIER_CLIFF_STRAY).toBeGreaterThan(1);
+	it('draws the cliff rock coarse four times nearer than the tier threshold alone', () => {
+		// The tier's own threshold and the cut applied to the same coarser level of a cliff tile.
+		const view = { height: 1088, fov: 45, threshold: 16 };
+		const level = { error: 0.45 };
+		const plain = levelSwitchDistance(view, level, 1);
+		const cut = levelSwitchDistance(view, { error: level.error * TIER_CLIFF_STRAY }, 1);
+		expect(cut).toBeCloseTo(plain / 4, 6);
+		expect(cut).toBeLessThan(plain);
+	});
+
+	it('leaves the dry walls without their loose stones at a tier start', () => {
+		expect(TIER_WALL_STONES).toBe(false);
 	});
 
 	it('gives back the current preset’s far sun shadow steps in every order', () => {

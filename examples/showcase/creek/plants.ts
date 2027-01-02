@@ -498,7 +498,12 @@ export function createPlants(
 		TreeKind,
 		PlantModels['trees'][TreeKind],
 	][]) {
-		const spots = parts.trees ? valley.trees.filter((spot) => spot.kind === kind) : [];
+		const spots = parts.trees
+			? tierPlants(
+					valley.trees.filter((spot) => spot.kind === kind),
+					lowest,
+				)
+			: [];
 		// The maple's file holds a plain bark, so close by its wood takes a picture. The pines' files hold
 		// their plates.
 		const look = kind === 'maple' ? { ...SWAY.wood, bark: models.bark } : SWAY.wood;
