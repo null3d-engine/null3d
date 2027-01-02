@@ -1,19 +1,13 @@
 import { describe, expect, it } from 'bun:test';
-import {
-	SCOPE_AO,
-	SCOPE_BLOOM,
-	SCOPE_DECALS,
-	SCOPE_FINAL,
-	SCOPE_OPAQUE,
-	SCOPE_SHADOW,
-	SCOPE_TRANSPARENT,
-} from '../generated/core';
+import { SCOPE_BLOOM, SCOPE_FINAL, SCOPE_OPAQUE, SCOPE_SHADOW } from '../generated/core';
+import { PASS_ROLE_NAMES, PASS_ROLE_PLACE_SHIFT } from '../generated/gpu';
 import type { FeatureStats } from '../scene/features';
 import { MEMORY_AREA_COUNT, MEMORY_AREA_NAMES, MEMORY_AREA_VALUES } from '../shared/memory-area';
 import {
 	Counter,
 	createMetricsBuffer,
 	FrameRecorder,
+	GPU_TIMED_PASSES,
 	MemoryFigure,
 	Phase,
 	Role,
@@ -585,47 +579,125 @@ describe('FrameStatsWindow GPU time', () => {
 		expect(window.stats.gpuSteps[1]?.place).toBe(0);
 	});
 
-	it('keeps the passes after the seventh apart from the seventh scope', () => {
+	it('keeps the passes after those timed one by one apart from the last timed pass', () => {
 		const { buffer, recorders, window } = setUp();
 		const gpu = new FrameRecorder(buffer, Role.Gpu);
 		for (let frame = 1; frame <= 30; frame++) writeFrame(recorders, frame);
 		gpu.begin(11);
-		gpu.gpuPasses(9, 0b111111111);
+		const timed = GPU_TIMED_PASSES;
+		gpu.gpuPasses(timed + 2, 0xffffffff);
 		gpu.gpuTick(1);
 		gpu.gpuTime(0, 0.2);
-		// Seven timed passes, each with its own scope and its own time, then two later passes
-		// that share one figure.
-		const scopes = [
-			SCOPE_OPAQUE,
-			SCOPE_TRANSPARENT,
-			SCOPE_SHADOW,
-			SCOPE_DECALS,
-			SCOPE_BLOOM,
-			SCOPE_AO,
-			SCOPE_FINAL,
-		];
-		scopes.forEach((scope, pass) => {
-			gpu.gpuTime(1 + pass, pass + 1);
-			gpu.gpuScope(pass, scope);
-		});
+		// Every timed pass has its own scope and time, then two later passes share one figure.
+		let own = 0;
+		for (let pass = 0; pass < timed; pass++) {
+			const ms = pass + 1;
+			own += ms;
+			gpu.gpuTime(1 + pass, ms);
+			gpu.gpuScope(pass, SCOPE_OPAQUE | (pass << 16));
+		}
 		gpu.gpuLater(4.5);
-		gpu.commit(20);
+		gpu.commit(0.2 + own + 4.5);
+		window.update();
+		const steps = window.stats.gpuSteps;
+		expect(steps.length).toBe(timed + 2);
+		expect(steps[0]?.name).toBe('copies');
+		expect(steps[1]?.name).toBe('opaque');
+		expect(steps[2]?.name).toBe('opaque 1');
+		// The last timed pass reads its own time, and the passes after it the figure they share.
+		expect(steps[timed]?.name).toBe(`opaque ${timed - 1}`);
+		expect(steps[timed]?.ms).toBe(timed);
+		expect(steps[timed + 1]?.name).toBe('later passes');
+		expect(steps[timed + 1]?.ms).toBe(4.5);
+		// The copies, the timed passes and the later passes cover the frame: their times add up.
+		const total = steps.reduce((sum, step) => sum + step.ms, 0);
+		expect(total).toBeCloseTo(window.stats.gpuMs as number, 4);
+		expect(window.stats.gpuMs).toBeCloseTo(0.2 + own + 4.5, 4);
+	});
+
+	it('keeps the later passes of a window whose newest record did not time them', () => {
+		const { buffer, recorders, window } = setUp();
+		const gpu = new FrameRecorder(buffer, Role.Gpu);
+		for (let frame = 1; frame <= 30; frame++) writeFrame(recorders, frame);
+		// The first record has more than the timed limit, with its 64 timed passes and a 5 ms later
+		// span; the newest record has 10 passes and no later span.
+		gpu.begin(11);
+		gpu.gpuPasses(GPU_TIMED_PASSES + 2, 0xffffffff, 0b11);
+		gpu.gpuTick(1);
+		gpu.gpuTime(0, 0.1);
+		for (let pass = 0; pass < GPU_TIMED_PASSES; pass++) {
+			gpu.gpuTime(1 + pass, 1);
+			gpu.gpuScope(pass, SCOPE_OPAQUE | (pass << 16));
+		}
+		gpu.gpuLater(5);
+		gpu.commit(0.1 + GPU_TIMED_PASSES + 5);
+		gpu.begin(12);
+		gpu.gpuPasses(10, 0x3ff, 0);
+		gpu.gpuTick(1);
+		gpu.gpuTime(0, 0.1);
+		for (let pass = 0; pass < 10; pass++) {
+			gpu.gpuTime(1 + pass, 1);
+			gpu.gpuScope(pass, SCOPE_OPAQUE | (pass << 16));
+		}
+		gpu.gpuLater(UNTIMED);
+		gpu.commit(0.1 + 10);
+		window.update();
+		const steps = window.stats.gpuSteps;
+		expect(steps.find((step) => step.name === 'later passes')?.ms).toBeCloseTo(5, 5);
+		expect(steps.find((step) => step.name === 'copies')?.ms).toBeCloseTo(0.1, 5);
+		expect(steps.some((step) => step.name === `opaque ${GPU_TIMED_PASSES - 1}`)).toBe(true);
+	});
+
+	it('names a pass by its role whatever place it holds in the frame, over the frames that timed it', () => {
+		const { buffer, recorders, window } = setUp();
+		const gpu = new FrameRecorder(buffer, Role.Gpu);
+		for (let frame = 1; frame <= 30; frame++) writeFrame(recorders, frame);
+		const role = (name: string, place = 0) => {
+			const code = PASS_ROLE_NAMES.indexOf(name);
+			if (code < 0) throw new Error(`no pass role ${name}`);
+			return (code | (place << PASS_ROLE_PLACE_SHIFT)) >>> 0;
+		};
+		/** One timed frame: copies, then each pass of its role, label, scope and time. */
+		const timedFrame = (frame: number, passes: { role: number; scope: number; ms: number }[]) => {
+			gpu.begin(frame);
+			gpu.gpuPasses(passes.length, 0xffffffff);
+			gpu.gpuTick(1);
+			gpu.gpuTime(0, 0.1);
+			passes.forEach(({ role: label, scope, ms }, pass) => {
+				gpu.gpuTime(1 + pass, ms);
+				gpu.gpuPassRole(pass, label);
+				gpu.gpuScope(pass, scope);
+			});
+			gpu.commit(0.1 + passes.reduce((sum, pass) => sum + pass.ms, 0));
+		};
+		const shadow = SCOPE_SHADOW | (2 << 16);
+		// The second frame leaves out a pass that the first has, so the passes after it move.
+		timedFrame(11, [
+			{ role: role('opaque'), scope: SCOPE_OPAQUE, ms: 2 },
+			{ role: role('shadow cascade', 2), scope: shadow, ms: 1 },
+		]);
+		timedFrame(12, [
+			{ role: role('opaque'), scope: SCOPE_OPAQUE, ms: 4 },
+			{ role: role('still cascade', 2), scope: shadow, ms: 3 },
+		]);
 		window.update();
 		const steps = window.stats.gpuSteps;
 		expect(steps.map((step) => step.name)).toEqual([
 			'copies',
 			'opaque',
-			'transparent',
-			'shadow',
-			'decals',
-			'bloom',
-			'ambient occlusion',
-			'final',
-			'later passes',
+			'shadow cascade 2',
+			'still cascade 2',
 		]);
-		// The seventh pass reads its own time, and the two after it read the figure they share.
-		expect(steps.find((step) => step.name === 'final')?.ms).toBe(7);
-		expect(steps.find((step) => step.name === 'later passes')?.ms).toBe(4.5);
+		expect(steps.map((step) => step.ms)).toEqual([
+			expect.closeTo(0.1, 5),
+			expect.closeTo(3, 5),
+			expect.closeTo(1, 5),
+			expect.closeTo(3, 5),
+		]);
+		// The still cascade keeps its own step beside the cascade's, though they share a scope, and
+		// each names the render pass that a feature matches by its place.
+		expect(steps[2]?.place).toBe(2);
+		expect(steps[3]?.place).toBe(2);
 	});
 
 	it('leaves an untimed pass out of its step’s mean, so a step never reads negative', () => {

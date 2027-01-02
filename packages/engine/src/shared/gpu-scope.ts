@@ -58,6 +58,34 @@ import {
 	SCOPE_WEIGHTED,
 	SCOPE_WEIGHTED_COMPOSITE,
 } from '../generated/core';
+import { PASS_ROLE_NAMES, PASS_ROLE_PLACE_SHIFT, PASS_ROLE_PLACES } from '../generated/gpu';
+
+/** The bits of a pass label that hold the role; the rest hold the place. */
+const ROLE_MASK = 0xffff;
+/** The role code that a compute pass takes when its dispatches hold more than one role. */
+const COMPUTE_ROLE = PASS_ROLE_NAMES.indexOf('compute');
+
+/**
+ * A pass label's name, with its place where the role prints one, or null for a pass that names no
+ * role.
+ */
+export function passRoleName(label: number): string | null {
+	const name = PASS_ROLE_NAMES[label & ROLE_MASK];
+	if (!name) return null;
+	const place = label >>> PASS_ROLE_PLACE_SHIFT;
+	const prints = PASS_ROLE_PLACES[label & ROLE_MASK];
+	return prints === 1 || (prints === 2 && place > 0) ? `${name} ${place}` : name;
+}
+
+/**
+ * The name of a GPU pass for a frame's figures: what the pass draws for, or the name of its scope
+ * where the pass names no role of its own or its role is the compute form that holds several.
+ */
+export function passStepName(label: number, scope: number): string {
+	const role = passRoleName(label);
+	if (role !== null && ((label & ROLE_MASK) !== COMPUTE_ROLE || scope === SCOPE_NONE)) return role;
+	return scopeName(scope);
+}
 
 /** The name of each kind of step, in the overlay's words. */
 const NAMES: ReadonlyMap<number, string> = new Map([

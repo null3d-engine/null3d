@@ -209,9 +209,9 @@ iPad Pro 13, WebGPU:
 | Forest Low, compatibility | 6.9 | 0.4 | 5.8 | 4.5 | 4.4 | 4.4 | 4.4 | 5.0 |
 | Forest Medium, compatibility | 23.9 | 0.1 | 9.1 | 21.4 | 2.1 | 2.0 | 1.9 | 3.0 |
 
-The passes of one frame add up to more than the whole. The engine times one frame in eleven, and a
-pass that follows the last timed one is counted there. Read the columns side by side within a row,
-not as parts of a sum.
+The passes in this table were timed by the seven-pass timer, whose named parts could add up to
+more than the whole frame: a pass after the seventh shared one figure, which counted the passes
+after it. Read the columns side by side within a row, not as parts of a sum.
 
 ### Galaxy S24 (SM-S921B), Chrome 152, Android 16
 

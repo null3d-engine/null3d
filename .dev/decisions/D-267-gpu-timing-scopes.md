@@ -6,7 +6,7 @@ Summary: The draw list carries the scope of each GPU pass: the step of the frame
 
 ## Question
 
-[D-418](D-418-public-hooks-and-marketplace.md)'s shared budgets ask the stats overlay to show each add-on's GPU time. D-199's decision 4 asks for one GPU timing scope per built-in step and per add-on feature. The frame records held a whole-frame GPU time and the times of up to seven passes. Those passes were named by their kind and order. How does a pass name the step it records, and how does a feature learn the time of its own passes?
+[D-418](D-418-public-hooks-and-marketplace.md)'s shared budgets ask the stats overlay to show each add-on's GPU time. D-199's decision 4 asks for one GPU timing scope per built-in step and per add-on feature. The frame record holds a whole-frame GPU time and the time of each timed pass, up to sixty-four passes. Each pass names the step it records. How does a pass name the step it records, and how does a feature learn the time of its own passes?
 
 ## Rule
 
@@ -22,7 +22,7 @@ The engine's study chapter 04 records the method of a comparable engine. It wrap
 - null3D's `FeatureDraw` and `FeatureInstances` draw inside the engine's opaque or transparent pass, among the scene's other objects. Splitting that pass per feature would change the order that blended objects sort in, and the frame that the figures measured.
 - WebGL2 runs one `TIME_ELAPSED` query at a time, so it times the whole frame and no pass.
 
-The frame record holds the whole-frame time, up to seven pass times with their scopes, and one figure for the passes after them. A pass never adds its time to another step's: the first seven keep their own figures, and the later passes share one figure that no scope names. The engine times one frame in eleven.
+The frame record holds the whole-frame time and, for each pass that the timer times one by one up to sixty-four passes, its time, its role label and its scope. A pass never adds its time to another step's: the timed passes keep their own figures, and any passes after them share one figure that no scope names. The engine times one frame in eleven.
 
 ### A timestamp inside a pass
 
@@ -40,7 +40,7 @@ The overlay lists the frame's steps in the card's order. The work bars come firs
 ## Decision
 
 1. `crates/null3d-render/src/scope.rs` gives each pass a scope. It names the kind of step that the pass records, such as `OPAQUE` or `BLOOM`. The step's place among steps of that kind sits in the high 16 bits. `BeginRenderPass` and `BeginComputePass` carry it as their last operand. A step of several roles takes its first pass's role, because the GPU times the step as one pass.
-2. The WebGPU timer keeps the scope of each of the first seven passes that it times. The frame record holds them in the counter slots that it does not use. The page names them with the same codes, through `packages/engine/src/shared/gpu-scope.ts`. The passes after the seventh share one span in a spare record word, so the seventh pass's figure holds only its own time. No reader attributes the later passes' time to a scope.
+2. The WebGPU timer keeps the time, the role label and the scope of each pass that it times, one by one for a frame of up to sixty-four passes. A pass's time is what it adds to the frame: its end less the latest end of the passes before it, where a tile GPU began it while they still ran. Any passes after those timed one by one share one figure in a word of the record, added after the timed passes in the same way; no reader attributes that figure to a scope. The frame record holds the timed pass slots in the GPU ring's own record; the other rings' records stay small. `gpuPassMs` names a pass with its role, through `passRoleName` in `packages/engine/src/shared/gpu-scope.ts`, or with its scope where its role is the compute form that holds several passes or names none. The overlay's steps use the scope name for such a compute pass, so `culling 1` stands where `gpuPassMs` reads `compute`. The scope also names the step and its place for a feature. The overlay sums each pass role and scope over the frames that timed it, so a pass keeps its name and its mean where a skipped pass moves the order of the frame's passes. The copies, the passes, any later span and `between passes` cover `gpuMs` when the browser timed every pass. `between passes` holds the gaps and the start mark's own time. A pass that the GPU left untimed is left out.
 3. `FeatureDescription.gpu.passes` names the render passes that carry a feature's work. `defineFeature` checks each one and keeps its name and place. The overlay adds up the steps whose place is one of them.
 4. A feature whose work has no pass of its own gives no `gpu`, and its row reads `gpu not measured`. The engine does not split a pass around a feature's draw. That would change the frame that the figures measured and the order blended objects draw in.
 5. WebGL2 times the whole frame alone, so no step and no feature has a figure there.
@@ -54,4 +54,5 @@ The overlay lists the frame's steps in the card's order. The work bars come firs
 - `FeatureStats.scope` and `FrameStats.gpuSteps` are public. The `place` of each is internal and the docs leave it out.
 - `tests/image/water-stats.spec.ts` draws a small lake with the water add-on and reads its overlay row on WebGPU and WebGL2. It checks the Medium cadence and budget, the memory, and the reflection pass's GPU time where the device times passes. It then switches to Low and checks that the cadence follows.
 - The GPU check's prepared pages carry a stamp of the commit and the working tree. Every commit makes them stale, so its four minutes of timing come after a full page build.
-- `docs/api/features.md`, `docs/api/stats.md` and `docs/guides/debugging.md` describe the scope, the steps and the limit of seven passes.
+- `docs/api/features.md` and `docs/api/stats.md` describe the scope, the steps and the limit of sixty-four timed passes.
+- The engine's metrics buffer keeps a full record, with the pass slots, for the GPU ring only. Every other ring's record holds its CPU phases and counters alone. With six job workers the buffer is 1.77 MiB, 0.44 MiB more than main's 1.33 MiB and 6.8 MiB less than the first version with pass slots in every ring; with none, 1.16 MiB against main's 0.53 MiB and 3.44 MiB.
