@@ -14,7 +14,7 @@ These guides hold the detail behind [AGENTS.md](../AGENTS.md), so that file can 
 | [Choosing tests](choosing-tests.md) | Which test to write for a fault, what a new rendering feature adds, where CI draws it, and the limits that every CI job keeps |
 | [Code review](code-review.md) | The findings of the library code review that are still open, each with its reason and its fix |
 | [Decision records](decisions/README.md) | Design choices settled by measurement: the question, the rule, the data and the outcome of each. `bun run decisions` prints the list of records from the records themselves |
-| [Device sessions](devices.md) | The device runner and its plans, which device runs each check, and how to set up and run the Android phone, the iPad, a Mac's browser apps and BrowserStack's device cloud |
+| [Device sessions](devices.md) | The device runner and its plans, which device runs each check, and how to set up and run the Android phone, the iPad, a Mac's browser apps and TestMu's device cloud |
 | [Writing docs](docs.md) | How a page under `docs/` is ordered, how much code it shows, what its technical details blocks hold, what it must cover, and how it links to demos and code |
 | [Driver bug reports](driver-bugs.md) | Faults of GPU drivers and browsers that the engine works around, each with its device, its smallest known case and its workaround, ready to report upstream |
 | [Examples](examples.md) | The demos in `examples/`: how one folder builds from a clone and on the website, which files a demo may load, and the owner's decisions on the examples and the comparisons with three.js |

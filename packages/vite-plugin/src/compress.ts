@@ -9,7 +9,7 @@
 // The dev server compresses its answers to every request that does not come from this computer's
 // loopback, at a Brotli quality that takes milliseconds, and keeps each result for the next answer
 // with the same bytes. Answers over the loopback stay as they are: there the transfer costs nothing,
-// and compression would only add time. A request through a tunnel, such as BrowserStack Local's,
+// and compression would only add time. A request through a tunnel, such as a device cloud's,
 // arrives over the loopback by another host name, so it counts as remote.
 //
 // The preview compresses for every request, as a host should: the build's text, WebAssembly and

@@ -18,7 +18,7 @@ The owner decides each question. The decisions and their reasons are records:
 - [D-14](decisions/D-14-js-budget.md): the budget for first-use shader files, Draco's exception and the gzip columns.
 - [D-173](decisions/D-173-addon-hooks.md) and [D-418](decisions/D-418-public-hooks-and-marketplace.md): one place per feature, public API only, the foundation add-ons and the hooks.
 - [D-179](decisions/D-179-technique-rulings.md): the newer techniques, WebXR, hair and the material models.
-- [Device sessions](devices.md#which-device-runs-a-check): real phones on BrowserStack Automate first.
+- [Device sessions](devices.md#which-device-runs-a-check): real phones on TestMu's device cloud first.
 
 ## Rules
 
@@ -27,7 +27,7 @@ The owner decides each question. The decisions and their reasons are records:
 - Looks are "equivalent or better". The porting skill rewrites three.js code onto null3D's technique and maps its settings. The core keeps no three.js-look mode. A look that a port truly needs goes to the opt-in `three-compat` add-on.
 - Benchmarks compare equal work, with quality notes. Pixel tests against three.js run only for shared building blocks.
 - Built-in assets are made at run time. Heavy or niche features are add-on modules.
-- Real-phone tests run on BrowserStack Automate where they can. The owner's Galaxy S24+ serves only checks that need a USB cable. Brave is not tested.
+- Real-phone tests run on TestMu's device cloud where they can. The owner's Galaxy S24+ serves only checks that need a USB cable. Brave is not tested.
 
 Terms on this page:
 
@@ -194,7 +194,7 @@ On WebGL2 the lit shader's fragment stage reads at most 16 textures. The unit te
 
 ## Prototypes
 
-IDs: L lighting, S shadows and AO, P post, G geometry, A animation and assets, X gaps. "Cloud" means BrowserStack Automate. Each row names a question with no measured answer, and the test that answers it.
+IDs: L lighting, S shadows and AO, P post, G geometry, A animation and assets, X gaps. "Cloud" means the device cloud. Each row names a question with no measured answer, and the test that answers it.
 
 | ID | Experiment | Devices | What it decides, and the pass rule |
 | --- | --- | --- | --- |

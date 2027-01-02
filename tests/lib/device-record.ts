@@ -2,6 +2,7 @@
 // the runner page found itself in, and the run's entry in that record. The runner page and the
 // runner tool both use this file, so it imports nothing from Node or the DOM.
 
+import { TUNNEL_HOST } from './cloud-devices.ts';
 import {
 	GPU_PATH_NAMES,
 	type GpuPath,
@@ -134,7 +135,7 @@ const RUNNER_WORDS: Readonly<Record<string, readonly BrowserName[]>> = {
 
 /**
  * The browser that a runner's name says it runs, or undefined for a name that names none, such as
- * `bspixel10`, which suits a device whose browser the person chooses there.
+ * `tmpixel10`, which suits a device whose browser the person chooses there.
  */
 export function browserNamedBy(runner: string): readonly BrowserName[] | undefined {
 	for (const word of runner.toLowerCase().split(/[^a-z0-9]+/)) {
@@ -315,8 +316,8 @@ function pathsText(gpu: GpuFacts | undefined): string {
 
 /** Where the browser ran: a Mac or phone, or a cloud that the page's address names. */
 function whereText(launch: LaunchKind, origin: string | undefined): string {
-	if (launch === 'cloud') return 'BrowserStack Automate';
-	if (origin?.includes('bs-local.com')) return 'BrowserStack Live';
+	if (launch === 'cloud') return 'TestMu automation';
+	if (origin?.includes(TUNNEL_HOST)) return 'TestMu live session';
 	if (origin?.includes('testingbot')) return "TestingBot's device cloud";
 	if (launch === 'mac') return 'a Mac';
 	if (launch === 'linux') return 'a Linux machine';

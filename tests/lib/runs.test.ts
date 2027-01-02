@@ -293,12 +293,12 @@ describe('waitForRunners', () => {
 			const noStart: string[] = [];
 			writeRunnerFile(plan.run, 'started', 'device', {});
 			writeRunnerFile(plan.run, 'started', 'done', {});
-			const finished = await waitForRunners(plan, ['bspixel10-chrome', 'started'], {
+			const finished = await waitForRunners(plan, ['tmpixel10-chrome', 'started'], {
 				startMs: 100,
 				onNoStart: (runner) => noStart.push(runner),
 			});
 			expect(finished).toEqual(['started']);
-			expect(noStart).toEqual(['bspixel10-chrome']);
+			expect(noStart).toEqual(['tmpixel10-chrome']);
 		}));
 
 	it('opens a new runner page where a runner page handed the run over, once for each handover', () =>
@@ -399,7 +399,8 @@ describe('waitForRunners', () => {
 	});
 
 	it('runs a page once more in a new runner page, in any browser, when its sketch module did not arrive', () => {
-		const url = 'https://bs-local.com:7174/__null3d/load/cold/k/assets/demo/sketch-BGh1mHOA.js';
+		const url =
+			'https://localhost.lambdatest.com:7174/__null3d/load/cold/k/assets/demo/sketch-BGh1mHOA.js';
 		const hint =
 			"Pass the sketch as new URL('./sketch.ts', import.meta.url), so that the bundler ships the module and the engine finds it.";
 		// The cloud iPhone 17 failed two visits so in run 20261224-054633-calibration-visits.

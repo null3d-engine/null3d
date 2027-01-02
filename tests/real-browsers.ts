@@ -34,8 +34,8 @@
 //   bun tests/real-browsers.ts --plan texture-cache --android chrome --lan ipad-safari
 //   bun tests/real-browsers.ts --plan object-growth --cloud bsgalaxys25-chrome
 //   bun tests/real-browsers.ts --plan occlusion-s6 --android chrome --lan ipad-safari
-//   bun tests/real-browsers.ts --plan smoke --allow-no-webgpu --lan bsgalaxys25-samsung
-//   bun tests/real-browsers.ts --plan smoke --cloud bsiphone17-safari,bspixel10-chrome --parallel 2
+//   bun tests/real-browsers.ts --plan smoke --allow-no-webgpu --lan tmgalaxys25-chrome
+//   bun tests/real-browsers.ts --plan smoke --cloud tmiphone17-safari,tmpixel10-chrome --parallel 2
 // Options:
 //   --plan <name>       the plan to run: checks (the default), smoke, a tenth of the checks for a
 //                       device in a cloud session of limited time, devices, the pages that a device
@@ -166,9 +166,9 @@
 //   --android <list>    browsers on the Android phone: chrome, chrome-beta, brave, firefox, samsung
 //   --lan <list>        names of runner pages that wait on the local network, as device-browser,
 //                       such as ipad-safari; pages on one device take turns
-//   --cloud <list>      runners of the device cloud list (tests/lib/browserstack-devices.ts): each
-//                       one's turn opens a BrowserStack Automate session on its device, through
-//                       BrowserStack Local, and ends it when the turn ends; bun run devices:cloud
+//   --cloud <list>      runners of the device cloud list (tests/lib/cloud-devices.ts): each
+//                       one's turn opens a TestMu session on its device, through the open
+//                       tunnel, and ends it when the turn ends; bun run devices:cloud
 //                       picks them by tier
 //   --parallel <n>      at most n runners at once, as a device cloud plan's parallel sessions
 //                       allow; 1 by default with --cloud, and no limit without it
@@ -233,8 +233,7 @@ import {
 	parkWindow,
 	refuseBackgroundPriority,
 } from './lib/app-window.ts';
-import { browserStackSessions, readCredentials } from './lib/browserstack.ts';
-import { type CloudDevice, cloudDevice, cloudSystem } from './lib/browserstack-devices.ts';
+import { type CloudDevice, cloudDevice, cloudSystem, TUNNEL_HOST } from './lib/cloud-devices.ts';
 import type { CloudSessions } from './lib/cloud-sessions.ts';
 import {
 	browserMismatch,
@@ -353,6 +352,7 @@ import {
 import { writeShaderCover } from './lib/shader-cover.ts';
 import { storageSpeedSummary } from './lib/storage-speed.ts';
 import { progressName, tabEndedResult } from './lib/tab-end.ts';
+import { readCredentials, TUNNEL_VARIABLE, testMuSessions } from './lib/testmu.ts';
 import { textureCacheSummary } from './lib/texture-cache.ts';
 import { COVER_SET } from './pages/lib/shader-list.ts';
 
@@ -501,7 +501,7 @@ export function parseArgs(args: readonly string[]): Options {
 	const unknownCloud = options.cloud.filter((name) => !cloudDevice(name));
 	if (unknownCloud.length > 0)
 		throw new Error(
-			`--cloud: the device cloud list (tests/lib/browserstack-devices.ts) has no runner ${unknownCloud.join(', ')}`,
+			`--cloud: the device cloud list (tests/lib/cloud-devices.ts) has no runner ${unknownCloud.join(', ')}`,
 		);
 	if (options.cloud.length > 0 && options.plan === SCALE_PLAN)
 		throw new Error(`--cloud runs fixed plans only, not --plan ${SCALE_PLAN}\n${USAGE}`);
@@ -839,8 +839,8 @@ function openApp({ app, window }: AppLaunch, url: string): boolean {
 const runnerUrl = (baseUrl: string, run: string, runner: string, from?: number, tabs = false) =>
 	`${baseUrl}/tests/pages/runner.html?run=${run}&runner=${runner}${from ? `&from=${from}` : ''}${tabs ? '&tabs' : ''}`;
 
-/** Where cloud devices reach the dev server's HTTPS port, through BrowserStack Local. */
-const CLOUD_URL = `https://bs-local.com:${HTTPS_PORT}`;
+/** Where cloud devices reach the dev server's HTTPS port, through the cloud's tunnel. */
+const CLOUD_URL = `https://${TUNNEL_HOST}:${HTTPS_PORT}`;
 
 /** The address of the runner page that waits for its turn, on a device of the cloud. */
 const cloudRunnerUrl = (runner: string) =>
@@ -1203,7 +1203,7 @@ export function memoryResetText(
  */
 export function noFramesTodo(runner: string, launch: Launch | undefined): string {
 	if (launch?.kind === 'cloud')
-		return `The session could not bring the page to the front. Run it again with bun run devices:cloud --only ${runner} for a new session, or test this browser in BrowserStack Live, where a person holds the device`;
+		return `The session could not bring the page to the front. Run it again with bun run devices:cloud --only ${runner} for a new session, or test this browser in a live session on TestMu's site, where a person holds the device`;
 	const { app, place } = deviceWords(runner, launch);
 	return `Bring the runner page to the front in ${app} on ${place}, keep the screen on, then run again`;
 }
@@ -2055,13 +2055,17 @@ async function runScale(
 function cloudSessions(options: Options): CloudSessions | undefined {
 	if (options.cloud.length === 0) return undefined;
 	const build = options.cloudBuild ?? `null3D ${runName(options.plan)}`;
-	const localIdentifier = process.env.BROWSERSTACK_LOCAL_IDENTIFIER;
-	return browserStackSessions(
+	const tunnel = process.env[TUNNEL_VARIABLE];
+	if (!tunnel)
+		throw new Error(
+			`--cloud needs an open tunnel, whose name is in ${TUNNEL_VARIABLE}: run bun run devices:cloud, which opens one`,
+		);
+	return testMuSessions(
 		options.cloud.map((name) => cloudDevice(name)!),
 		readCredentials(),
 		{
 			build,
-			...(localIdentifier && { localIdentifier }),
+			tunnel,
 			...(options.networkLogs && { networkLogs: true }),
 		},
 	);
@@ -2100,8 +2104,7 @@ async function main(): Promise<void> {
 	const lan =
 		options.lan.length > 0 || options.cloud.length > 0 ? await startServer(true) : undefined;
 	const forgetCloud = cloud && onStopSignal(() => cloud.closeAll());
-	if (cloud)
-		console.log(`Cloud devices open ${cloudRunnerUrl('<name>')} through BrowserStack Local.`);
+	if (cloud) console.log(`Cloud devices open ${cloudRunnerUrl('<name>')} through the tunnel.`);
 	if (lan && options.lan.length > 0) {
 		console.log(
 			`On each tablet or phone, open ${lan.url}/tests/pages/runner.html?listen&runner=<name>`,

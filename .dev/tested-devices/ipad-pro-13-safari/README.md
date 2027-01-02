@@ -28,4 +28,4 @@ The drop is still not separable from the device's own variation at this precisio
 [D-236](../../decisions/D-236-final-pass-upscale-build.md)).
 
 Under BrowserStack Automate, Safari keeps the memory of engines in frames that a live page removed, as on the cloud iPhone 16.
-So `frame-destroyed-restarts-pipelined` fails with E1109 once the room is gone, which takes 2 to 5 starts ([run](20261011-121744-smoke.md), [run](20261011-133156-smoke.md), [Where Automate differs from Live](../../devices.md#where-automate-differs-from-live)).
+So `frame-destroyed-restarts-pipelined` fails with E1109 once the room is gone, which takes 2 to 5 starts ([run](20261011-121744-smoke.md), [run](20261011-133156-smoke.md), [Where Automate differs from Live](../../devices.md#what-cloud-runs-taught-us)).

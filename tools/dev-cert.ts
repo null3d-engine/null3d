@@ -1,10 +1,11 @@
 // Makes a local HTTPS certificate for the dev server, signed by a certificate authority that lives
 // in this repository's build folder. The computer's own trust store is left alone. To test on an
 // iPad or iPhone, install the printed rootCA.pem on the device and trust it. The certificate also
-// names bs-local.com, the name by which BrowserStack's devices reach this computer.
+// names the address by which TestMu's devices reach this computer through its tunnel.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { TUNNEL_HOST } from '../tests/lib/cloud-devices.ts';
 import { lanHostName } from './lib/host.ts';
 
 const root = process.cwd();
@@ -41,13 +42,11 @@ execFileSync(
 		'127.0.0.1',
 		'::1',
 		host,
-		'bs-local.com',
+		TUNNEL_HOST,
 	],
 	{ stdio: 'inherit', env: { ...process.env, CAROOT: caDir } },
 );
-console.log(
-	`\nThe certificate covers localhost, ${host}, and bs-local.com for BrowserStack Local.`,
-);
+console.log(`\nThe certificate covers localhost, ${host}, and ${TUNNEL_HOST} for TestMu's tunnel.`);
 console.log(
 	`To test on an iPad or iPhone, AirDrop ${join(caDir, 'rootCA.pem')} to the device, install it,`,
 );

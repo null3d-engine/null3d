@@ -4,15 +4,15 @@
 // command every so often keeps the cloud from ending it as idle, and reads the runner page's status
 // line, which the driver prints when it changes. The session ends when the runner's turn ends, for
 // whatever reason, and the driver marks it passed or failed once the run is judged.
-import type { CloudDevice } from './browserstack-devices.ts';
+import { type CloudDevice, cloudSystem } from './cloud-devices.ts';
 import { type WebDriver, WebDriverError } from './webdriver.ts';
 
-/** What the session manager needs from the cloud beyond WebDriver. */
+/** What the session manager needs from the cloud. */
 export interface CloudAccount {
+	/** The WebDriver client that serves a device. */
+	driver(device: CloudDevice): WebDriver;
 	/** The session's W3C capabilities for a device. */
 	capabilities(device: CloudDevice, runner: string): Record<string, unknown>;
-	/** The script that passes the device's certificate warning after a load, where one shows. */
-	certificateScript(device: CloudDevice): string | undefined;
 	/** The session's page on the cloud's dashboard, or undefined when the cloud did not say. */
 	link(session: string): Promise<string | undefined>;
 	/** Marks a session passed or failed, with a reason. */
@@ -66,8 +66,8 @@ export const NATIVE_CONTEXT = 'NATIVE_APP';
 /**
  * Chrome's Local Network Access prompt on Android, as the device's own screen shows it: "<site> wants
  * to access other apps and services on this device", with Allow and Block. Chrome asks it of the
- * runner page that BrowserStack Local serves, and the page's requests wait until someone answers,
- * which nobody does in an Automate session. The page itself cannot see the prompt.
+ * runner page that a cloud's tunnel serves, and the page's requests wait until someone answers,
+ * which nobody does in a cloud session. The page itself cannot see the prompt.
  */
 export const NETWORK_PROMPT_XPATH =
 	'//*[contains(@text, "wants to access other apps and services on this device")]';
@@ -81,6 +81,7 @@ export const PROMPT_HOLD =
 
 interface Session {
 	id: string;
+	driver: WebDriver;
 	link?: string;
 	timer?: ReturnType<typeof setInterval>;
 	polling?: boolean;
@@ -105,7 +106,6 @@ export class CloudSessions {
 
 	constructor(
 		private readonly devices: ReadonlyMap<string, CloudDevice>,
-		private readonly driver: WebDriver,
 		private readonly account: CloudAccount,
 		private readonly log: (line: string) => void = console.log,
 		private readonly pollMs = POLL_MS,
@@ -120,86 +120,71 @@ export class CloudSessions {
 		const device = this.devices.get(runner);
 		if (!device) throw new Error(`${runner}: the cloud device list has no such runner`);
 		this.log(`${runner}: opening a session on ${deviceText(device)}`);
+		const driver = this.account.driver(device);
 		let id: string;
 		try {
-			id = await this.driver.newSession(this.account.capabilities(device, runner));
+			id = await driver.newSession(this.account.capabilities(device, runner));
 		} catch (e) {
 			this.log(`${runner}: the cloud did not open a session: ${(e as Error).message}`);
 			return false;
 		}
-		const session: Session = { id, unanswered: 0, allowed: 0 };
+		const session: Session = { id, driver, unanswered: 0, allowed: 0 };
 		this.sessions.set(runner, session);
 		session.link = await this.account.link(id).catch(() => undefined);
 		this.log(`${runner}: session ${session.link ?? id}`);
 		try {
-			await this.load(device, id, url);
+			await driver.navigate(id, url);
 		} catch (e) {
 			this.log(`${runner}: the session did not load the runner page: ${(e as Error).message}`);
 			await this.close(runner);
 			return false;
 		}
 		await this.answerPrompt(runner, device, session);
-		await this.bringToFront(runner, device, id, url);
+		await this.bringToFront(runner, session, url);
 		session.timer = setInterval(() => void this.poll(runner), this.pollMs);
 		return true;
 	}
 
-	/** Loads a page, then passes the certificate warning where the browser shows one. */
-	private async load(device: CloudDevice, id: string, url: string): Promise<void> {
-		const script = this.account.certificateScript(device);
-		try {
-			await this.driver.navigate(id, url);
-		} catch (e) {
-			// Safari can report the warning page as a failed load, which the script then passes.
-			if (!script || (e instanceof WebDriverError && e.code === 'invalid session id')) throw e;
-		}
-		if (script) await this.driver.execute(id, script);
-	}
-
 	/** Whether the page gets an animation frame within the session's wait. */
-	private async draws(id: string): Promise<boolean> {
-		await this.driver.execute(id, FRAME_SCRIPT);
+	private async draws({ id, driver }: Session): Promise<boolean> {
+		await driver.execute(id, FRAME_SCRIPT);
 		const end = Date.now() + this.frameWaitMs;
 		do {
 			await new Promise((resolve) =>
 				setTimeout(resolve, Math.min(FRAME_READ_MS, this.frameWaitMs)),
 			);
-			if ((await this.driver.execute(id, FRAME_SCRIPT)) === true) return true;
+			if ((await driver.execute(id, FRAME_SCRIPT)) === true) return true;
 		} while (Date.now() < end);
 		return false;
 	}
 
 	/**
-	 * Brings the runner page to the front when it gets no animation frames, as Samsung Internet on
-	 * Automate can right after a load. The browser may report such a page hidden, or visible with
+	 * Brings the runner page to the front when it gets no animation frames, as a cloud
+	 * phone's browser can right after a load. The browser may report such a page hidden, or visible with
 	 * still no frames, so only a frame counts. Each way is tried only while the page gets none: a
 	 * switch to its own window, which brings that tab to the front, then a second load. The runner
 	 * page waits for frames for a while, so a way that works in time lets the run go on. When none
 	 * works, the runner page stops at the end of its wait and says why, which ends the turn.
 	 */
-	private async bringToFront(
-		runner: string,
-		device: CloudDevice,
-		id: string,
-		url: string,
-	): Promise<void> {
-		const visibility = async () => String(await this.driver.execute(id, VISIBILITY_SCRIPT));
+	private async bringToFront(runner: string, session: Session, url: string): Promise<void> {
+		const { id, driver } = session;
+		const visibility = async () => String(await driver.execute(id, VISIBILITY_SCRIPT));
 		const wait = `${this.frameWaitMs / 1000} s`;
 		const ways: [string, () => Promise<void>][] = [
 			[
 				'a switch to its window',
-				async () => this.driver.switchToWindow(id, await this.driver.windowHandle(id)),
+				async () => driver.switchToWindow(id, await driver.windowHandle(id)),
 			],
-			['a second load', () => this.load(device, id, url)],
+			['a second load', () => driver.navigate(id, url)],
 		];
 		try {
-			if (await this.draws(id)) return;
+			if (await this.draws(session)) return;
 			this.log(
 				`${runner}: the page got no animation frame in ${wait}; the browser reports it ${await visibility()}`,
 			);
 			for (const [way, attempt] of ways) {
 				await attempt();
-				if (await this.draws(id)) {
+				if (await this.draws(session)) {
 					this.log(`${runner}: ${way} brought the page to the front, and it draws`);
 					return;
 				}
@@ -221,17 +206,17 @@ export class CloudSessions {
 	 */
 	private async answerPrompt(runner: string, device: CloudDevice, session: Session): Promise<void> {
 		if (device.os !== 'android') return;
-		const { id } = session;
+		const { id, driver } = session;
 		let page: string | undefined;
 		try {
-			page = await this.driver.context(id);
-			await this.driver.setContext(id, NATIVE_CONTEXT);
-			const [prompt] = await this.driver.findElements(id, NETWORK_PROMPT_XPATH);
+			page = await driver.context(id);
+			await driver.setContext(id, NATIVE_CONTEXT);
+			const [prompt] = await driver.findElements(id, NETWORK_PROMPT_XPATH);
 			if (!prompt) {
 				session.held = undefined;
 				return;
 			}
-			const [allow] = await this.driver.findElements(id, ALLOW_XPATH);
+			const [allow] = await driver.findElements(id, ALLOW_XPATH);
 			if (!allow) {
 				if (!session.held) {
 					session.held = PROMPT_HOLD;
@@ -239,7 +224,7 @@ export class CloudSessions {
 				}
 				return;
 			}
-			await this.driver.click(id, allow);
+			await driver.click(id, allow);
 			session.held = undefined;
 			session.allowed++;
 			this.log(
@@ -253,8 +238,7 @@ export class CloudSessions {
 				);
 			}
 		} finally {
-			if (page && page !== NATIVE_CONTEXT)
-				await this.driver.setContext(id, page).catch(() => undefined);
+			if (page && page !== NATIVE_CONTEXT) await driver.setContext(id, page).catch(() => undefined);
 		}
 	}
 
@@ -270,7 +254,7 @@ export class CloudSessions {
 		try {
 			const device = this.devices.get(runner);
 			if (device) await this.answerPrompt(runner, device, session);
-			const status = String((await this.driver.execute(session.id, STATUS_SCRIPT)) ?? '').trim();
+			const status = String((await session.driver.execute(session.id, STATUS_SCRIPT)) ?? '').trim();
 			if (status && status !== session.status) this.log(`${runner}: ${status}`);
 			session.status = status;
 			session.unanswered = 0;
@@ -318,7 +302,7 @@ export class CloudSessions {
 		session.closed = true;
 		clearInterval(session.timer);
 		try {
-			await this.driver.deleteSession(session.id);
+			await session.driver.deleteSession(session.id);
 			this.log(`${runner}: session ended`);
 		} catch (e) {
 			if (!session.lost) this.log(`${runner}: ending the session failed: ${(e as Error).message}`);
@@ -335,6 +319,8 @@ export class CloudSessions {
 		const session = this.sessions.get(runner);
 		if (!session) return;
 		try {
+			// A service can know a session's page only some time after the session opened.
+			session.link ??= await this.account.link(session.id);
 			await this.account.mark(session.id, passed, reason);
 		} catch (e) {
 			this.log(`${runner}: marking the session failed: ${(e as Error).message}`);
@@ -363,10 +349,5 @@ export class CloudSessions {
 }
 
 /** A device as people name it, with its system and browser. */
-export function deviceText(device: CloudDevice): string {
-	const where = device.device
-		? `${device.device}, ${device.os === 'ios' ? 'iOS' : 'Android'} ${device.osVersion}`
-		: `${device.os === 'OS X' ? 'macOS' : device.os} ${device.osVersion}`;
-	const version = device.browserVersion ? ` ${device.browserVersion}` : '';
-	return `${where}, ${device.browser}${version}`;
-}
+export const deviceText = (device: CloudDevice) =>
+	[...(device.device ? [device.device] : []), cloudSystem(device), device.browser].join(', ');

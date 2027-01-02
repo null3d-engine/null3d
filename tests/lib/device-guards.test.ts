@@ -12,7 +12,7 @@ import {
 	TIMED_PLANS,
 	TurnGuard,
 } from '../real-browsers.ts';
-import { cloudDevice } from './browserstack-devices.ts';
+import { cloudDevice } from './cloud-devices.ts';
 import { NO_FRAMES } from './device-record.ts';
 import type { Check } from './plans.ts';
 import { RUNS_DIR } from './report-collector.ts';
@@ -189,7 +189,7 @@ describe('TurnGuard', () => {
 
 	it('ends the turn of a runner page that got no animation frames, at once, and says what to do', () =>
 		withPlan(async (plan) => {
-			const runner = 'bsgalaxys25-samsung';
+			const runner = 'tmgalaxys25-chrome';
 			const launch = { kind: 'cloud' as const, device: cloudDevice(runner)! };
 			const stopped: string[] = [];
 			const guard = new TurnGuard(plan, new Map([[runner, launch]]), (name) => stopped.push(name));
@@ -203,7 +203,7 @@ describe('TurnGuard', () => {
 			const ended = {
 				reason: 'the browser reports the page hidden, so it gets no animation frames',
 				pages: ['device'],
-				todo: `The session could not bring the page to the front. Run it again with bun run devices:cloud --only ${runner} for a new session, or test this browser in BrowserStack Live, where a person holds the device`,
+				todo: `The session could not bring the page to the front. Run it again with bun run devices:cloud --only ${runner} for a new session, or test this browser in a live session on TestMu's site, where a person holds the device`,
 				only: [],
 			};
 			expect(guard.ended.get(runner)).toMatchObject(ended);
