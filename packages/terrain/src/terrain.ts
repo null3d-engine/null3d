@@ -100,8 +100,8 @@ export interface TerrainOptions {
 	 * The screen error, in pixels, above which a block splits into four. The default is 35 times
 	 * the quality setting's `lodThreshold`, so Low picks coarser blocks than the other presets. A
 	 * `lodThreshold` of 0 leaves the ground at the last positive threshold it saw; a ground created
-	 * while it is 0 uses 1 pixel until a positive threshold appears. 0 keeps the finest level
-	 * everywhere.
+	 * while it is 0 uses a threshold of 1 pixel until a positive threshold appears. An error of 0
+	 * keeps the finest level everywhere.
 	 */
 	error?: number;
 	/**

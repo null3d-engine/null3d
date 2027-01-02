@@ -24,7 +24,7 @@ const LIFT = 1.45;
 const PATH = 7;
 const DIRT = [0.36, 0.25, 0.13];
 /** Pines and boulders at each preset. */
-const TREES = { low: 3000, medium: 9000, high: 9000, ultra: 9000 } as const;
+const TREES = { low: 3000, medium: 4500, high: 4500, ultra: 4500 } as const;
 const BOULDERS = 260;
 /** The pines, 1 high: spruces with a crown a little under half as wide as they are tall. */
 const PINE: Fir = { tiers: 8, low: 0.1, width: 0.23, branches: 8, droop: 0.4 };

@@ -35,8 +35,11 @@ const EYE = [0, 230, 5200] as const;
 const TARGET = [0, 300, 0] as const;
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, post, time } = ctx;
+	const { scene, assets, post, time, quality } = ctx;
 	reportLoading(ctx);
+	// The flat cloud layer draws the evening sky without the volumetric march, which costs more than
+	// the whole frame's budget at this size; the air, the haze and the ridges stay as they are.
+	quality.set({ cloudSteps: 0 });
 	// The air of a clear evening: a little haze, high clouds, and twice the real air between the
 	// camera and the land, so that the ridges fade in fewer kilometres.
 	const air = { haze: 1.2, cloudCoverage: 0.32, cloudElevation: 0.8, aerialPerspective: 2 };
@@ -59,10 +62,8 @@ export default defineSketch(async (ctx) => {
 	const finish = {
 		exposure: 1,
 		bloom: { intensity: 0.2, threshold: 1 },
-		ao: { radius: 2 },
 		localExposure: {},
 		vignette: { intensity: 0.35 },
-		sharpen: 0.25,
 	};
 	const sun = scene.createDirectionalLight({
 		castShadows: true,
