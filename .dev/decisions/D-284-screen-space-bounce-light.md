@@ -31,7 +31,7 @@ An add-on pass could only tint the final color. Only the core can feed what surf
 - The light is one bounce of the light that the camera saw. It comes from the copy of the opaque
   color that screen-space reflections and transmission read too. A disk of screen texels around
   each surface samples it, rather than a ray marched through the depth.
-- It draws at half the render size on ambient occlusion's grid, so it follows the render scale.
+- It draws on ambient occlusion's grid at the share of the render size that the grid takes, so it follows the render scale. Creek and Island at High set `aoScale` to a quarter for issue #942 and draw no screen-space reflections, so their bounce light's grid is a quarter there too; the preset and Ultra stay at half.
 - It is off on Low and Medium, because the cost is not worth the look there. High draws 4 rays a
   texel, and Ultra draws 8, on every GPU path.
 - It adds to the ambient and hemisphere lights. It replaces the environment's diffuse light by

@@ -408,10 +408,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	},
 	{
 		// The names of the GPU passes, which the page's frame figures, the stats overlay and the
-		// sketch's frame figures all load, so the bundler keeps it in a file of their own.
+		// sketch's frame figures all load at their first call, so the bundler keeps it in a file of
+		// their own.
 		name: 'gpu-scope.js',
 		module: 'shared/gpu-scope.ts',
 		loadedBy: 'page.js',
+		onFirstCall: true,
 	},
 	{ name: 'page-gpu.js', module: 'generated/gpu.ts', loadedBy: 'page.js' },
 	{ name: 'page-control.js', module: 'shared/control.ts', loadedBy: 'page.js' },

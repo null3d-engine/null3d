@@ -85,6 +85,8 @@ The clouds of the flat keys read the noise 68 to 89 times for each pixel in thre
 its history, so it does not pay this in every frame. Fewer steps cost less and lose thin lumps: at 24
 steps the reads fall by about a quarter, and the grain and the error rise by two thirds or more. The
 owner accepts some extra GPU time in these demos for the better look, so the march keeps its steps.
+Creek and Island set 24 cloud steps in their own High scenes for issue #942, while the
+shared High preset keeps 32 and Ultra keeps 48.
 
 The first build of this march lost the small far clouds. On an Apple GPU, the view of
 `tests/image/cloud-grain.spec.ts` was 5.3 levels off its reference, against 0.4 before the round lumps
