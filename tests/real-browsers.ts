@@ -690,6 +690,8 @@ export interface RunnerSummary {
 	failed: string[];
 	/** The pages that it skipped, in the plan's order. */
 	skipped: string[];
+	/** The failed pages that a later run draws again, because a fresh browser can clear the failure. */
+	handedOn: string[];
 	/** The browser that the runner page found itself in, with its version, when it started. */
 	browser?: string;
 	/** After a turn that ended early: the pages that never ran. */
@@ -713,7 +715,7 @@ export interface RunnerSummary {
  */
 export function summaryLine(
 	runner: string,
-	summary: Omit<RunnerSummary, 'passed' | 'failed' | 'skipped'>,
+	summary: Omit<RunnerSummary, 'passed' | 'failed' | 'skipped' | 'handedOn'>,
 ): string {
 	const browser = summary.browser ? ` (${summary.browser})` : '';
 	const notRun = summary.notRun === undefined ? '' : `, ${summary.notRun} not run`;
@@ -1703,6 +1705,7 @@ async function runPlan(
 			passed: [],
 			failed: [],
 			skipped: [],
+			handedOn: [],
 			...(endedEarly && { notRun: 0, endedEarly }),
 			...(unreliableTiming && { unreliableTiming }),
 			...(braveShields !== undefined && { braveShields }),
@@ -1802,6 +1805,7 @@ async function runPlan(
 					planTurn !== 'again' &&
 					!nextSession.has(item) &&
 					rerunsInNewTab(browser.name, verdict, device);
+				if (again || nextSession.has(item)) counts.handedOn.push(item.id);
 				if (again) reruns.set(name, [...(reruns.get(name) ?? []), { item, verdict }]);
 				console.log(
 					`FAIL  ${name}: ${item.id}: ${verdict.join('; ')}${again ? ' (RERUN: runs once more in a new runner page)' : ''}`,
@@ -1887,16 +1891,19 @@ interface PlanOutcome {
 
 /**
  * One runner's result over all the runs that its pages took, oldest first: each page counts once, by
- * its last result. The first run holds every page, so what it did not run and no later run did is
+ * its last result. A failure that no later run was to clear stays, even where the page drew again as
+ * another page's comparison. The first run holds every page, so what it did not run and no later run did is
  * still not run. `fail` adds the failures that belong to no page, such as a runner page that never
  * started.
  */
 export function mergedSummary(runs: readonly RunnerSummary[]): RunnerSummary {
 	const verdicts = new Map<string, 'passed' | 'failed' | 'skipped'>();
+	const settled = new Set<string>();
 	let pageless = 0;
 	for (const run of runs) {
 		for (const verdict of ['passed', 'failed', 'skipped'] as const)
-			for (const id of run[verdict]) verdicts.set(id, verdict);
+			for (const id of run[verdict]) if (!settled.has(id)) verdicts.set(id, verdict);
+		for (const id of run.failed) if (!run.handedOn.includes(id)) settled.add(id);
 		pageless += run.fail - run.failed.length;
 	}
 	const ids = (wanted: 'passed' | 'failed' | 'skipped') =>
@@ -1916,6 +1923,7 @@ export function mergedSummary(runs: readonly RunnerSummary[]): RunnerSummary {
 		passed,
 		failed,
 		skipped,
+		handedOn: [],
 		...(notRun > 0 && { notRun }),
 	};
 }
@@ -1975,7 +1983,8 @@ async function rerunInNewTabs(
 		const items = pages.map(({ item }) => ({ ...item, ownTab: true as const }));
 		const again = await runPlan(options, items, [runner], launches, local, cloud, 'again');
 		outcomes.push(again);
-		const failedAgain = again.summary[name]?.fail ?? pages.length;
+		const passed = again.summary[name]?.passed.length ?? 0;
+		const failedAgain = pages.length - passed;
 		const record = {
 			rerunIn: again.run,
 			pages: pages.map(({ item, verdict }) => ({ id: item.id, firstVerdict: verdict })),
@@ -1983,7 +1992,7 @@ async function rerunInNewTabs(
 		};
 		writeRunnerFile(outcome.run, name, 'reruns', record);
 		console.log(
-			`RERUN ${name}: ${pages.length - failedAgain} of ${pages.length} passed in a new runner page, ${failedAgain} failed again (run ${again.run})`,
+			`RERUN ${name}: ${passed} of ${pages.length} passed in a new runner page, ${failedAgain} failed again (run ${again.run})`,
 		);
 	}
 	return outcomes;

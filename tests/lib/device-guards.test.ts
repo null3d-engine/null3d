@@ -345,6 +345,7 @@ describe("a runner's result over several runs", () => {
 		notRun = 0,
 		skipped: string[] = [],
 		pageless = 0,
+		handedOn: string[] = [],
 	) => ({
 		pass: passed.length,
 		skip: skipped.length,
@@ -352,20 +353,24 @@ describe("a runner's result over several runs", () => {
 		passed,
 		failed,
 		skipped,
+		handedOn,
 		...(notRun > 0 && { notRun }),
 	});
 
 	it('counts each page once, by its last result', () => {
 		const merged = mergedSummary([
-			summary(['a'], ['b', 'c'], 2),
-			summary(['b', 'd'], ['c', 'e']),
+			summary(['a'], ['b', 'c'], 2, [], 0, ['b', 'c']),
+			summary(['b', 'd'], ['c', 'e'], 0, [], 0, ['e']),
 			summary(['e'], []),
 		]);
 		expect(merged).toEqual(summary(['a', 'b', 'd', 'e'], ['c']));
 	});
 
 	it('counts a page that two runs skipped once, and still shows one that never ran', () => {
-		const merged = mergedSummary([summary(['a'], ['b'], 2, ['c']), summary(['b'], [], 0, ['c'])]);
+		const merged = mergedSummary([
+			summary(['a'], ['b'], 2, ['c'], 0, ['b']),
+			summary(['b'], [], 0, ['c']),
+		]);
 		expect(merged).toEqual(summary(['a', 'b'], [], 2, ['c']));
 	});
 
@@ -376,5 +381,13 @@ describe("a runner's result over several runs", () => {
 
 	it('counts the pages that no run reached', () => {
 		expect(mergedSummary([summary(['a'], ['b'], 3), summary(['b'], ['c'], 2)]).notRun).toBe(2);
+	});
+
+	it('keeps a failure of its own when the page draws again for a page that is compared with it', () => {
+		const merged = mergedSummary([
+			summary(['a'], ['b', 'c'], 0, [], 0, ['c']),
+			summary(['b', 'c'], []),
+		]);
+		expect(merged).toEqual(summary(['a', 'c'], ['b']));
 	});
 });
